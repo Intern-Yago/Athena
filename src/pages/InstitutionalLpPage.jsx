@@ -77,8 +77,8 @@ export default function InstitutionalLpPage({ onNavigate }) {
 
   useEffect(() => {
     setPageSeo({
-      title: 'Distribuidora de Equipamentos Automotivos em Brasília e DF | Athena',
-      description: 'Elevadores automotivos, alinhadores 3D, scanners de diagnóstico e químicos Sigma Tools com pronta-entrega no DF, suporte presencial e faturamento PJ.',
+      title: 'Athena Soluções Automotivas | Distribuidora de Equipamentos em Brasília DF',
+      description: 'Athena Soluções Automotivas: elevadores hidráulicos, alinhadores 3D, scanners EAATA/Stärkx e linha Sigma Tools com pronta-entrega no DF, assistência própria e faturamento PJ.',
       canonicalPath: '/distribuidora-equipamentos-automotivos-brasilia-df',
       schemaId: 'lp-distribuidora-json-ld',
       schemaData: {

@@ -676,10 +676,11 @@ export default function ProductDetailPage({
       : `Compre ${cleanProductTitle} (${brand?.name || 'Oficial'}) com pronta-entrega, garantia de fábrica, faturamento CNPJ/CPF e suporte técnico na Athena.`;
 
     // Smart SEO Title Enhancement: Previne que produtos técnicos fiquem sem a palavra-chave mãe no Google
-    const isScanner = (category?.name?.toLowerCase().includes('scanner') || category?.slug?.includes('scanner') || /eaata 90|360pro|ecm-?45|thinktool/i.test(cleanProductTitle)) && !cleanProductTitle.toLowerCase().includes('scanner');
+    const isProg5 = /prog[\s-]?5/i.test(cleanProductTitle) && !/programador/i.test(cleanProductTitle);
+    const isScanner = !isProg5 && (category?.name?.toLowerCase().includes('scanner') || category?.slug?.includes('scanner') || /eaata[\s-]?90|360pro|ecm-?45|thinktool/i.test(cleanProductTitle)) && !cleanProductTitle.toLowerCase().includes('scanner');
     const isElevador = (category?.name?.toLowerCase().includes('elevador') || category?.slug?.includes('elevador')) && !cleanProductTitle.toLowerCase().includes('elevador');
     const isMacaco = (category?.name?.toLowerCase().includes('macaco') || category?.slug?.includes('macaco') || /tfj-?340/i.test(cleanProductTitle)) && !cleanProductTitle.toLowerCase().includes('macaco');
-    const titlePrefix = isScanner ? 'Scanner Automotivo ' : isElevador ? 'Elevador Automotivo ' : isMacaco ? 'Macaco Hidráulico ' : '';
+    const titlePrefix = isProg5 ? 'Programador de Chaves e ECU ' : isScanner ? 'Scanner Automotivo ' : isElevador ? 'Elevador Automotivo ' : isMacaco ? 'Macaco Hidráulico ' : '';
     const fullProductName = `${titlePrefix}${cleanProductTitle}`;
 
     document.title = `${fullProductName} | ${brand?.name ? brand.name + ' - ' : ''}Athena Soluções Automotivas`;

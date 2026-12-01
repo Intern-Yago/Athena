@@ -7,8 +7,8 @@
  */
 
 const SITE_URL = 'https://www.athenaconsultoria.com.br';
-const DEFAULT_TITLE = 'Athena Soluções Automotivas | Catálogo de Equipamentos';
-const DEFAULT_DESC = 'Equipamentos para oficinas mecânicas e auto centers: elevadores hidráulicos, scanners de diagnóstico, alinhadores 3D e ferramentas especiais. Pronta-entrega!';
+const DEFAULT_TITLE = 'Athena Soluções Automotivas | Equipamentos para Oficinas e Auto Centers no DF';
+const DEFAULT_DESC = 'Athena Soluções Automotivas (Athena Consultoria): distribuidora oficial de elevadores hidráulicos, scanners automotivos, alinhadores 3D e ferramentas especiais no DF e Brasil.';
 const DEFAULT_IMAGE = `${SITE_URL}/athena-consultoria-logo-df.jpg`;
 
 const LOWERCASE_PREPOSITIONS = new Set([
