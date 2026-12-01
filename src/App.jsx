@@ -528,7 +528,7 @@ export default function App() {
 
         const queryString = params.toString();
         const pathname = window.location.pathname;
-        const basePath = pathname === '/catalogo' ? '/catalogo' : '/';
+        const basePath = queryString || pathname === '/catalogo' ? '/catalogo' : '/';
         const targetUrl = queryString ? `${basePath}?${queryString}` : basePath;
 
         const currentFullUrl = window.location.pathname + window.location.search;

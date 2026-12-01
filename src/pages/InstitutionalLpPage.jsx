@@ -163,7 +163,6 @@ export default function InstitutionalLpPage({ onNavigate }) {
   ];
 
   const marqueeList = [...marqueeBrands, ...marqueeBrands];
-  const marqueeReviews = [...googleReviews, ...googleReviews];
 
   return (
     <div className="min-h-screen bg-white text-slate-900 font-sans antialiased selection:bg-amber-100 selection:text-amber-900">
@@ -225,9 +224,9 @@ export default function InstitutionalLpPage({ onNavigate }) {
             {/* Coluna da Esquerda: Copy Direta + Selos Locais */}
             <div className="lg:col-span-7 space-y-5 text-center lg:text-left">
               
-              <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200/90 py-1.5 px-3.5 rounded-full text-xs font-semibold text-amber-900">
+              <div className="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2 bg-amber-50 border border-amber-200/90 py-1.5 px-3.5 rounded-full text-xs font-semibold text-amber-900">
                 <span className="w-2 h-2 rounded-full bg-amber-600"></span>
-                <span>Distribuidora Autorizada no Distrito Federal & Entorno</span>
+                <span>Distribuidora no DF • Nota 5,0 no Google • Showroom em Arniqueira</span>
               </div>
 
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-950 tracking-tight leading-[1.15]">
@@ -416,36 +415,35 @@ export default function InstitutionalLpPage({ onNavigate }) {
 
         </div>
 
-        {/* Gradientes laterais suaves para fade */}
-        <div className="absolute left-0 top-32 bottom-0 w-16 sm:w-28 bg-gradient-to-r from-slate-50 to-transparent z-10 pointer-events-none" />
-        <div className="absolute right-0 top-32 bottom-0 w-16 sm:w-28 bg-gradient-to-l from-slate-50 to-transparent z-10 pointer-events-none" />
+        {/* Grade fixa e legível dos depoimentos do Google (sem marquee fugindo da leitura) */}
+        <div className="max-w-6xl mx-auto px-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {googleReviews.map((rev, idx) => (
+              <div 
+                key={`${rev.name}-${idx}`}
+                className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs hover:border-amber-400 hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900">{rev.name}</h4>
+                      <p className="text-[11px] text-amber-800 font-medium">{rev.role}</p>
+                      <p className="text-[10px] text-slate-400">{rev.badge}</p>
+                    </div>
+                    <div className="flex text-amber-400 shrink-0">
+                      {[...Array(rev.rating)].map((_, i) => (
+                        <Star key={i} className="w-3.5 h-3.5 fill-amber-400" />
+                      ))}
+                    </div>
+                  </div>
 
-        {/* Marquee de Cards de Depoimento */}
-        <div className="animate-reviews-marquee flex items-stretch gap-6 py-4 px-4 cursor-grab">
-          {marqueeReviews.map((rev, idx) => (
-            <div 
-              key={`${rev.name}-${idx}`}
-              className="w-[300px] sm:w-[360px] shrink-0 bg-white border border-slate-200 p-6 rounded-2xl shadow-xs hover:border-amber-400 hover:shadow-md transition-all flex flex-col justify-between space-y-4 select-none"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-base font-bold text-slate-900">{rev.name}</h4>
-                    <p className="text-xs text-amber-800 font-medium">{rev.role} • <span className="text-slate-400 font-normal">{rev.badge}</span></p>
-                  </div>
-                  <div className="flex text-amber-400">
-                    {[...Array(rev.rating)].map((_, i) => (
-                      <Star key={i} className="w-4 h-4 fill-amber-400" />
-                    ))}
-                  </div>
+                  <p className="text-xs sm:text-sm text-slate-700 italic leading-relaxed pt-1">
+                    "{rev.text}"
+                  </p>
                 </div>
-
-                <p className="text-sm text-slate-700 italic leading-relaxed pt-1">
-                  "{rev.text}"
-                </p>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
 
         <div className="max-w-6xl mx-auto px-4 mt-8 text-center">
@@ -599,6 +597,43 @@ export default function InstitutionalLpPage({ onNavigate }) {
 
           </div>
 
+        </div>
+      </section>
+
+      {/* 7.5 FAQ DE OBJEÇÕES COMERCIAIS */}
+      <section className="py-12 sm:py-16 bg-white border-b border-slate-200">
+        <div className="max-w-4xl mx-auto px-4">
+          <div className="text-center mb-8">
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+              Dúvidas frequentes de oficinas no DF
+            </h2>
+          </div>
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl divide-y divide-slate-200">
+            <details className="p-5 group">
+              <summary className="font-bold text-sm sm:text-base text-slate-900 cursor-pointer">
+                Posso retirar ou receber no mesmo dia em Brasília e Entorno?
+              </summary>
+              <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
+                Sim. Itens em estoque na nossa base de Arniqueira podem ser retirados no balcão ou entregues na sua oficina no DF com agilidade, sem depender de semanas de transportadora interestadual.
+              </p>
+            </details>
+            <details className="p-5 group">
+              <summary className="font-bold text-sm sm:text-base text-slate-900 cursor-pointer">
+                Como funciona o pagamento no CNPJ (boleto) e no cartão?
+              </summary>
+              <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
+                Trabalhamos com faturamento para CNPJ/CPF, condição especial à vista no PIX, parcelamento em até 12x no cartão e boleto parcelado em linhas selecionadas mediante análise cadastral rápida.
+              </p>
+            </details>
+            <details className="p-5 group">
+              <summary className="font-bold text-sm sm:text-base text-slate-900 cursor-pointer">
+                Vocês fazem instalação, entrega técnica e assistência pós-venda?
+              </summary>
+              <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
+                Sim. Temos equipe técnica própria em Brasília para instalação, manutenção preventiva e corretiva em elevadores, desmontadoras, balanceadoras e equipamentos da oficina.
+              </p>
+            </details>
+          </div>
         </div>
       </section>
 
