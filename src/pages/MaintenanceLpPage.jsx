@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { setPageSeo } from '../utils/seoManager';
 import { trackMetaCustom, trackMetaEvent } from '../utils/metaPixel';
+import { submitLead } from '../utils/leadCapture';
 
 const WHATSAPP_TECH_NUMBER = '5561984884099';
 const PHONE_DISPLAY = '(61) 98488-4099';
@@ -253,6 +254,14 @@ export default function MaintenanceLpPage({ onNavigate }) {
       lines.push(`Relato do defeito: ${symptom.trim()}`);
     }
 
+    submitLead({
+      source: 'LP Assistência Técnica',
+      equipment,
+      urgency: urgencyLabel,
+      city: city.trim(),
+      message: symptom.trim()
+    });
+
     setStatusMessage('Abrindo atendimento técnico no WhatsApp (61) 98488-4099.');
     openWhatsApp(lines.join('\n'), 'FormularioHero', equipment);
   };
@@ -329,8 +338,25 @@ export default function MaintenanceLpPage({ onNavigate }) {
                 </h1>
 
                 <p className="text-base sm:text-lg text-[#374151] leading-relaxed max-w-xl">
-                  Equipe técnica própria para toda a linha Mahovi e linha Undercar da Sigma Tools. Vamos até a sua oficina para destravar máquina parada em 24h a 48h úteis, fazer preventivas ou instalar equipamentos novos.
+                  Equipe técnica própria, especialista em Mahovi e Sigma Tools Undercar e que também avalia outras marcas de elevadores e máquinas de oficina pelo WhatsApp. Vamos até a sua oficina para destravar máquina parada em 24h a 48h úteis, fazer preventivas ou instalar equipamentos novos.
                 </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openWhatsApp(
+                      'Olá, equipe técnica da Athena! Vou enviar foto/vídeo do defeito do equipamento para pré-diagnóstico.',
+                      'HeroEnviarVideo'
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-2.5 min-h-[52px] px-6 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold text-base transition-colors cursor-pointer"
+                >
+                  <WhatsAppMark className="w-5 h-5 shrink-0" />
+                  <span>Enviar vídeo do defeito no WhatsApp</span>
+                </button>
+                <span className="text-sm text-[#374151] font-medium">Pré-diagnóstico grátis, sem compromisso.</span>
               </div>
 
               {/* Direct scannable operational facts */}
@@ -568,7 +594,7 @@ export default function MaintenanceLpPage({ onNavigate }) {
                     className="w-full min-h-[52px] px-5 py-3 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
                   >
                     <WhatsAppMark className="w-5 h-5 shrink-0" />
-                    <span>Abrir chamado no WhatsApp</span>
+                    <span>Receber pré-diagnóstico grátis no WhatsApp</span>
                   </button>
 
                   {statusMessage && (

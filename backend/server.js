@@ -1065,6 +1065,7 @@ app.use('/api/webhooks', webhookRoutes);
 app.use('/api/telegram', telegramWebhookRoutes);
 app.use('/api/feeds', feedRoutes);
 app.use('/api/analytics', capiRoutes);
+app.use('/api/leads', require('./routes/leadRoutes')({ sendEmail: (args) => sendGenericNotificationEmail(args) }));
 app.use('/api/admin', authenticateToken, requireStaff, opsAdminRoutes);
 app.use('/api/admin/ops', authenticateToken, requireStaff, opsAdminRoutes);
 app.use('/api/admin/orders', authenticateToken, requireStaff, opsAdminRoutes);

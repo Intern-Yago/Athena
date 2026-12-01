@@ -94,11 +94,7 @@ export default function ProductCard({
       currency: 'BRL'
     });
 
-    if (requireVerification && requireVerification(() => {
-      window.open(`https://wa.me/5561983485671?text=${whatsappText}`, '_blank');
-    })) {
-      e.preventDefault();
-    }
+    // WhatsApp nunca é bloqueado por verificação de e-mail (lead quente)
   };
 
   const isDraft = !isProductPublished(product);

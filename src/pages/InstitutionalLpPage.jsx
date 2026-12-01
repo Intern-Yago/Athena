@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { setPageSeo } from '../utils/seoManager';
 import { trackMetaEvent, trackMetaCustom } from '../utils/metaPixel';
+import { submitLead } from '../utils/leadCapture';
 
 // Ícone Oficial Vetorial do WhatsApp
 function WhatsAppIcon({ className = "w-5 h-5" }) {
@@ -70,6 +71,7 @@ export default function InstitutionalLpPage({ onNavigate }) {
   const [leadForm, setLeadForm] = useState({
     name: '',
     phone: '',
+    website: '',
     workshop: '',
     interest: 'Elevadores Automotivos'
   });
@@ -105,38 +107,46 @@ export default function InstitutionalLpPage({ onNavigate }) {
     });
   }, []);
 
-  const handleWhatsappClick = (origem) => {
+  const handleWhatsappClick = (origem, setor = '') => {
     trackMetaEvent('Contact', {
       content_name: `WhatsApp Direto - ${origem}`,
       secao: 'LP Distribuidora DF',
       descricao: `Iniciou conversa via WhatsApp (${origem})`
     });
 
-    const msg = encodeURIComponent(`Olá! Vim pela página da Athena Distribuidora no DF e gostaria de atendimento sobre equipamentos para oficina.`);
-    window.open(`https://wa.me/5561983485671?text=${msg}`, '_blank');
+    const text = setor
+      ? `Olá! Vim pela página da Athena Distribuidora no DF e gostaria de atendimento sobre: ${setor}.`
+      : `Olá! Vim pela página da Athena Distribuidora no DF e gostaria de atendimento sobre equipamentos para oficina.`;
+    window.open(`https://wa.me/5561983485671?text=${encodeURIComponent(text)}`, '_blank');
   };
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
-    if (!leadForm.name || !leadForm.phone) return;
+    if (!leadForm.phone || leadForm.phone.replace(/\D/g, '').length < 10) return;
+    if (leadForm.website) return; // honeypot
 
     trackMetaEvent('Lead', {
       content_name: `Lead LP Distribuidora - ${leadForm.interest}`,
-      user_name: leadForm.name,
-      user_phone: leadForm.phone,
-      workshop_name: leadForm.workshop,
       interest: leadForm.interest,
       secao: 'LP Distribuidora DF'
     });
 
+    // Lead chega por Telegram e e-mail para a equipe
+    submitLead({
+      source: 'LP Distribuidora DF',
+      name: leadForm.name,
+      phone: leadForm.phone,
+      workshop: leadForm.workshop,
+      interest: leadForm.interest
+    });
+
     setFormSent(true);
 
+    // Abertura síncrona (sem setTimeout) para não ser bloqueada como pop-up no celular
     const msg = encodeURIComponent(
-      `Olá! Meu nome é ${leadForm.name}${leadForm.workshop ? ` da oficina ${leadForm.workshop}` : ''}.\nEstou no DF e quero uma cotação para: *${leadForm.interest}*.\nMeu contato: ${leadForm.phone}.`
+      `Olá! Vim pela página da Athena no DF e quero uma cotação para: *${leadForm.interest}*.\nMeu WhatsApp: ${leadForm.phone}.`
     );
-    setTimeout(() => {
-      window.open(`https://wa.me/5561983485671?text=${msg}`, '_blank');
-    }, 400);
+    window.open(`https://wa.me/5561983485671?text=${msg}`, '_blank');
   };
 
   const marqueeBrands = [
@@ -235,14 +245,7 @@ export default function InstitutionalLpPage({ onNavigate }) {
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-[#25D366] hover:bg-[#20ba59] active:scale-95 text-white text-base font-extrabold py-4 px-8 rounded-xl shadow-md transition-all cursor-pointer"
                 >
                   <WhatsAppIcon className="w-5 h-5 fill-white shrink-0" />
-                  <span>Falar com Consultor Técnico no DF</span>
-                </button>
-                <button 
-                  onClick={() => onNavigate('catalog')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-950 text-sm font-semibold py-4 px-6 rounded-xl border border-slate-300 transition-all cursor-pointer shadow-xs"
-                >
-                  <span>Ver Catálogo Online</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>Receber cotação no WhatsApp</span>
                 </button>
               </div>
 
@@ -319,21 +322,41 @@ export default function InstitutionalLpPage({ onNavigate }) {
                     <p className="text-xs font-bold text-slate-900">Abrindo seu WhatsApp...</p>
                   </div>
                 ) : (
-                  <form onSubmit={handleFormSubmit} className="flex flex-col sm:flex-row gap-2">
-                    <input 
-                      type="tel"
-                      required
-                      placeholder="Seu WhatsApp com DDD"
-                      value={leadForm.phone}
-                      onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
-                      className="flex-1 bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-slate-900 outline-none"
+                  <form onSubmit={handleFormSubmit} className="flex flex-col gap-2">
+                    <p className="text-xs font-bold text-slate-900">Receba a cotação no seu WhatsApp</p>
+                    <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true"
+                      value={leadForm.website || ''}
+                      onChange={(e) => setLeadForm({ ...leadForm, website: e.target.value })}
+                      className="hidden" />
+                    <input
+                      type="text"
+                      autoComplete="name"
+                      aria-label="Seu nome"
+                      placeholder="Seu nome"
+                      value={leadForm.name}
+                      onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })}
+                      className="bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-lg px-3 py-3 text-sm text-slate-900 outline-none"
                     />
-                    <button 
-                      type="submit"
-                      className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2 px-4 rounded-lg whitespace-nowrap cursor-pointer transition-colors"
-                    >
-                      Receber Cotação
-                    </button>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        required
+                        aria-label="Seu WhatsApp com DDD"
+                        placeholder="Seu WhatsApp com DDD"
+                        value={leadForm.phone}
+                        onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
+                        className="flex-1 bg-slate-50 border border-slate-300 focus:border-amber-500 rounded-lg px-3 py-3 text-sm text-slate-900 outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="bg-[#25D366] hover:bg-[#20ba59] text-white font-bold text-sm py-3 px-4 rounded-lg whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        Receber cotação agora
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500">Resposta rápida no horário comercial. Seus dados não são compartilhados.</p>
                   </form>
                 )}
               </div>
@@ -472,7 +495,7 @@ export default function InstitutionalLpPage({ onNavigate }) {
                 </p>
               </div>
               <button 
-                onClick={() => handleWhatsappClick('Linha Elevadores')}
+                onClick={() => handleWhatsappClick('Linha Elevadores', 'elevadores automotivos')}
                 className="w-full mt-6 inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-3 px-4 rounded-xl transition-all cursor-pointer"
               >
                 <WhatsAppIcon className="w-4 h-4" />
@@ -492,7 +515,7 @@ export default function InstitutionalLpPage({ onNavigate }) {
                 </p>
               </div>
               <button 
-                onClick={() => handleWhatsappClick('Linha Scanners')}
+                onClick={() => handleWhatsappClick('Linha Scanners', 'scanners e diagnóstico')}
                 className="w-full mt-6 inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-3 px-4 rounded-xl transition-all cursor-pointer"
               >
                 <WhatsAppIcon className="w-4 h-4" />
@@ -512,7 +535,7 @@ export default function InstitutionalLpPage({ onNavigate }) {
                 </p>
               </div>
               <button 
-                onClick={() => handleWhatsappClick('Linha Sigma Tools')}
+                onClick={() => handleWhatsappClick('Linha Sigma Tools', 'ferramentas e químicos Sigma Tools')}
                 className="w-full mt-6 inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-3 px-4 rounded-xl transition-all cursor-pointer"
               >
                 <WhatsAppIcon className="w-4 h-4" />

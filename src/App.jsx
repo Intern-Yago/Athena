@@ -2013,13 +2013,6 @@ export default function App() {
             href={floatingWhatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => {
-              if (requireVerification(() => {
-                window.open(floatingWhatsappHref, '_blank');
-              })) {
-                e.preventDefault();
-              }
-            }}
             className="hidden md:flex fixed bottom-6 right-6 z-40 p-3.5 rounded-full bg-emerald-600 text-white shadow-2xl hover:bg-emerald-500 hover:scale-110 active:scale-95 transition-all items-center gap-2 group text-xs font-extrabold"
             title={`Falar no WhatsApp ${floatingWhatsappDisplay}`}
           >

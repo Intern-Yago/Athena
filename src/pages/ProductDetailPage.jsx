@@ -646,11 +646,7 @@ export default function ProductDetailPage({
       shipping_carrier: shipCarrier
     });
 
-    if (requireVerification && requireVerification(() => {
-      window.open(`https://wa.me/5561983485671?text=${whatsappMessage}`, '_blank');
-    })) {
-      e.preventDefault();
-    }
+    // WhatsApp nunca é bloqueado por verificação de e-mail (lead quente)
   };
 
   // DYNAMIC SEO, OPENGRAPH & SCHEMA.ORG JSON-LD INJECTION
@@ -1525,6 +1521,7 @@ export default function ProductDetailPage({
                     <MessageCircle className="w-4 h-4 fill-current text-slate-950" />
                     <span>{selectedVariant ? `Cotar "${selectedVariant.name}" no WhatsApp` : 'Solicitar Orçamento no WhatsApp'}</span>
                   </a>
+                  <p className="w-full text-[11px] text-slate-500 font-medium">Atendimento humano no DF. Informe CPF ou CNPJ para a condição correta. Envio para todo o Brasil.</p>
 
                   <button
                     type="button"

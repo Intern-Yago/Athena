@@ -13,6 +13,7 @@ import {
   getProductSuggestionProfile
 } from '../utils/productSearch';
 import { isProductPublished } from '../utils/imageUrl';
+import { trackMetaEvent } from '../utils/metaPixel';
 import { MACRO_DEPARTMENTS } from '../data/departmentsData';
 
 const ITEMS_PER_PAGE = 20;
@@ -507,7 +508,18 @@ export default function Catalog({
                 <p className="text-xs text-slate-500">
                   Não encontramos nenhum produto correspondente à combinação de filtros selecionados.
                 </p>
-                <div className="pt-2 flex justify-center gap-3">
+                <div className="pt-2 flex flex-col sm:flex-row justify-center gap-3">
+                  {searchTerm.trim() && (
+                    <a
+                      href={`https://wa.me/5561983485671?text=${encodeURIComponent(`Olá! Procurei "${searchTerm.trim()}" no site da Athena e não encontrei. Vocês têm ou conseguem esse item?`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackMetaEvent('Lead', { descricao: `Busca sem resultado: ${searchTerm.trim()}`, lead_source: 'catalog_empty_search', search_string: searchTerm.trim() })}
+                      className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black py-2.5 px-4 rounded-xl"
+                    >
+                      Perguntar por "{searchTerm.trim()}" no WhatsApp
+                    </a>
+                  )}
                   <button onClick={resetAllFilters} className="btn-secondary text-xs">
                     Limpar Todos os Filtros
                   </button>
