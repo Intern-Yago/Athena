@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { MACRO_DEPARTMENTS, getCategoriesForDepartment } from '../data/departmentsData';
 import { isProductPublished } from '../utils/imageUrl';
+import { trackMetaEvent } from '../utils/metaPixel';
 
 // Map icon strings to Lucide components
 const DEPT_ICONS = {
@@ -593,6 +594,11 @@ export default function MobileDrawer({
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                data-wa-origin="Menu Lateral Mobile"
+                onClick={() => trackMetaEvent('Contact', {
+                  content_name: 'WhatsApp Menu Lateral Mobile',
+                  origem_clique: 'Menu Lateral Mobile'
+                })}
                 className="w-full flex items-center justify-between p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-bold text-xs border border-emerald-200 text-decoration-none transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">

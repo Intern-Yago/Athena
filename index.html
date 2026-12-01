@@ -87,33 +87,56 @@
         } catch (_) {}
       })();
     </script>
-    <!-- Google Tag Manager (Deferred for zero-TBT and 90+ Lighthouse score) -->
+    <!-- Google Tag Manager & Google Ads Global Site Tag (AW-18529036413) -->
     <script>
       if (!window.__ATHENA_IS_STAFF__()) {
         window.dataLayer = window.dataLayer || [];
         window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};
+
+        // Enfileira inicialização do Google Ads imediatamente para capturar gclid/conversões desde o ms 0
+        window.gtag('js', new Date());
+        window.gtag('config', 'AW-18529036413');
+
+        window.__ATHENA_LOAD_GTAG__ = function() {
+          if (window.__GTAG_LOADED__ || window.__ATHENA_IS_STAFF__()) return;
+          window.__GTAG_LOADED__ = true;
+          var f = document.getElementsByTagName('script')[0],
+              g = document.createElement('script');
+          g.async = true;
+          g.src = 'https://www.googletagmanager.com/gtag/js?id=AW-18529036413';
+          f.parentNode.insertBefore(g, f);
+        };
+
         function __loadGTM() {
           if (window.__GTM_LOADED__ || window.__ATHENA_IS_STAFF__()) return;
           window.__GTM_LOADED__ = true;
+          window.__ATHENA_LOAD_GTAG__();
           window.dataLayer.push({'gtm.start': new Date().getTime(), event:'gtm.js'});
           var f = document.getElementsByTagName('script')[0],
               j = document.createElement('script');
           j.async = true;
           j.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-K63VC8QP';
           f.parentNode.insertBefore(j, f);
-
-          // Google Ads Global Site Tag Config (AW-18529036413)
-          window.gtag('js', new Date());
-          window.gtag('config', 'AW-18529036413');
         }
+
+        // Tráfego pago (gclid/gbraid/wbraid/gad_source/utm) ou Landing Pages de conversão: carrega gtag.js SEM atraso
+        var __search = (window.location && window.location.search) || '';
+        var __path = (window.location && window.location.pathname) || '/';
+        var __isPaidOrLp = /[?&](gclid|gbraid|wbraid|gad_source|fbclid|utm_source)=/i.test(__search) ||
+          /^\/(distribuidora|assistencia-tecnica|obrigado|catalogo)(\/|$)/i.test(__path);
+
+        if (__isPaidOrLp) {
+          window.__ATHENA_LOAD_GTAG__();
+        }
+
         if ('requestIdleCallback' in window) {
-          requestIdleCallback(function() { setTimeout(__loadGTM, 1200); }, { timeout: 3500 });
+          requestIdleCallback(function() { setTimeout(__loadGTM, __isPaidOrLp ? 300 : 1200); }, { timeout: __isPaidOrLp ? 1000 : 3500 });
         } else {
-          window.addEventListener('load', function() { setTimeout(__loadGTM, 1500); });
+          window.addEventListener('load', function() { setTimeout(__loadGTM, __isPaidOrLp ? 300 : 1500); });
         }
       }
     </script>
-    <!-- End Google Tag Manager -->
+    <!-- End Google Tag Manager & Google Ads -->
     <meta charset="UTF-8" />
     <meta name="referrer" content="no-referrer-when-downgrade" />
     <link rel="icon" type="image/jpeg" href="/athena-consultoria-logo-df.jpg" />
@@ -386,6 +409,7 @@
       <img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2198770257418355&ev=PageView&noscript=1" />
     </noscript>
     <div id="root">
+      <div id="seo-static-fallback" style="display:none;" aria-hidden="true">
       <header>
         <h1>Athena Soluções Automotivas | Catálogo de Equipamentos</h1>
         <p>Distribuidora especializada em equipamentos automotivos de alta tecnologia e performance para oficinas mecânicas, centros automotivos, concessionárias e indústrias em todo o Brasil. Representante autorizada de marcas líderes como Mahovi, Raven, Delta Ferramentas, Sigma Tools, Stärkx e Wolfcar.</p>
@@ -418,6 +442,7 @@
       <footer>
         <p>Contato Comercial / WhatsApp: +55 (61) 98348-5671 | Localização: Arniqueira, Brasília - DF | E-mail: contato@athenaconsultoria.com.br</p>
       </footer>
+      </div>
     </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

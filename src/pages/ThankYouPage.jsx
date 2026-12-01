@@ -1,20 +1,11 @@
 import React, { useEffect } from 'react';
 import { CheckCircle2, Home, MessageCircle, ArrowRight } from 'lucide-react';
-import { isStaffAnalyticsBlocked } from '../utils/metaPixel';
+import { trackGoogleAdsConversion } from '../utils/metaPixel';
 
 export default function ThankYouPage({ onNavigate }) {
   // Dispara a conversão oficial do Google Ads (Contato / Orçamento)
   useEffect(() => {
-    if (isStaffAnalyticsBlocked()) return;
-    if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
-      try {
-        window.gtag('event', 'conversion', {
-          'send_to': 'AW-18529036413/etVPCIqb4b4dEP3QqoNF'
-        });
-      } catch (err) {
-        console.warn('[Google Ads Conversion Error]:', err.message);
-      }
-    }
+    trackGoogleAdsConversion();
   }, []);
 
   return (

@@ -1,5 +1,6 @@
 import React from 'react';
 import { PhoneCall, Mail, MapPin, Instagram, ExternalLink, ArrowUp, Youtube } from 'lucide-react';
+import { trackMetaEvent } from '../utils/metaPixel';
 
 export default function Footer({ setActiveTab, currentUser }) {
   const scrollToTop = () => {
@@ -143,6 +144,11 @@ export default function Footer({ setActiveTab, currentUser }) {
                   href={whatsappUrl} 
                   target="_blank" 
                   rel="noopener noreferrer" 
+                  data-wa-origin="Rodapé do Site"
+                  onClick={() => trackMetaEvent('Contact', {
+                    content_name: 'WhatsApp Rodapé do Site',
+                    origem_clique: 'Rodapé do Site'
+                  })}
                   className="hover:underline text-emerald-400 hover:text-emerald-300 font-bold inline-flex items-center gap-1"
                 >
                   <span>WhatsApp: {formattedPhone}</span>

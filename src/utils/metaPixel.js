@@ -24,6 +24,46 @@ export const META_PIXEL_ID = '2181846082544846';
 export const META_PIXEL_IDS = ['2181846082544846', '2198770257418355'];
 export const TIKTOK_PIXEL_ID = 'DBCEG2JC77UASCMGEM1G';
 export const GA4_MEASUREMENT_ID = 'G-8LBCQ5SBNR';
+export const GOOGLE_ADS_ID = 'AW-18529036413';
+export const GOOGLE_ADS_CONVERSION_SEND_TO = 'AW-18529036413/etVPCIqb4b4dEP3QqoNF';
+
+let lastCommercialTrackAt = 0;
+let lastGoogleAdsConversionAt = 0;
+
+/**
+ * Dispara a conversão oficial do Google Ads (`AW-18529036413/etVPCIqb4b4dEP3QqoNF`)
+ * garantindo o carregamento imediato do `gtag.js`, uso de `transport_type: 'beacon'`
+ * (para sobreviver à navegação imediata pro WhatsApp) e desduplicação de 2 segundos
+ * (evitando contagem dupla quando um mesmo clique dispara Lead + Contact).
+ */
+export function trackGoogleAdsConversion(extraParams = {}) {
+  if (isStaffAnalyticsBlocked()) return;
+  if (typeof window === 'undefined') return;
+
+  const now = Date.now();
+  if (now - lastGoogleAdsConversionAt < 2000) return;
+  lastGoogleAdsConversionAt = now;
+
+  try {
+    if (typeof window.__ATHENA_LOAD_GTAG__ === 'function') {
+      window.__ATHENA_LOAD_GTAG__();
+    }
+    window.dataLayer = window.dataLayer || [];
+    if (typeof window.gtag !== 'function') {
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag('js', new Date());
+      window.gtag('config', GOOGLE_ADS_ID);
+    }
+
+    window.gtag('event', 'conversion', {
+      send_to: GOOGLE_ADS_CONVERSION_SEND_TO,
+      transport_type: 'beacon',
+      ...extraParams
+    });
+  } catch (err) {
+    console.warn('[Google Ads Conversion Warning]:', err.message);
+  }
+}
 
 const STAFF_ROLES = new Set([
   'admin',
@@ -539,16 +579,11 @@ export function trackMetaEvent(eventName, params = {}) {
   }
 
   // Google Ads Conversion tracking para eventos comerciais (Lead / Contact / WhatsApp)
-  if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
-    if (eventName === 'Contact' || eventName === 'Lead' || eventName === 'WhatsApp') {
-      try {
-        window.gtag('event', 'conversion', {
-          'send_to': 'AW-18529036413/etVPCIqb4b4dEP3QqoNF'
-        });
-      } catch (gErr) {
-        // silencioso
-      }
-    }
+  if (eventName === 'Contact' || eventName === 'Lead' || eventName === 'WhatsApp') {
+    lastCommercialTrackAt = Date.now();
+    trackGoogleAdsConversion({
+      ...(Number(enriched.value) > 0 ? { value: Number(enriched.value), currency: enriched.currency || 'BRL' } : {})
+    });
   }
 }
 
@@ -587,3 +622,43 @@ export function trackMetaCustom(eventName, params = {}) {
 
   pushGtmEvent(gaSnakeName, enriched);
 }
+
+/**
+ * Listener global delegado de segurança para qualquer link `wa.me` / `api.whatsapp.com`
+ * no site (ex: páginas institucionais, FAQ, blog, modais) que não tenha `onClick` explícito.
+ * Executa na fase de bubble e respeita a janela de 1,5s para não duplicar eventos já disparados.
+ */
+function installGlobalWhatsAppTracking() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.__ATHENA_WA_LISTENER_INSTALLED__) return;
+  window.__ATHENA_WA_LISTENER_INSTALLED__ = true;
+
+  document.addEventListener('click', (event) => {
+    try {
+      if (isStaffAnalyticsBlocked()) return;
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+
+      const anchor = target.closest('a[href]');
+      if (!anchor) return;
+
+      const href = String(anchor.getAttribute('href') || '');
+      if (!/(wa\.me|api\.whatsapp\.com)\//i.test(href)) return;
+
+      // Se um handler específico do componente já rastreou este clique, evita duplicidade
+      if (Date.now() - lastCommercialTrackAt < 1500) return;
+
+      const label = (anchor.getAttribute('aria-label') || anchor.textContent || 'WhatsApp Direto')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80);
+
+      trackMetaEvent('Contact', {
+        content_name: label || 'WhatsApp Direto',
+        origem_clique: anchor.getAttribute('data-wa-origin') || 'Link WhatsApp Global'
+      });
+    } catch (_) {}
+  }, false);
+}
+
+installGlobalWhatsAppTracking();

@@ -9,7 +9,7 @@ function applyClarityConsent(isGranted) {
   }
 }
 
-export default function CookieConsentBanner({ onNavigate }) {
+export default function CookieConsentBanner({ onNavigate, isLp = false }) {
   const [isVisible, setIsVisible] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   
@@ -18,6 +18,21 @@ export default function CookieConsentBanner({ onNavigate }) {
     functionality: true,
     analytics: true,
   });
+
+  const saveConsent = (prefs) => {
+    const dataToSave = {
+      ...prefs,
+      necessary: true,
+      timestamp: new Date().toISOString()
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
+    } catch (e) {}
+    setPreferences(dataToSave);
+    applyClarityConsent(prefs.analytics);
+    setIsVisible(false);
+    setIsModalOpen(false);
+  };
 
   useEffect(() => {
     try {
@@ -46,20 +61,21 @@ export default function CookieConsentBanner({ onNavigate }) {
     };
   }, []);
 
-  const saveConsent = (prefs) => {
-    const dataToSave = {
-      ...prefs,
-      necessary: true,
-      timestamp: new Date().toISOString()
+  // Nas LPs de tráfego pago: se o visitante rolar a página (> 80px), aceita automaticamente e fecha
+  useEffect(() => {
+    if (!isLp || !isVisible) return;
+
+    let initialScrollY = window.scrollY;
+    const handleLpScroll = () => {
+      if (Math.abs(window.scrollY - initialScrollY) > 80) {
+        saveConsent({ necessary: true, functionality: true, analytics: true });
+        window.removeEventListener('scroll', handleLpScroll);
+      }
     };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
-    } catch (e) {}
-    setPreferences(dataToSave);
-    applyClarityConsent(prefs.analytics);
-    setIsVisible(false);
-    setIsModalOpen(false);
-  };
+
+    window.addEventListener('scroll', handleLpScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleLpScroll);
+  }, [isLp, isVisible]);
 
   const handleAcceptAll = () => {
     saveConsent({ necessary: true, functionality: true, analytics: true });

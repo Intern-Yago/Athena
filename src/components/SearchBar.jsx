@@ -156,6 +156,16 @@ export default function SearchBar({
     } else if (onNavigate) {
       onNavigate('catalog');
     }
+
+    // Rola a tela diretamente para a listagem do catálogo
+    setTimeout(() => {
+      const catEl = document.getElementById('catalogo-produtos');
+      if (catEl) {
+        catEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 580, behavior: 'smooth' });
+      }
+    }, 120);
   };
 
   const handleKeyDown = (e) => {
@@ -187,7 +197,7 @@ export default function SearchBar({
     if (variant === 'header') {
       dropdownWidthClass = 'w-80 sm:w-96 right-0 left-auto';
     } else if (variant === 'header-mobile') {
-      dropdownWidthClass = 'w-[88vw] max-w-sm -right-8 sm:right-0';
+      dropdownWidthClass = 'fixed left-2 right-2 sm:left-auto sm:right-0 sm:w-80 max-w-md';
     }
 
     return (

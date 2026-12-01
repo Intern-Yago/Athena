@@ -42,7 +42,14 @@ export default function Header({
     if (onNavigate) {
       onNavigate('catalog');
     }
-    window.scrollTo({ top: 350, behavior: 'smooth' });
+    setTimeout(() => {
+      const catEl = document.getElementById('catalogo-produtos');
+      if (catEl) {
+        catEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 580, behavior: 'smooth' });
+      }
+    }, 120);
   };
 
   return (
@@ -56,12 +63,15 @@ export default function Header({
               onClick={() => onNavigate('catalog')} 
               className="flex items-center gap-2 sm:gap-3 cursor-pointer group shrink-0"
             >
-              <div className="relative w-9 h-9 sm:w-12 sm:h-12 rounded-xl border border-slate-200 overflow-hidden bg-slate-950 p-0.5 sm:p-1 shadow-xs shrink-0">
+              <div className="relative w-9 h-9 sm:w-12 sm:h-12 rounded-xl border border-slate-200 overflow-hidden bg-slate-950 p-0.5 sm:p-1 shadow-xs shrink-0 flex items-center justify-center">
                 <img 
                   src="/athena-consultoria-logo-df.jpg" 
                   alt="Athena Soluções Automotivas Logo" 
                   width="48"
                   height="48"
+                  loading="eager"
+                  decoding="sync"
+                  fetchPriority="high"
                   className="w-full h-full object-contain"
                 />
               </div>

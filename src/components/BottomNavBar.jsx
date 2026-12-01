@@ -1,5 +1,6 @@
 import React from 'react';
 import { PackageCheck, Layers, Tag, MessageCircle, User } from 'lucide-react';
+import { trackMetaEvent } from '../utils/metaPixel';
 
 export default function BottomNavBar({ activeTab, onNavigate, currentUser }) {
   const whatsappUrl = "https://wa.me/5561983485671?text=Ol%C3%A1%21+Vim+pelo+site+da+Athena+Solu%C3%A7%C3%B5es+Automotivas+e+gostaria+de+um+or%C3%A7amento.";
@@ -67,6 +68,11 @@ export default function BottomNavBar({ activeTab, onNavigate, currentUser }) {
           href={whatsappUrl}
           target="_blank"
           rel="noopener noreferrer"
+          data-wa-origin="Barra Inferior Mobile"
+          onClick={() => trackMetaEvent('Contact', {
+            content_name: 'WhatsApp Barra Inferior Mobile (Cotar)',
+            origem_clique: 'Barra Inferior Mobile'
+          })}
           className="flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl text-emerald-600 font-extrabold transition-colors w-full text-decoration-none cursor-pointer"
         >
           <MessageCircle className="w-4 h-4 fill-current text-emerald-600" />

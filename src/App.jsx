@@ -2109,7 +2109,7 @@ export default function App() {
           )}
 
           {/* Cookie & LGPD Consent Floating Banner */}
-          <CookieConsentBanner onNavigate={navigateTo} />
+          <CookieConsentBanner onNavigate={navigateTo} isLp={isInstitutionalLp} />
 
           {/* Pop-up Promocional da Loja (Modal de Entrada) */}
           {(!currentRoute || currentRoute === 'catalog' || currentRoute === 'catalogo' || currentRoute === 'inicio' || currentRoute === 'home') && (
