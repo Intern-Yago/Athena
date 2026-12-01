@@ -1846,7 +1846,7 @@ async function getNotificationSettings() {
 // Suporta Resend API e Brevo API (HTTP Porta 443 - Imunes a bloqueios de portas SMTP do Render Free tier)
 // com fallback para Nodemailer SMTP do Gmail (Porta 587)
 // -------------------------------------------------------------
-async function sendDispatchedEmail({ to, subject, html, replyTo, from }) {
+async function sendDispatchedEmail({ to, subject, html, replyTo, from, headers = null }) {
   const recipients = normalizeEmailList(to);
   if (!recipients) {
     console.log('[EMAIL] Nenhum destinatário válido informado para:', subject);
@@ -1964,7 +1964,8 @@ async function sendDispatchedEmail({ to, subject, html, replyTo, from }) {
         to: recipients,
         replyTo: replyTo || 'contato@athenaconsultoria.com.br',
         subject,
-        html
+        html,
+        ...(headers ? { headers } : {})
       });
       console.log(`[EMAIL SMTP ENVIADO COM SUCESSO] Para: ${recipients} | Assunto: ${subject} | ID: ${info.messageId}`);
       return { success: true, provider: 'smtp', messageId: info.messageId };
@@ -1983,12 +1984,13 @@ async function sendDispatchedEmail({ to, subject, html, replyTo, from }) {
   return { success: true, provider: 'log', method: 'log' };
 }
 
-async function sendGenericNotificationEmail({ to, subject, htmlContent, replyTo }) {
+async function sendGenericNotificationEmail({ to, subject, htmlContent, replyTo, headers = null }) {
   return await sendDispatchedEmail({
     to,
     subject,
     html: htmlContent,
-    replyTo
+    replyTo,
+    headers
   });
 }
 
