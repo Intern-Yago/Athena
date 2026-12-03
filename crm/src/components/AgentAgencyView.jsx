@@ -511,7 +511,19 @@ export default function AgentAgencyView({
       )}
 
       {activeTab === 'logs' && (
-        <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center gap-2 text-emerald-400 font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span>Atualização ao vivo (sem F5)</span>
+            </div>
+            {lastSyncAt && (
+              <span className={`font-mono ${mutedText}`}>
+                Sincronizado às {lastSyncAt.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
+              </span>
+            )}
+          </div>
+          <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className={isDark ? 'bg-slate-950 text-slate-400' : 'bg-slate-50 text-slate-500'}>
@@ -587,6 +599,7 @@ export default function AgentAgencyView({
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}
