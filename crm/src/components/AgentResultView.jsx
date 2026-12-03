@@ -10,7 +10,8 @@ import {
   User,
   Building2,
   MapPin,
-  Cpu
+  Cpu,
+  ExternalLink
 } from 'lucide-react';
 
 function fmtDuration(seconds) {
@@ -40,8 +41,17 @@ export default function AgentResultView({ agentType, output, isDark }) {
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
 
   // 1. Kommo Analyzer Results
-  if (agentType === 'kommo_analyzer' || Array.isArray(output.results)) {
-    const results = output.results || (output.parsed ? [{ parsed: output.parsed, omieNoteStatus: output.omieNoteStatus, contactName: output.parsed?.contactName, talk_id: output.talk_id }] : []);
+  if (agentType === 'kommo_analyzer' || Array.isArray(output.results) || output.parsed) {
+    const fallbackTalkId = output.talk_id || (output.targetRef && String(output.targetRef).startsWith('talk:') ? String(output.targetRef).replace('talk:', '') : null);
+    const results = output.results || (output.parsed ? [{
+      parsed: output.parsed,
+      omieNoteStatus: output.omieNoteStatus,
+      contactName: output.contactName || output.parsed?.contactName,
+      talk_id: fallbackTalkId,
+      lead_id: output.lead_id || null,
+      modelUsed: output.modelUsed,
+      tokensUsed: output.tokensUsed,
+    }] : []);
     if (results.length === 0) {
       return (
         <div className={`p-4 rounded-xl border text-xs ${cardBg}`}>
@@ -58,14 +68,27 @@ export default function AgentResultView({ agentType, output, isDark }) {
 
         {results.map((item, idx) => {
           const p = item.parsed || {};
+          const displayTalkId = item.talk_id || fallbackTalkId;
+          const kommoUrl = item.lead_id
+            ? `https://lidianeathenaconsultoriacombr.kommo.com/leads/detail/${item.lead_id}`
+            : 'https://lidianeathenaconsultoriacombr.kommo.com/chats';
           return (
-            <div key={item.talk_id || idx} className={`p-4 rounded-2xl border space-y-3 ${cardBg}`}>
+            <div key={displayTalkId || idx} className={`p-4 rounded-2xl border space-y-3 ${cardBg}`}>
               {/* Top Row */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/40">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <User className="w-4 h-4 text-amber-500" />
-                  <span className="font-black text-sm">{item.contactName || `Talk #${item.talk_id}`}</span>
-                  {item.talk_id && <span className={`text-[11px] ${muted}`}>Talk #{item.talk_id}</span>}
+                  <span className="font-black text-sm">{item.contactName || (displayTalkId ? `Talk #${displayTalkId}` : 'Conversa Kommo')}</span>
+                  {displayTalkId && <span className={`text-[11px] ${muted}`}>Talk #{displayTalkId}</span>}
+                  <a
+                    href={kommoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1 transition"
+                  >
+                    Abrir no Kommo
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
                   <span className={`px-2 py-0.5 rounded-full border ${

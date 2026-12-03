@@ -851,6 +851,15 @@ router.get('/agent-runs', async (req, res) => {
   }
 });
 
+router.get('/agents/kommo_analyzer/report', async (req, res) => {
+  try {
+    const report = await agentAgencyService.getKommoConsolidatedReport();
+    res.json({ success: true, data: report });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/agents/:id/runs', async (req, res) => {
   try {
     const runs = await agentAgencyService.listAgentRuns(req.params.id, req.query.limit || 40);

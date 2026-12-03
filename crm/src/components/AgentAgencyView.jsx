@@ -18,9 +18,22 @@ import {
   Cpu,
   X,
   Send,
-  ShieldCheck
+  ShieldCheck,
+  BarChart3,
+  ExternalLink
 } from 'lucide-react';
 import AgentResultView from './AgentResultView';
+
+function fmtDur(seconds) {
+  if (seconds == null || Number.isNaN(Number(seconds))) return '-';
+  const s = Math.round(Number(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (m < 60) return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
 
 const AGENT_TYPES = [
   { value: 'kommo_analyzer', label: 'Analisador Kommo × Omie (Automático)' },
@@ -55,7 +68,8 @@ export default function AgentAgencyView({
   const [runs, setRuns] = useState([]);
   const [defaultModelChain, setDefaultModelChain] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs'
+  const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs' | 'report'
+  const [kommoReport, setKommoReport] = useState(null);
   const [banner, setBanner] = useState(null);
 
   // Modal Criar / Editar
@@ -78,18 +92,23 @@ export default function AgentAgencyView({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [aRes, rRes] = await Promise.all([
+      const [aRes, rRes, repRes] = await Promise.all([
         fetch(`${API_BASE_URL}/crm/agents?_t=${Date.now()}`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE_URL}/crm/agent-runs?limit=50&_t=${Date.now()}`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/crm/agents/kommo_analyzer/report?_t=${Date.now()}`, { headers: getAuthHeaders() }),
       ]);
       const aData = await aRes.json();
       const rData = await rRes.json();
+      const repData = await repRes.json();
       if (aData.success) {
         setAgents(aData.data || []);
         setDefaultModelChain(aData.defaultModelChain || []);
       }
       if (rData.success) {
         setRuns(rData.data || []);
+      }
+      if (repData.success) {
+        setKommoReport(repData.data || null);
       }
     } catch (err) {
       showBanner('Erro ao carregar Agência de Agentes: ' + err.message, 'error');
@@ -264,6 +283,7 @@ export default function AgentAgencyView({
   const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
 
   return (
+    <>
     <div className="h-full overflow-y-auto">
     <div className="max-w-7xl mx-auto p-4 sm:p-6 pb-16 space-y-6">
       {/* Header */}
@@ -342,6 +362,36 @@ export default function AgentAgencyView({
           }`}
         >
           Histórico de Execuções ({runs.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('report')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition flex items-center gap-1.5 ${
+            activeTab === 'report'
+              ? 'bg-amber-500 text-slate-950'
+              : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" />
+          Relatórios ({kommoReport?.totalAnalyzed || 0})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('running')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition flex items-center gap-1.5 ${
+            activeTab === 'running'
+              ? 'bg-amber-500 text-slate-950'
+              : agentJobsRunning.length > 0
+                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25'
+                : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              agentJobsRunning.length > 0 ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'
+            }`}
+          />
+          Em Execução ({agentJobsRunning.length})
         </button>
       </div>
 
@@ -472,7 +522,18 @@ export default function AgentAgencyView({
                         agent_type: r.agent_id === 'kommo_analyzer' ? 'kommo_analyzer' : r.agent_id === 'ig_commenter' ? 'comment_responder' : 'text_copy',
                       };
                       setTestingAgent(ag);
-                      setTestOutput(r.payload || { text: r.summary, modelUsed: r.model_used, tokensUsed: r.tokens_used });
+                      const basePayload = r.payload && typeof r.payload === 'object'
+                        ? r.payload
+                        : { text: r.summary };
+                      setTestOutput({
+                        ...basePayload,
+                        targetRef: r.target_ref || basePayload.targetRef || null,
+                        talk_id: basePayload.talk_id || (r.target_ref?.startsWith('talk:') ? r.target_ref.replace('talk:', '') : null),
+                        lead_id: basePayload.lead_id || null,
+                        contactName: basePayload.contactName || null,
+                        modelUsed: basePayload.modelUsed || r.model_used,
+                        tokensUsed: basePayload.tokensUsed || r.tokens_used,
+                      });
                     }}
                     className="cursor-pointer hover:bg-amber-500/5 transition"
                     title="Clique para abrir detalhes formatados"
@@ -515,9 +576,225 @@ export default function AgentAgencyView({
         </div>
       )}
 
+      {activeTab === 'report' && (
+        <div className="space-y-4">
+          {!kommoReport ? (
+            <div className={`rounded-2xl border p-8 text-center text-xs ${cardBg} ${mutedText}`}>
+              Carregando relatório consolidado...
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className={`rounded-2xl border p-4 ${cardBg}`}>
+                  <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Conversas Auditadas</div>
+                  <div className="text-2xl font-black mt-1">{kommoReport.totalAnalyzed || 0}</div>
+                </div>
+                <div className={`rounded-2xl border p-4 ${cardBg}`}>
+                  <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Vendas / Conversões</div>
+                  <div className="text-2xl font-black mt-1 text-emerald-400">
+                    {kommoReport.convertedCount || 0}
+                    <span className={`text-xs font-semibold ml-2 ${mutedText}`}>
+                      ({kommoReport.totalAnalyzed ? Math.round((kommoReport.convertedCount / kommoReport.totalAnalyzed) * 100) : 0}%)
+                    </span>
+                  </div>
+                </div>
+                <div className={`rounded-2xl border p-4 ${cardBg}`}>
+                  <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Média 1ª Resposta</div>
+                  <div className="text-2xl font-black mt-1 text-amber-400">
+                    {fmtDur(kommoReport.avgFirstResponseSeconds)}
+                  </div>
+                </div>
+                <div className={`rounded-2xl border p-4 ${cardBg}`}>
+                  <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Média Geral Resposta</div>
+                  <div className="text-2xl font-black mt-1 text-sky-400">
+                    {fmtDur(kommoReport.avgResponseSeconds)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className={`rounded-2xl border p-4 space-y-2 ${cardBg}`}>
+                  <div className="text-xs font-black uppercase tracking-wider text-amber-400">
+                    Principais Gargalos / Melhorias
+                  </div>
+                  {(kommoReport.topImprovements || []).length === 0 ? (
+                    <div className={`text-xs ${mutedText}`}>Sem gargalos registrados ainda.</div>
+                  ) : (
+                    <ul className="space-y-1.5 text-xs">
+                      {kommoReport.topImprovements.map((imp, idx) => (
+                        <li key={idx} className="flex items-start justify-between gap-2">
+                          <span className={isDark ? 'text-slate-200' : 'text-slate-700'}>• {imp.text}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 shrink-0">
+                            {imp.count}x
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className={`rounded-2xl border p-4 space-y-2 ${cardBg}`}>
+                  <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                    Produtos Mais Negociados
+                  </div>
+                  {(kommoReport.topProducts || []).length === 0 ? (
+                    <div className={`text-xs ${mutedText}`}>Nenhum produto listado ainda.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {kommoReport.topProducts.map((prod, idx) => (
+                        <span
+                          key={idx}
+                          className="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                        >
+                          {prod.text} ({prod.count})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className={isDark ? 'bg-slate-950/70 text-slate-400' : 'bg-slate-50 text-slate-500'}>
+                      <tr>
+                        <th className="p-3">Conversa / Cliente</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3">1ª Resp.</th>
+                        <th className="p-3">Média Resp.</th>
+                        <th className="p-3">Omie</th>
+                        <th className="p-3">Auditado em</th>
+                        <th className="p-3 text-right">Kommo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/30">
+                      {(kommoReport.items || []).map((item) => {
+                        const kommoUrl = item.lead_id
+                          ? `https://lidianeathenaconsultoriacombr.kommo.com/leads/detail/${item.lead_id}`
+                          : 'https://lidianeathenaconsultoriacombr.kommo.com/chats';
+                        return (
+                          <tr
+                            key={item.talk_id}
+                            onClick={() => {
+                              const kommoAgent = agents.find((a) => a.id === 'kommo_analyzer') || {
+                                id: 'kommo_analyzer',
+                                name: 'Analisador Kommo × Omie',
+                                role: 'Auditoria de Atendimento',
+                                agent_type: 'kommo_analyzer',
+                              };
+                              setTestingAgent(kommoAgent);
+                              setTestOutput({
+                                talk_id: item.talk_id,
+                                lead_id: item.lead_id,
+                                contactName: item.contactName,
+                                contactPhone: item.contactPhone,
+                                converted: item.converted,
+                                firstResponseSeconds: item.first_response_seconds,
+                                avgResponseSeconds: item.avg_response_seconds,
+                                productsNegotiated: item.products_negotiated,
+                                omieNote: item.omie_note,
+                                omieNoteStatus: item.omieNoteStatus,
+                                parsed: item.parsed,
+                              });
+                            }}
+                            className="cursor-pointer hover:bg-amber-500/5 transition"
+                            title="Clique para abrir a análise detalhada"
+                          >
+                            <td className="p-3">
+                              <div className="font-bold">
+                                {item.contactName ? `${item.contactName} ` : ''}
+                                <span className="text-amber-400">#{item.talk_id}</span>
+                              </div>
+                              {item.parsed?.resumo_crm && (
+                                <div className={`text-[11px] max-w-md truncate ${mutedText}`}>
+                                  {item.parsed.resumo_crm}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  item.converted
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : 'bg-amber-500/15 text-amber-400'
+                                }`}
+                              >
+                                {item.converted ? 'Venda' : 'Em aberto'}
+                              </span>
+                            </td>
+                            <td className="p-3 font-mono">{fmtDur(item.first_response_seconds)}</td>
+                            <td className="p-3 font-mono">{fmtDur(item.avg_response_seconds)}</td>
+                            <td className="p-3 text-[11px]">{item.omieNoteStatus || 'Sem vínculo'}</td>
+                            <td className="p-3 whitespace-nowrap">
+                              {item.analyzed_at
+                                ? new Date(item.analyzed_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                                : '-'}
+                            </td>
+                            <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                              <a
+                                href={kommoUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 transition"
+                              >
+                                Abrir <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {(kommoReport.items || []).length === 0 && (
+                        <tr>
+                          <td colSpan={7} className={`p-8 text-center ${mutedText}`}>
+                            Nenhuma conversa auditada ainda.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'running' && (
+        <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+          {agentJobsRunning.length === 0 ? (
+            <div className={`p-8 text-center text-xs ${mutedText}`}>
+              Nenhum agente está executando em segundo plano neste momento.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800/30">
+              {agentJobsRunning.map((job) => (
+                <div key={job.jobId} className="p-4 flex items-center justify-between gap-4 text-xs">
+                  <div className="flex items-center gap-3">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <div>
+                      <div className="font-bold">{job.agentName || job.agentId}</div>
+                      <div className={mutedText}>
+                        {job.input ? `Alvo: ${job.input}` : 'Processando fila pendente...'}
+                        {job.dryRun ? ' · Modo Simulação (Dry-Run)' : ' · Produção'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className={`text-[11px] font-mono ${mutedText}`}>
+                    Iniciado às {job.startedAt ? new Date(job.startedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+    </div>
+
       {/* Modal Criar / Editar Agente */}
       {isModalOpen && editingAgent && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 h-screen w-screen bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-4 ${cardBg}`}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-black">
@@ -675,7 +952,7 @@ export default function AgentAgencyView({
 
       {/* Modal Executar / Testar Agente */}
       {testingAgent && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 h-screen w-screen bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-4 ${cardBg}`}>
             <div className="flex items-center justify-between">
               <div>
@@ -744,7 +1021,6 @@ export default function AgentAgencyView({
           </div>
         </div>
       )}
-    </div>
-    </div>
+    </>
   );
 }

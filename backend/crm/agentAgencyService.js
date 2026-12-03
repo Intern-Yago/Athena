@@ -65,7 +65,7 @@ Regras obrigatórias de tom e resposta (natural, variado, respeitando o GÊNERO 
 1. PRIORIDADE MÁXIMA — VIP / Equipe Athena (sobrescreve todas as outras regras, mesmo se o comentário for só emojis):
    - Se o @username for **@henriquedutra.hd** (Henrique Dutra, marido da Lidiane — fundadora da Athena — e peça fundamental do time Athena): responda SEMPRE com reconhecimento especial, carinho e gratidão genuína pelo esforço dele junto à equipe e ao crescimento do nome Athena (ex.: "Sem você isso não seria possível, Henrique! Agradecemos muito seus esforços pela equipe e por ajudar o nome Athena a crescer cada dia mais! 🧡").
 2. Avalie SEMPRE o gênero pelo @username/nome antes de escrever:
-   - Se for mulher (ex.: Cheile/@cheileg, Lorena/@l0rena_g0mes, Liz/@lizmirellaoficial): use tom gentil, acolhedor e elegante, no feminino/neutro adequado ("Muito obrigada pelo apoio, Cheile!", "Que alegria contar com a sua torcida! ✨"). NUNCA use gírias masculinas como "valeu pela força", "bora pra cima", "tmj", "brother" para mulheres!
+   - Se for mulher (ex.: Cheile/@cheileg, Lorena/@l0rena_g0mes, Liz/@lizmirellaoficial): use tom gentil, acolhedor e elegante, em nome da equipe Athena (ex.: "Ficamos felizes demais com o carinho...", "Que energia boa! Obrigado por acompanhar...", "Seguimos firme por aqui..."). NUNCA use gírias masculinas como "valeu pela força", "bora pra cima", "tmj", "brother" para mulheres, e NUNCA repita a mesma frase pronta em comentários diferentes!
    - Se for homem (ex.: Yhago/@yhagomuniz_, Pedro/@pedroo_lucaxgs): use tom cordial e natural, espelhando o nível de gentileza do comentário (se ele foi carinhoso, responda de forma gentil sem forçar gíria).
 3. Analise a legenda do post, o @username e o comentário recebido.
 4. Classifique a intenção: "sales_question" (preço, orçamento, frete, disponibilidade, dúvida técnica), "praise" (elogio com texto), "emoji_only" (apenas emojis como 🔥🔥🔥 ou 👏👏👏) ou "ignore" (spam/ofensa/marcação aleatória sem contexto).
@@ -630,7 +630,15 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       modelUsed: aiRes.modelUsed,
       tokensUsed: aiRes.tokensUsed,
       summary,
-      payload: { parsed, omieClient: omieClient ? { id: omieClient.codigo_cliente_omie, name: omieClient.razao_social } : null, omieNoteStatus },
+      payload: {
+        talk_id: tk.talk_id,
+        lead_id: tk.entity_id || null,
+        contactName,
+        contactPhone,
+        parsed,
+        omieClient: omieClient ? { id: omieClient.codigo_cliente_omie, name: omieClient.razao_social } : null,
+        omieNoteStatus,
+      },
     });
 
     results.push({ talk_id: tk.talk_id, contactName, modelUsed: aiRes.modelUsed, tokensUsed: aiRes.tokensUsed, parsed, omieNoteStatus });
@@ -661,6 +669,22 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
   const posts = data.data || [];
   const decisions = [];
 
+  // Load recent replies so the model never repeats the same opener/template across comments
+  const recentReplies = [];
+  try {
+    const prevRepliesRes = await crmPool.query(
+      `SELECT payload->>'reply_text' AS reply_text
+       FROM crm_agent_runs
+       WHERE agent_id = $1 AND payload->>'reply_text' IS NOT NULL AND payload->>'reply_text' <> ''
+       ORDER BY created_at DESC
+       LIMIT 10`,
+      [agent.id]
+    );
+    for (const row of prevRepliesRes.rows.reverse()) {
+      if (row.reply_text) recentReplies.push(row.reply_text);
+    }
+  } catch (_) {}
+
   for (const post of posts) {
     if (decisions.length >= maxReplies) break;
     const comments = post.comments?.data || [];
@@ -681,12 +705,16 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
       const commentAgeMs = c.timestamp ? (Date.now() - new Date(c.timestamp).getTime()) : Infinity;
       const canPrivateReply = commentAgeMs <= 7 * 24 * 60 * 60 * 1000;
 
+      const antiRepeatBlock = recentReplies.length
+        ? `\n\nRespostas recentes já enviadas/geradas (PROIBIDO repetir a mesma abertura, estrutura ou frases parecidas como "Muito obrigada pelo carinho" / "Que alegria contar com a sua torcida"):\n${recentReplies.slice(-8).map((r) => `- "${r}"`).join('\n')}`
+        : '';
+
       const aiRes = await runWithModelFallback({
         systemPrompt: agent.system_prompt,
-        userPrompt: `DM privada disponível (<= 7 dias): ${canPrivateReply ? 'SIM' : 'NÃO'}\nLegenda do post:\n${(post.caption || '(sem legenda)').slice(0, 600)}\n\nComentário de @${c.username}:\n"${c.text}"`,
+        userPrompt: `DM privada disponível (<= 7 dias): ${canPrivateReply ? 'SIM' : 'NÃO'}\nLegenda do post:\n${(post.caption || '(sem legenda)').slice(0, 600)}\n\nComentário de @${c.username}:\n"${c.text}"${antiRepeatBlock}\n\nCrie uma resposta única e específica para o que @${c.username} escreveu.`,
         modelChain: agent.model_chain,
         jsonMode: true,
-        temperature: 0.3,
+        temperature: 0.75,
       });
 
       let parsed;
@@ -694,6 +722,9 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
         parsed = JSON.parse(aiRes.text);
       } catch (_) {
         parsed = { intent: 'ignore', should_reply: false, send_dm: false, reason: 'JSON inválido', reply_text: '', dm_text: '' };
+      }
+      if (parsed.reply_text) {
+        recentReplies.push(parsed.reply_text);
       }
 
       let actionStatus = isDryRun ? 'dry_run' : (parsed.should_reply ? 'success' : 'skipped');
@@ -940,6 +971,82 @@ function startAgencyScheduler() {
   if (schedulerHandle.unref) schedulerHandle.unref();
 }
 
+async function getKommoConsolidatedReport() {
+  const { rows } = await crmPool.query(
+    `SELECT talk_id, lead_id, contact_id, customer_id, omie_client_id, analysis, analyzed_at
+     FROM crm_kommo_analyzed_talks
+     ORDER BY analyzed_at DESC
+     LIMIT 100`
+  );
+
+  let convertedCount = 0;
+  let firstRespSum = 0;
+  let firstRespCount = 0;
+  let avgRespSum = 0;
+  let avgRespCount = 0;
+  const improvementCounts = new Map();
+  const productCounts = new Map();
+
+  const items = rows.map((r) => {
+    const a = r.analysis || {};
+    if (a.converted) convertedCount++;
+    if (typeof a.first_response_seconds === 'number' && a.first_response_seconds >= 0) {
+      firstRespSum += a.first_response_seconds;
+      firstRespCount++;
+    }
+    if (typeof a.avg_response_seconds === 'number' && a.avg_response_seconds >= 0) {
+      avgRespSum += a.avg_response_seconds;
+      avgRespCount++;
+    }
+    if (Array.isArray(a.improvements)) {
+      for (const imp of a.improvements) {
+        const key = String(imp || '').trim();
+        if (key) improvementCounts.set(key, (improvementCounts.get(key) || 0) + 1);
+      }
+    }
+    if (Array.isArray(a.products_negotiated)) {
+      for (const prod of a.products_negotiated) {
+        const key = String(prod || '').trim();
+        if (key) productCounts.set(key, (productCounts.get(key) || 0) + 1);
+      }
+    }
+    return {
+      talk_id: Number(r.talk_id),
+      lead_id: r.lead_id ? Number(r.lead_id) : null,
+      contactName: a.contactName || `Talk #${r.talk_id}`,
+      contactPhone: a.contactPhone || null,
+      converted: Boolean(a.converted),
+      first_response_seconds: a.first_response_seconds ?? null,
+      avg_response_seconds: a.avg_response_seconds ?? null,
+      products_negotiated: a.products_negotiated || [],
+      omie_note: a.omie_note || '',
+      omieNoteStatus: a.omieNoteStatus || null,
+      analyzed_at: r.analyzed_at,
+      parsed: a,
+    };
+  });
+
+  const topImprovements = [...improvementCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([text, count]) => ({ text, count }));
+
+  const topProducts = [...productCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([text, count]) => ({ text, count }));
+
+  return {
+    totalAnalyzed: rows.length,
+    convertedCount,
+    avgFirstResponseSeconds: firstRespCount ? Math.round(firstRespSum / firstRespCount) : null,
+    avgResponseSeconds: avgRespCount ? Math.round(avgRespSum / avgRespCount) : null,
+    topImprovements,
+    topProducts,
+    items,
+  };
+}
+
 module.exports = {
   listAgents,
   getAgent,
@@ -949,4 +1056,5 @@ module.exports = {
   listAgentRuns,
   runAgent,
   startAgencyScheduler,
+  getKommoConsolidatedReport,
 };
