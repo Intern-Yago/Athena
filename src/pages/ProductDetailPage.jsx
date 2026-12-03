@@ -1561,7 +1561,15 @@ export default function ProductDetailPage({
               )}
             </div>
 
-            {/* COTAÇÃO DE FRETE INTEGRADA MELHOR ENVIO OU ATIVAÇÃO DIGITAL */}
+            {/* COTAÇÃO DE FRETE INTEGRADA MELHOR ENVIO OU ATIVAÇÃO DIGITAL / FÁBRICA */}
+            {(() => {
+              const brandLabel = String(brand?.name || product?.brandName || product?.brand || '').toLowerCase();
+              const isFactoryFreightOnly =
+                /eaata|thinkcar|mahovi|wolfcar|st[aä]rkx/.test(brandLabel) ||
+                product?.commercialMode === 'technical_consultative' ||
+                product?.commercial_mode === 'technical_consultative';
+
+              return (
             <div className="pt-1">
               {isDigitalProduct ? (
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50/80 via-teal-50/60 to-emerald-50/80 border border-emerald-200/80 shadow-xs flex items-start gap-3.5">
@@ -1582,6 +1590,25 @@ export default function ProductDetailPage({
                     </p>
                   </div>
                 </div>
+              ) : isFactoryFreightOnly ? (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs flex items-start gap-3.5">
+                  <div className="w-9 h-9 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+                    <Truck className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                        Logística Direta de Fábrica
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                        Cotação via WhatsApp
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      O frete e a transportadora deste equipamento são alinhados diretamente com a fábrica conforme seu CEP e faturamento (CPF/CNPJ). Solicite a cotação oficial pelo WhatsApp.
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <ShippingCalculator 
                   product={{ ...product, price: activePrice, sku: selectedVariant?.sku || product.sku }} 
@@ -1590,6 +1617,8 @@ export default function ProductDetailPage({
                 />
               )}
             </div>
+              );
+            })()}
 
 
             {/* VIDEO EMBED: Between Description / CTA and Custom Tabs */}
