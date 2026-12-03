@@ -10534,8 +10534,8 @@ app.put('/api/products/:id', authenticateToken, requireStaff, async (req, res) =
           name=$1, slug=$2, category_id=$3, brand_id=$4, price=$5::numeric, 
           preco_venda=COALESCE(NULLIF($5::numeric, 0::numeric), preco_venda, $5::numeric), 
           price_negotiable=CASE 
-            WHEN $33 = 'direct_sale' THEN false 
-            WHEN $6 IS NOT NULL THEN $6 
+            WHEN $33::text = 'direct_sale' THEN false 
+            WHEN $6::boolean IS NOT NULL THEN $6::boolean 
             ELSE price_negotiable 
           END,
           badge=$7, tags=$8::jsonb, compatible_product_ids=$9::jsonb, 
@@ -10547,10 +10547,10 @@ app.put('/api/products/:id', authenticateToken, requireStaff, async (req, res) =
           variants=$27::jsonb,
           model_3d=$28::jsonb,
           requires_equipment_serial=$29,
-          price_source=COALESCE($31, price_source, 'manual'),
-          stock_source=COALESCE($32, stock_source, 'manual'),
-          commercial_mode=COALESCE($33, commercial_mode, 'variable_tax'),
-          is_price_visible=COALESCE($34, is_price_visible, false),
+          price_source=COALESCE($31::text, price_source, 'manual'),
+          stock_source=COALESCE($32::text, stock_source, 'manual'),
+          commercial_mode=COALESCE($33::text, commercial_mode, 'variable_tax'),
+          is_price_visible=COALESCE($34::boolean, is_price_visible, false),
           warranty_months=CASE WHEN $35::boolean THEN $36::integer ELSE warranty_months END,
           original_price=CASE WHEN $37::boolean THEN $38::numeric ELSE original_price END,
           priority=CASE WHEN $39::boolean THEN $40::integer ELSE priority END,
@@ -10563,7 +10563,7 @@ app.put('/api/products/:id', authenticateToken, requireStaff, async (req, res) =
         updatedProduct.categoryId,
         updatedProduct.brandId,
         updatedProduct.price != null ? Number(updatedProduct.price) : 0,
-        updatedProduct.priceNegotiable !== undefined ? updatedProduct.priceNegotiable : true,
+        typeof updatedProduct.priceNegotiable === 'boolean' ? updatedProduct.priceNegotiable : (updatedProduct.priceNegotiable === undefined ? true : null),
         updatedProduct.badge || '',
         JSON.stringify(Array.isArray(updatedProduct.tags) ? updatedProduct.tags : (updatedProduct.tags ? [updatedProduct.tags] : [])),
         JSON.stringify(Array.isArray(updatedProduct.compatibleProductIds) ? updatedProduct.compatibleProductIds : []),
