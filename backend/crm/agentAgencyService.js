@@ -728,8 +728,10 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
 
   const cfg = agent.config || {};
   const isDryRun = dryRunOverride !== null ? Boolean(dryRunOverride) : cfg.dry_run !== false;
-  const maxPosts = Math.min(Number(cfg.max_posts) || 8, 15);
+  const maxPosts = Math.min(Number(cfg.max_posts) || 5, 15);
   const maxReplies = Math.min(Number(cfg.max_replies_per_run) || 5, 10);
+  const maxCommentAgeHours = Math.max(1, Number(cfg.max_comment_age_hours) || 24);
+  const minCommentTsMs = cfg.min_comment_timestamp ? new Date(cfg.min_comment_timestamp).getTime() : 0;
 
   const url = `https://graph.facebook.com/v20.0/${igId}/media?fields=id,caption,timestamp,permalink,comments{id,text,username,timestamp,replies{id,username,text}}&limit=${maxPosts}&access_token=${encodeURIComponent(token)}`;
   const res = await fetch(url);
@@ -772,7 +774,10 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
       );
       if (prevRun.rows.length) continue;
 
-      const commentAgeMs = c.timestamp ? (Date.now() - new Date(c.timestamp).getTime()) : Infinity;
+      const commentTsMs = c.timestamp ? new Date(c.timestamp).getTime() : 0;
+      if (minCommentTsMs && commentTsMs < minCommentTsMs) continue;
+      const commentAgeMs = commentTsMs ? (Date.now() - commentTsMs) : Infinity;
+      if (commentAgeMs > maxCommentAgeHours * 60 * 60 * 1000) continue;
       const canPrivateReply = commentAgeMs <= 7 * 24 * 60 * 60 * 1000;
 
       const antiRepeatBlock = recentReplies.length
