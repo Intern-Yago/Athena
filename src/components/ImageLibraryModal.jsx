@@ -1159,13 +1159,28 @@ export default function ImageLibraryModal({
                         onClick={() => setExpandedImage(item)}
                         title="Clique para expandir foto em alta resolução"
                       >
-                        <img
-                          src={item.url}
-                          alt={item.filename}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-contain p-1.5 transition-transform duration-200 group-hover/thumb:scale-105"
-                        />
+                        {item.mediaType === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(item.url || '') ? (
+                          <>
+                            <video
+                              src={item.url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-contain p-1.5 bg-slate-950 rounded-lg"
+                            />
+                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-amber-400 text-[9px] font-black uppercase">
+                              Vídeo
+                            </span>
+                          </>
+                        ) : (
+                          <img
+                            src={item.url}
+                            alt={item.filename}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-contain p-1.5 transition-transform duration-200 group-hover/thumb:scale-105"
+                          />
+                        )}
 
                         {/* Expand Icon Overlay */}
                         <div className="absolute inset-0 bg-slate-950/20 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
@@ -1483,11 +1498,21 @@ export default function ImageLibraryModal({
                   </button>
                 )}
 
-                <img 
-                  src={expandedImage.url} 
-                  alt={expandedImage.filename} 
-                  className="max-h-[58vh] max-w-full object-contain rounded-xl shadow-xs select-none"
-                />
+                {expandedImage.mediaType === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(expandedImage.url || '') ? (
+                  <video
+                    src={expandedImage.url}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="max-h-[58vh] max-w-full rounded-xl shadow-xs bg-black"
+                  />
+                ) : (
+                  <img 
+                    src={expandedImage.url} 
+                    alt={expandedImage.filename} 
+                    className="max-h-[58vh] max-w-full object-contain rounded-xl shadow-xs select-none"
+                  />
+                )}
 
                 {expandedIndex >= 0 && expandedIndex < displayedItems.length - 1 && (
                   <button

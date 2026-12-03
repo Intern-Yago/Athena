@@ -174,6 +174,40 @@ export default function AdminPanel({
   const [bannerToDelete, setBannerToDelete] = useState(null);
   const [isSelectingBannerMedia, setIsSelectingBannerMedia] = useState(null); // 'desktop' | 'mobile' | null
   const [isSelectingBrandMedia, setIsSelectingBrandMedia] = useState(false);
+  const [isSelectingProductVideo, setIsSelectingProductVideo] = useState(false);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+
+  const handleVideoFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 75 * 1024 * 1024) {
+      showNotification('O vídeo excede o limite de 75 MB.', 'error');
+      return;
+    }
+    setIsUploadingVideo(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Falha ao ler arquivo de vídeo.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch(`${apiUrl}/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ file: dataUrl, folder: 'videos', filename: file.name }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) throw new Error(data.error || 'Erro ao enviar vídeo para o R2');
+      setProductForm((prev) => ({ ...prev, videoUrl: data.url }));
+      showNotification('Vídeo comprimido e salvo no Cloudflare R2!', 'success');
+    } catch (err) {
+      showNotification(err.message || 'Erro no upload de vídeo', 'error');
+    } finally {
+      setIsUploadingVideo(false);
+    }
+  };
   const [pendingBlogMediaCallback, setPendingBlogMediaCallback] = useState(null);
   const [adminBlogPosts, setAdminBlogPosts] = useState([]);
 
@@ -6441,28 +6475,70 @@ export default function AdminPanel({
                       </div>
                     </div>
 
-                    {/* CARD 3: Vídeo do Equipamento (YouTube / iframe) */}
+                    {/* CARD 3: Vídeo do Equipamento (YouTube / iframe / Upload R2) */}
                     <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <div>
                           <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                             <Film className="w-4 h-4 text-amber-500" />
-                            Vídeo do Equipamento (YouTube, Instagram Reels ou TikTok)
+                            Vídeo do Equipamento (YouTube, Instagram Reels, TikTok ou R2)
                           </h4>
                           <p className="text-[11px] text-slate-500">
-                            Cole o link do <strong>YouTube</strong> (vídeo ou Shorts), <strong>Instagram</strong> (Reel ou Post) ou <strong>TikTok</strong>, ou código iframe embed.
+                            Cole o link do <strong>YouTube</strong>, <strong>Instagram</strong> ou <strong>TikTok</strong>, ou envie um vídeo (MP4/MOV/WebM) comprimido no R2.
                           </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <label className={`btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 font-bold cursor-pointer transition-colors border ${
+                            isUploadingVideo
+                              ? 'bg-amber-100 text-amber-800 border-amber-300 opacity-80 pointer-events-none'
+                              : 'bg-slate-900 hover:bg-slate-800 text-white border-slate-900'
+                          }`}>
+                            {isUploadingVideo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-amber-400" />}
+                            <span>{isUploadingVideo ? 'Comprimindo e enviando...' : 'Subir Vídeo'}</span>
+                            <input
+                              type="file"
+                              accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm"
+                              onChange={handleVideoFileUpload}
+                              className="hidden"
+                              disabled={isUploadingVideo}
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSelectingProductVideo(true);
+                              setIsLibraryModalOpen(true);
+                            }}
+                            className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 shadow-2xs cursor-pointer transition-colors"
+                            title="Escolher vídeo já salvo na Biblioteca do Cloudflare R2"
+                          >
+                            <Images className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Biblioteca R2</span>
+                          </button>
                         </div>
                       </div>
 
                       <div className="relative">
                         <input
                           type="text"
-                          placeholder="Cole o link do YouTube, Instagram (Reel/Post) ou TikTok..."
+                          placeholder="Cole o link do YouTube, Instagram, TikTok ou suba um vídeo no R2..."
                           value={productForm.videoUrl || ''}
                           onChange={(e) => setProductForm({ ...productForm, videoUrl: e.target.value })}
                           className="form-input text-xs !pl-10 font-mono text-slate-700"
                         />
+                        {/^https?:\/\/.+\.(mp4|webm|mov|m4v)(\?.*)?$/i.test((productForm.videoUrl || '').trim()) && (
+                          <div className="mt-3 rounded-xl overflow-hidden border border-slate-200 bg-black max-w-md">
+                            <video
+                              src={productForm.videoUrl.trim()}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="w-full max-h-56 object-contain"
+                            />
+                          </div>
+                        )}
                         <Film className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       </div>
 
@@ -9807,11 +9883,12 @@ export default function AdminPanel({
             setIsLibraryModalOpen(false);
             setIsSelectingBannerMedia(null);
             setIsSelectingBrandMedia(false);
+            setIsSelectingProductVideo(false);
             setIsSelectingVariantMedia(false);
             setIsSelectingPopupMedia(false);
             setPendingBlogMediaCallback(null);
           }}
-          isStandalone={!isProductModalOpen && !isSelectingBannerMedia && !isSelectingBrandMedia && !isSelectingVariantMedia && !isSelectingPopupMedia && !pendingBlogMediaCallback}
+          isStandalone={!isProductModalOpen && !isSelectingBannerMedia && !isSelectingBrandMedia && !isSelectingProductVideo && !isSelectingVariantMedia && !isSelectingPopupMedia && !pendingBlogMediaCallback}
           products={(() => {
             if (!isProductModalOpen || !productForm) return products;
             const currentProdId = productForm.id || editingProduct?.id;
@@ -9861,7 +9938,12 @@ export default function AdminPanel({
                   : (isProductModalOpen ? (productForm.image || '') : ''))
           }
           onSelectImage={
-            pendingBlogMediaCallback ? (url) => {
+            isSelectingProductVideo ? (url) => {
+              setProductForm((prev) => ({ ...prev, videoUrl: url }));
+              setIsSelectingProductVideo(false);
+              setIsLibraryModalOpen(false);
+              showNotification('Vídeo selecionado da Biblioteca R2!', 'success');
+            } : pendingBlogMediaCallback ? (url) => {
               pendingBlogMediaCallback(url);
               setPendingBlogMediaCallback(null);
               setIsLibraryModalOpen(false);

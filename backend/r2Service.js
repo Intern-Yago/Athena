@@ -314,13 +314,17 @@ async function listR2Objects({ page = 1, limit = 36, search = '', folder = '' } 
         if (response.Contents && response.Contents.length > 0) {
           for (const item of response.Contents) {
             const lowerKey = item.Key.toLowerCase();
-            const isMedia = lowerKey.endsWith('.webp') ||
+            const isImage = lowerKey.endsWith('.webp') ||
                             lowerKey.endsWith('.jpg') ||
                             lowerKey.endsWith('.jpeg') ||
                             lowerKey.endsWith('.png') ||
                             lowerKey.endsWith('.gif') ||
                             lowerKey.endsWith('.avif');
-            if (isMedia) {
+            const isVideo = lowerKey.endsWith('.mp4') ||
+                            lowerKey.endsWith('.webm') ||
+                            lowerKey.endsWith('.mov') ||
+                            lowerKey.endsWith('.m4v');
+            if (isImage || isVideo) {
               const parts = item.Key.split('/');
               const filename = parts[parts.length - 1];
               const itemFolder = parts.length > 1 ? parts[0] : '';
@@ -328,6 +332,7 @@ async function listR2Objects({ page = 1, limit = 36, search = '', folder = '' } 
                 key: item.Key,
                 filename,
                 folder: itemFolder,
+                mediaType: isVideo ? 'video' : 'image',
                 url: `${R2_PUBLIC_URL.replace(/\/$/, '')}/${item.Key}`,
                 size: item.Size,
                 lastModified: item.LastModified ? item.LastModified.toISOString() : new Date().toISOString()

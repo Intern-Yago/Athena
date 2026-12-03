@@ -123,6 +123,17 @@ export function getVideoEmbedInfo(url) {
     };
   }
 
+  // 6. Direct R2 / hosted MP4, WebM, MOV video
+  if (/^https?:\/\/.+\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(trimmed)) {
+    return {
+      type: 'direct_video',
+      platform: 'Vídeo',
+      embedUrl: trimmed,
+      isVertical: false,
+      originalUrl: trimmed
+    };
+  }
+
   return null;
 }
 
@@ -1620,16 +1631,26 @@ export default function ProductDetailPage({
                       ? "w-full max-w-[360px] mx-auto aspect-[9/16] rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-black"
                       : "aspect-video w-full rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-slate-950"
                   }>
-                    <iframe
-                      src={videoInfo.embedUrl}
-                      title={`Vídeo - ${product.name}`}
-                      className={`w-full h-full ${videoInfo.type === 'instagram' ? 'min-h-[560px]' : videoInfo.type === 'tiktok' ? 'min-h-[580px]' : ''}`}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      allowFullScreen
-                      frameBorder="0"
-                      scrolling="no"
-                      allowTransparency="true"
-                    />
+                    {videoInfo.type === 'direct_video' ? (
+                      <video
+                        src={videoInfo.embedUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-contain bg-black"
+                      />
+                    ) : (
+                      <iframe
+                        src={videoInfo.embedUrl}
+                        title={`Vídeo - ${product.name}`}
+                        className={`w-full h-full ${videoInfo.type === 'instagram' ? 'min-h-[560px]' : videoInfo.type === 'tiktok' ? 'min-h-[580px]' : ''}`}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                        frameBorder="0"
+                        scrolling="no"
+                        allowTransparency="true"
+                      />
+                    )}
                   </div>
                 </div>
               );
