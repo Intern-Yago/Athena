@@ -44,6 +44,43 @@ const CATEGORY_BADGES = {
   parceria_outros: { label: 'Outros', cls: 'bg-slate-500/15 text-slate-400' },
 };
 
+const PAGE_SIZE = 15;
+
+function PaginationBar({ page, totalItems, pageSize, onPageChange, isDark }) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalItems <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, totalItems);
+  return (
+    <div className={`flex items-center justify-between px-4 py-2.5 border-t text-xs ${isDark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+      <span>
+        Mostrando <strong>{start}–{end}</strong> de <strong>{totalItems}</strong>
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'}`}
+        >
+          Anterior
+        </button>
+        <span className="font-mono text-[11px]">
+          {page} / {totalPages}
+        </span>
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'}`}
+        >
+          Próxima
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const AGENT_TYPES = [
   { value: 'kommo_analyzer', label: 'Analisador Kommo × Omie (Automático)' },
   { value: 'comment_responder', label: 'Respondedor de Comentários (Instagram)' },
@@ -80,6 +117,8 @@ export default function AgentAgencyView({
   const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs' | 'report' | 'running'
   const [kommoReport, setKommoReport] = useState(null);
   const [lastSyncAt, setLastSyncAt] = useState(null);
+  const [runsPage, setRunsPage] = useState(1);
+  const [reportPage, setReportPage] = useState(1);
   const [banner, setBanner] = useState(null);
 
   // Modal Criar / Editar
@@ -547,7 +586,7 @@ export default function AgentAgencyView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/40">
-                {runs.map((r) => (
+                {runs.slice((runsPage - 1) * PAGE_SIZE, runsPage * PAGE_SIZE).map((r) => (
                   <tr
                     key={r.id}
                     onClick={() => {
@@ -609,6 +648,13 @@ export default function AgentAgencyView({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={runsPage}
+            totalItems={runs.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setRunsPage}
+            isDark={isDark}
+          />
           </div>
         </div>
       )}
@@ -634,15 +680,20 @@ export default function AgentAgencyView({
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className={`rounded-2xl border p-4 ${cardBg}`}>
-                  <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Conversas Auditadas</div>
-                  <div className="text-2xl font-black mt-1">{kommoReport.totalAnalyzed || 0}</div>
+                  <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Leads Comerciais</div>
+                  <div className="text-2xl font-black mt-1">
+                    {kommoReport.commercialCount ?? kommoReport.totalAnalyzed ?? 0}
+                    <span className={`text-xs font-semibold ml-2 ${mutedText}`}>
+                      / {kommoReport.totalAnalyzed || 0} total
+                    </span>
+                  </div>
                 </div>
                 <div className={`rounded-2xl border p-4 ${cardBg}`}>
                   <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Vendas / Conversões</div>
                   <div className="text-2xl font-black mt-1 text-emerald-400">
                     {kommoReport.convertedCount || 0}
                     <span className={`text-xs font-semibold ml-2 ${mutedText}`}>
-                      ({kommoReport.totalAnalyzed ? Math.round((kommoReport.convertedCount / kommoReport.totalAnalyzed) * 100) : 0}%)
+                      ({(kommoReport.commercialCount || kommoReport.totalAnalyzed) ? Math.round((kommoReport.convertedCount / (kommoReport.commercialCount || kommoReport.totalAnalyzed)) * 100) : 0}%)
                     </span>
                   </div>
                 </div>
@@ -717,7 +768,7 @@ export default function AgentAgencyView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/30">
-                      {(kommoReport.items || []).map((item) => {
+                      {(kommoReport.items || []).slice((reportPage - 1) * PAGE_SIZE, reportPage * PAGE_SIZE).map((item) => {
                         const kommoUrl = item.lead_id
                           ? `https://lidianeathenaconsultoriacombr.kommo.com/leads/detail/${item.lead_id}`
                           : 'https://lidianeathenaconsultoriacombr.kommo.com/chats';
@@ -819,6 +870,13 @@ export default function AgentAgencyView({
                     </tbody>
                   </table>
                 </div>
+                <PaginationBar
+                  page={reportPage}
+                  totalItems={(kommoReport.items || []).length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setReportPage}
+                  isDark={isDark}
+                />
               </div>
             </>
           )}

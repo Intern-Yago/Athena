@@ -584,13 +584,13 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       systemPrompt: agent.system_prompt,
       userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}
 
-IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores:
-- "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena
-- "contratacao_rh": candidato a vaga, currículo, entrevista, contratação
-- "fornecedor": representante/vendedor oferecendo produtos ou catálogo para a Athena comprar/revender
-- "logistica_entrega": guincho, transportadora, frete, retirada ou entrega em andamento
-- "suporte_assistencia": assistência técnica, garantia, manutenção
-- "parceria_outros": outros contatos não comerciais
+IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
+- "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
+- "contratacao_rh": candidato a vaga, currículo, entrevista, contratação. NÃO trate como venda perdida nem critique a equipe comercial por SLA/demora de resposta ou falta de cotação; apenas resuma a vaga/indicação e deixe "improvements": [] (a menos que haja falha grave de respeito).
+- "fornecedor": representante/vendedor oferecendo produtos ou catálogo para a Athena comprar/revender. NÃO critique SLA comercial nem falta de cotação; resuma marca/catálogo/cadastro e deixe "improvements": [].
+- "logistica_entrega": guincho, transportadora, frete, retirada ou entrega em andamento. Avalie APENAS a coordenação logística, SEM cobrar preços/negociação de venda e deixando "improvements": [] se a logística funcionou.
+- "suporte_assistencia": assistência técnica, garantia, manutenção. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
+- "parceria_outros": outros contatos não comerciais.
 
 TRANSCRIÇÃO:
 ${transcript}`,
@@ -1049,6 +1049,7 @@ async function getKommoConsolidatedReport() {
      LIMIT 100`
   );
 
+  let commercialCount = 0;
   let convertedCount = 0;
   let firstRespSum = 0;
   let firstRespCount = 0;
@@ -1059,26 +1060,30 @@ async function getKommoConsolidatedReport() {
 
   const items = rows.map((r) => {
     const a = r.analysis || {};
-    if (a.converted) convertedCount++;
-    if (typeof a.first_response_seconds === 'number' && a.first_response_seconds >= 0) {
-      firstRespSum += a.first_response_seconds;
-      firstRespCount++;
-    }
-    if (typeof a.avg_response_seconds === 'number' && a.avg_response_seconds >= 0) {
-      avgRespSum += a.avg_response_seconds;
-      avgRespCount++;
-    }
-    if (Array.isArray(a.improvements)) {
-      for (const imp of a.improvements) {
-        const key = String(imp || '').trim();
-        if (key) improvementCounts.set(key, (improvementCounts.get(key) || 0) + 1);
-      }
-    }
     const category = a.conversation_category || 'lead_comercial';
-    if (category === 'lead_comercial' && Array.isArray(a.products_negotiated)) {
-      for (const prod of a.products_negotiated) {
-        const key = String(prod || '').trim();
-        if (key) productCounts.set(key, (productCounts.get(key) || 0) + 1);
+    const isCommercial = category === 'lead_comercial';
+    if (isCommercial) {
+      commercialCount++;
+      if (a.converted) convertedCount++;
+      if (typeof a.first_response_seconds === 'number' && a.first_response_seconds >= 0) {
+        firstRespSum += a.first_response_seconds;
+        firstRespCount++;
+      }
+      if (typeof a.avg_response_seconds === 'number' && a.avg_response_seconds >= 0) {
+        avgRespSum += a.avg_response_seconds;
+        avgRespCount++;
+      }
+      if (Array.isArray(a.improvements)) {
+        for (const imp of a.improvements) {
+          const key = String(imp || '').trim();
+          if (key) improvementCounts.set(key, (improvementCounts.get(key) || 0) + 1);
+        }
+      }
+      if (Array.isArray(a.products_negotiated)) {
+        for (const prod of a.products_negotiated) {
+          const key = String(prod || '').trim();
+          if (key) productCounts.set(key, (productCounts.get(key) || 0) + 1);
+        }
       }
     }
     return {
@@ -1111,6 +1116,7 @@ async function getKommoConsolidatedReport() {
 
   return {
     totalAnalyzed: rows.length,
+    commercialCount,
     convertedCount,
     avgFirstResponseSeconds: firstRespCount ? Math.round(firstRespSum / firstRespCount) : null,
     avgResponseSeconds: avgRespCount ? Math.round(avgRespSum / avgRespCount) : null,
