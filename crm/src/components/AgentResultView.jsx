@@ -91,6 +91,18 @@ export default function AgentResultView({ agentType, output, isDark }) {
                   </a>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                  {p.conversation_category && (
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 uppercase">
+                      {({
+                        lead_comercial: 'Lead Comercial',
+                        contratacao_rh: 'Contratação / RH',
+                        fornecedor: 'Fornecedor',
+                        logistica_entrega: 'Logística',
+                        suporte_assistencia: 'Assistência',
+                        parceria_outros: 'Outros',
+                      }[p.conversation_category] || p.conversation_category)}
+                    </span>
+                  )}
                   <span className={`px-2 py-0.5 rounded-full border ${
                     p.converted
                       ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'

@@ -27,6 +27,7 @@ const DEFAULT_AGENTS = [
     system_prompt: `Você é o Analisador Comercial Sênior da Athena Soluções Automotivas (distribuidora de ferramentas, equipamentos e químicos automotivos em Brasília/DF).
 Analise a conversa de WhatsApp extraída do Kommo CRM (timestamps em horário de Brasília) e retorne APENAS um JSON válido com esta estrutura exata:
 {
+  "conversation_category": "lead_comercial|contratacao_rh|fornecedor|logistica_entrega|suporte_assistencia|parceria_outros",
   "converted": true/false,
   "conversion_moment": "data/hora e frase exata do fechamento ou null",
   "products_negotiated": ["lista de produtos, quantidades e valores citados"],
@@ -398,6 +399,44 @@ async function kommoFetch(tokens, endpoint) {
   return JSON.parse(text);
 }
 
+async function kommoPatch(tokens, endpoint, body) {
+  const res = await fetch(`https://${tokens.subdomain}.kommo.com/api/v4${endpoint}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${tokens.access_token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/hal+json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 204) return null;
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Kommo PATCH ${endpoint} HTTP ${res.status}: ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+const KOMMO_CATEGORY_TAGS = {
+  lead_comercial: 'Lead Comercial',
+  contratacao_rh: 'Contratação / RH',
+  fornecedor: 'Fornecedor',
+  logistica_entrega: 'Logística',
+  suporte_assistencia: 'Assistência',
+  parceria_outros: 'Parceria / Outros',
+};
+
+async function applyKommoCategoryTag(tokens, leadId, category) {
+  if (!leadId || !category) return null;
+  const tagName = KOMMO_CATEGORY_TAGS[category];
+  if (!tagName) return null;
+  const lead = await kommoFetch(tokens, `/leads/${leadId}`);
+  const existingTags = (lead?._embedded?.tags || []).map((t) => ({ name: t.name }));
+  const managedTagNames = new Set(Object.values(KOMMO_CATEGORY_TAGS));
+  const preserved = existingTags.filter((t) => !managedTagNames.has(t.name));
+  const nextTags = [...preserved, { name: tagName }];
+  await kommoPatch(tokens, `/leads/${leadId}`, { _embedded: { tags: nextTags } });
+  return tagName;
+}
+
 async function omiePost(endpoint, call, param) {
   if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) return null;
   const res = await fetch(`https://app.omie.com.br/api/v1/${endpoint}`, {
@@ -543,7 +582,18 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}\n\nTRANSCRIÇÃO:\n${transcript}`,
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}
+
+IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores:
+- "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena
+- "contratacao_rh": candidato a vaga, currículo, entrevista, contratação
+- "fornecedor": representante/vendedor oferecendo produtos ou catálogo para a Athena comprar/revender
+- "logistica_entrega": guincho, transportadora, frete, retirada ou entrega em andamento
+- "suporte_assistencia": assistência técnica, garantia, manutenção
+- "parceria_outros": outros contatos não comerciais
+
+TRANSCRIÇÃO:
+${transcript}`,
       modelChain: agent.model_chain,
       jsonMode: true,
       temperature: 0.2,
@@ -610,6 +660,16 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       );
     }
 
+    // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
+    const category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
+    parsed.conversation_category = category;
+    let kommoTagApplied = null;
+    if (cfg.auto_tag_kommo_leads !== false && tk.entity_id) {
+      try {
+        kommoTagApplied = await applyKommoCategoryTag(tokens, tk.entity_id, category);
+      } catch (_) {}
+    }
+
     await crmPool.query(
       `INSERT INTO crm_kommo_analyzed_talks (talk_id, lead_id, contact_id, last_msg_ts, customer_id, omie_client_id, analysis, analyzed_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,NOW())
@@ -626,11 +686,12 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
         lastMsgTs,
         matchedCustomerId,
         omieClient?.codigo_cliente_omie || null,
-        JSON.stringify({ ...parsed, omieNoteStatus, contactName, contactPhone }),
+        JSON.stringify({ ...parsed, kommoTagApplied, omieNoteStatus, contactName, contactPhone }),
       ]
     );
 
-    const summary = `Talk #${tk.talk_id} (${contactName || contactPhone || 'Lead'}): ${parsed.converted ? 'Convertido' : 'Em aberto'} | ${omieNoteStatus?.written ? 'Nota gravada no Omie' : 'Análise salva'}`;
+    const catLabel = KOMMO_CATEGORY_TAGS[category] || 'Lead Comercial';
+    const summary = `Talk #${tk.talk_id} (${contactName || contactPhone || catLabel}): ${catLabel} · ${parsed.converted ? 'Convertido' : 'Em aberto'}`;
     await logAgentRun({
       agentId: agent.id,
       triggerType,
@@ -1013,7 +1074,8 @@ async function getKommoConsolidatedReport() {
         if (key) improvementCounts.set(key, (improvementCounts.get(key) || 0) + 1);
       }
     }
-    if (Array.isArray(a.products_negotiated)) {
+    const category = a.conversation_category || 'lead_comercial';
+    if (category === 'lead_comercial' && Array.isArray(a.products_negotiated)) {
       for (const prod of a.products_negotiated) {
         const key = String(prod || '').trim();
         if (key) productCounts.set(key, (productCounts.get(key) || 0) + 1);
@@ -1024,6 +1086,8 @@ async function getKommoConsolidatedReport() {
       lead_id: r.lead_id ? Number(r.lead_id) : null,
       contactName: a.contactName || `Talk #${r.talk_id}`,
       contactPhone: a.contactPhone || null,
+      category,
+      kommoTagApplied: a.kommoTagApplied || null,
       converted: Boolean(a.converted),
       first_response_seconds: a.first_response_seconds ?? null,
       avg_response_seconds: a.avg_response_seconds ?? null,

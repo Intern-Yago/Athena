@@ -35,6 +35,15 @@ function fmtDur(seconds) {
   return `${h}h ${m % 60}m`;
 }
 
+const CATEGORY_BADGES = {
+  lead_comercial: { label: 'Lead Comercial', cls: 'bg-sky-500/15 text-sky-400' },
+  contratacao_rh: { label: 'Contratação / RH', cls: 'bg-purple-500/15 text-purple-400' },
+  fornecedor: { label: 'Fornecedor', cls: 'bg-orange-500/15 text-orange-400' },
+  logistica_entrega: { label: 'Logística', cls: 'bg-indigo-500/15 text-indigo-400' },
+  suporte_assistencia: { label: 'Assistência', cls: 'bg-teal-500/15 text-teal-400' },
+  parceria_outros: { label: 'Outros', cls: 'bg-slate-500/15 text-slate-400' },
+};
+
 const AGENT_TYPES = [
   { value: 'kommo_analyzer', label: 'Analisador Kommo × Omie (Automático)' },
   { value: 'comment_responder', label: 'Respondedor de Comentários (Instagram)' },
@@ -752,15 +761,26 @@ export default function AgentAgencyView({
                               )}
                             </td>
                             <td className="p-3">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                  item.converted
-                                    ? 'bg-emerald-500/15 text-emerald-400'
-                                    : 'bg-amber-500/15 text-amber-400'
-                                }`}
-                              >
-                                {item.converted ? 'Venda' : 'Em aberto'}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                    (CATEGORY_BADGES[item.category] || CATEGORY_BADGES.lead_comercial).cls
+                                  }`}
+                                >
+                                  {(CATEGORY_BADGES[item.category] || CATEGORY_BADGES.lead_comercial).label}
+                                </span>
+                                {item.category === 'lead_comercial' && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                      item.converted
+                                        ? 'bg-emerald-500/15 text-emerald-400'
+                                        : 'bg-amber-500/15 text-amber-400'
+                                    }`}
+                                  >
+                                    {item.converted ? 'Venda' : 'Em aberto'}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="p-3 font-mono">{fmtDur(item.first_response_seconds)}</td>
                             <td className="p-3 font-mono">{fmtDur(item.avg_response_seconds)}</td>
