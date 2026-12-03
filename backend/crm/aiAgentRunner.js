@@ -5,7 +5,6 @@ const DEFAULT_MODEL_CHAIN = [
   'gemini-3.6-flash',
   'gemini-3-flash-preview',
   'gemini-4-hydrogen',
-  'gemini-2.5-flash-lite',
 ];
 
 function isRetryableStatus(status) {
