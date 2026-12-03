@@ -1531,7 +1531,8 @@ async function initDb() {
           { key: 'loyalty_notification_email', value: '', desc: 'E-mail específico para alertas de resgate de fidelidade (opcional)' },
           { key: 'purchase_notification_email', value: '', desc: 'E-mail específico para alertas de compras / faturamento (opcional)' },
           { key: 'email_notifications_enabled', value: 'true', desc: 'Habilita envio de alertas por e-mail' },
-          { key: 'send_customer_copy', value: 'true', desc: 'Envia cópia do comprovante para o e-mail do cliente' }
+          { key: 'send_customer_copy', value: 'true', desc: 'Envia cópia do comprovante para o e-mail do cliente' },
+          { key: 'search_synonyms', value: JSON.stringify([{ id: 'syn_banco_banqueta', terms: ['banco', 'banqueta'] }]), desc: 'Grupos de sinônimos para busca no catálogo' }
         ];
 
         for (const s of defaultSettings) {
@@ -8738,6 +8739,46 @@ app.post('/api/admin/points/adjust', authenticateToken, requireAdmin, async (req
 // -------------------------------------------------------------
 
 // Obter configurações de e-mail e comprovantes
+app.get('/api/search-synonyms', async (req, res) => {
+  try {
+    const raw = await getSystemSetting('search_synonyms', JSON.stringify([{ id: 'syn_banco_banqueta', terms: ['banco', 'banqueta'] }]));
+    let parsed = [];
+    try {
+      parsed = JSON.parse(raw);
+    } catch (_) {
+      parsed = [];
+    }
+    return res.json(Array.isArray(parsed) ? parsed : []);
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao carregar sinônimos de busca.' });
+  }
+});
+
+app.put('/api/admin/search-synonyms', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const groups = Array.isArray(req.body?.synonyms) ? req.body.synonyms : (Array.isArray(req.body) ? req.body : null);
+    if (!groups) {
+      return res.status(400).json({ error: 'Formato inválido de sinônimos.' });
+    }
+    const sanitized = groups
+      .map((g, idx) => {
+        const rawTerms = Array.isArray(g?.terms) ? g.terms : [];
+        const uniqueTerms = Array.from(new Set(rawTerms.map(t => String(t || '').trim().toLowerCase()).filter(Boolean)));
+        if (uniqueTerms.length < 2) return null;
+        return {
+          id: String(g?.id || `syn_${Date.now()}_${idx}`),
+          terms: uniqueTerms
+        };
+      })
+      .filter(Boolean);
+
+    await setSystemSetting('search_synonyms', JSON.stringify(sanitized), 'Grupos de sinônimos para busca no catálogo');
+    return res.json({ success: true, synonyms: sanitized });
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao salvar sinônimos de busca.' });
+  }
+});
+
 app.get('/api/admin/settings/notifications', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const config = await getNotificationSettings();
@@ -9721,10 +9762,13 @@ app.get(['/api/products', '/api/produtos'], async (req, res) => {
       const values = [];
       let paramIdx = 1;
 
-      // Status filter (bounded to 50 chars)
+      // Status filter (bounded to 50 chars); public unauthenticated requests default to published only
       if (req.query.status && typeof req.query.status === 'string') {
         conditions.push(`p.status = $${paramIdx++}`);
         values.push(req.query.status.trim().slice(0, 50));
+      } else if (!req.headers.authorization) {
+        conditions.push(`p.status = $${paramIdx++}`);
+        values.push('published');
       }
 
       // Category filter (bounded to 100 chars)

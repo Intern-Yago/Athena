@@ -5,6 +5,7 @@ import HomeBannerCarousel from './components/HomeBannerCarousel';
 import Catalog from './components/Catalog';
 import ServerErrorPage from './pages/ServerErrorPage';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import { setSearchSynonyms } from './utils/productSearch';
 
 // Lazy-loaded pages and heavy panels with auto-retry on new deployments
 const AdminPanel = lazyWithRetry(() => import('./components/AdminPanel'));
@@ -904,12 +905,21 @@ export default function App() {
           .catch(() => {});
 
         // 2. Skip 3.4MB /products payload if exact PostgreSQL snapshot is already cached
-        const [prodRes, catRes, brandRes, deptRes] = await Promise.all([
+        const [prodRes, catRes, brandRes, deptRes, synRes] = await Promise.all([
           isCatalogCurrent ? Promise.resolve(null) : fetch(`${currentBaseUrl}/products`),
           fetch(`${currentBaseUrl}/categories`),
           fetch(`${currentBaseUrl}/brands`),
-          fetch(`${currentBaseUrl}/departments`).catch(() => ({ ok: false }))
+          fetch(`${currentBaseUrl}/departments`).catch(() => ({ ok: false })),
+          fetch(`${currentBaseUrl}/search-synonyms`).catch(() => ({ ok: false }))
         ]);
+
+        if (synRes && synRes.ok) {
+          synRes.json().then(groups => {
+            if (isMounted && Array.isArray(groups)) {
+              setSearchSynonyms(groups);
+            }
+          }).catch(() => {});
+        }
 
         // 3. Process products if fresh data arrived
         if (!isCatalogCurrent && prodRes) {

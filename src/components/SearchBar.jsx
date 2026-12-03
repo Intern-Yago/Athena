@@ -77,7 +77,11 @@ export default function SearchBar({
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
   }, []);
 
   const handleChange = (e) => {
@@ -193,16 +197,16 @@ export default function SearchBar({
   const renderSuggestionsDropdown = () => {
     if (!isOpen || suggestions.length === 0 || !localValue.trim()) return null;
 
-    let dropdownWidthClass = 'w-full left-0';
+    let positionClass = 'absolute top-full mt-2 w-full left-0';
     if (variant === 'header') {
-      dropdownWidthClass = 'w-80 sm:w-96 right-0 left-auto';
+      positionClass = 'absolute top-full mt-2 w-80 sm:w-96 right-0 left-auto';
     } else if (variant === 'header-mobile') {
-      dropdownWidthClass = 'fixed left-2 right-2 sm:left-auto sm:right-0 sm:w-80 max-w-md';
+      positionClass = 'fixed top-16 sm:top-20 mt-1.5 left-2 right-2 sm:left-auto sm:right-4 sm:w-80 max-w-md mx-auto sm:mx-0';
     }
 
     return (
       <div
-        className={`absolute top-full mt-2 bg-white rounded-2xl border border-slate-200/90 shadow-2xl overflow-hidden z-50 text-left animate-in fade-in slide-in-from-top-2 duration-150 ${dropdownWidthClass}`}
+        className={`bg-white rounded-2xl border border-slate-200/90 shadow-2xl overflow-hidden z-50 text-left animate-in fade-in slide-in-from-top-2 duration-150 ${positionClass}`}
       >
         {/* Cabeçalho do Dropdown */}
         <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">

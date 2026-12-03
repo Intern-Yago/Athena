@@ -93,6 +93,7 @@ import RichTextEditor from './RichTextEditor';
 import FormattedDescription from './FormattedDescription';
 import CouponManager from './CouponManager';
 import ImageLibraryModal from './ImageLibraryModal';
+import SearchSynonymsTab from './admin/SearchSynonymsTab';
 import CustomerDetailModal from './CustomerDetailModal';
 import SmartLinkPicker from './SmartLinkPicker';
 import Product3DViewer from './Product3DViewer';
@@ -4181,6 +4182,7 @@ export default function AdminPanel({
                 {activeAdminTab === 'brands' && <Tag className="w-4 h-4" />}
                 {activeAdminTab === 'banners' && <Images className="w-4 h-4" />}
                 {activeAdminTab === 'coupons' && <Gift className="w-4 h-4" />}
+                {activeAdminTab === 'synonyms' && <Search className="w-4 h-4" />}
                 {activeAdminTab === 'blog' && <BookOpen className="w-4 h-4" />}
                 {activeAdminTab === 'clients' && <Users className="w-4 h-4" />}
                 {activeAdminTab === 'users' && <ShieldCheck className="w-4 h-4" />}
@@ -4198,6 +4200,7 @@ export default function AdminPanel({
                   {activeAdminTab === 'brands' && `Marcas (${brands.length})`}
                   {activeAdminTab === 'banners' && `Banners da Home (${(banners || []).length})`}
                   {activeAdminTab === 'coupons' && 'Cupons & Vouchers'}
+                  {activeAdminTab === 'synonyms' && 'Sinônimos de Busca'}
                   {activeAdminTab === 'blog' && 'Blog & Inteligência Técnica'}
                   {activeAdminTab === 'clients' && `Clientes do Site (${clientsList.length})`}
                   {activeAdminTab === 'users' && `Equipe & Acessos (${employeesList.length})`}
@@ -4406,6 +4409,21 @@ export default function AdminPanel({
                   <div className="flex items-center gap-2.5">
                     <Gift className="w-4 h-4 shrink-0" />
                     <span>Cupons & Vouchers</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setActiveAdminTab('synonyms'); setMobileAdminMenuOpen(false); }}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                    activeAdminTab === 'synonyms'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs font-black'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Search className="w-4 h-4 shrink-0" />
+                    <span>Sinônimos</span>
                   </div>
                 </button>
 
@@ -5450,6 +5468,15 @@ export default function AdminPanel({
             products={products}
             categories={categories}
             brands={brands}
+            API_BASE_URL={API_BASE_URL}
+            getAuthHeaders={getAuthHeaders}
+            showNotification={showNotification}
+          />
+        )}
+
+        {/* SEARCH SYNONYMS MANAGEMENT TAB */}
+        {activeAdminTab === 'synonyms' && (
+          <SearchSynonymsTab
             API_BASE_URL={API_BASE_URL}
             getAuthHeaders={getAuthHeaders}
             showNotification={showNotification}

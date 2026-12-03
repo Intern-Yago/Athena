@@ -355,6 +355,22 @@ export default function MobileDrawer({
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectAdminTab('synonyms')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                  activeAdminTab === 'synonyms'
+                    ? 'bg-amber-500 text-slate-950 shadow-xs font-black'
+                    : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Search className="w-4 h-4 shrink-0" />
+                  <span>Sinônimos</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </button>
             </div>
           </div>
         ) : (

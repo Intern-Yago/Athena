@@ -197,6 +197,59 @@ export const clearProductSearchCache = () => {
   matchCache.clear();
 };
 
+const DEFAULT_SYNONYM_GROUPS = [
+  { id: 'syn_banco_banqueta', terms: ['banco', 'banqueta'] }
+];
+
+let activeSynonymGroups = [...DEFAULT_SYNONYM_GROUPS];
+let synonymLookupMap = new Map();
+
+const rebuildSynonymLookup = (groups) => {
+  const nextMap = new Map();
+  const list = Array.isArray(groups) ? groups : [];
+  for (const g of list) {
+    const terms = Array.isArray(g?.terms) ? g.terms : (Array.isArray(g) ? g : []);
+    const normalized = Array.from(new Set(terms.map(t => normalizeSearchText(t)).filter(Boolean)));
+    if (normalized.length < 2) continue;
+    for (const term of normalized) {
+      const existing = nextMap.get(term) || new Set([term]);
+      normalized.forEach(t => existing.add(t));
+      nextMap.set(term, existing);
+      // Also index singular stem for plural terms
+      if (term.endsWith('s') && term.length > 3) {
+        const stem = term.slice(0, -1);
+        const exStem = nextMap.get(stem) || new Set([stem]);
+        normalized.forEach(t => exStem.add(t));
+        nextMap.set(stem, exStem);
+      }
+    }
+  }
+  synonymLookupMap = nextMap;
+};
+
+rebuildSynonymLookup(activeSynonymGroups);
+
+export const setSearchSynonyms = (groups) => {
+  if (!Array.isArray(groups)) return;
+  activeSynonymGroups = groups;
+  rebuildSynonymLookup(groups);
+  clearProductSearchCache();
+};
+
+export const getSearchSynonyms = () => activeSynonymGroups;
+
+const expandTokenWithSynonyms = (token) => {
+  const norm = normalizeSearchText(token);
+  if (!norm) return [];
+  const direct = synonymLookupMap.get(norm);
+  if (direct && direct.size > 0) return Array.from(direct);
+  if (norm.endsWith('s') && norm.length > 3) {
+    const stem = synonymLookupMap.get(norm.slice(0, -1));
+    if (stem && stem.size > 0) return Array.from(new Set([norm, ...stem]));
+  }
+  return [norm];
+};
+
 /**
  * Builds a rich search profile for a single product
  */
@@ -536,19 +589,26 @@ export const evaluateDirectProductMatch = (profile, rawTerm) => {
     const qClean = cleanAlphanumeric(qToken);
     let bestTokenScore = 0;
 
-    // FAST PATH: Check if token exists exactly in any precomputed Set (instant O(1))
-    if (profile.nameWordsSet?.has(qToken) || profile.skuWordsSet?.has(qToken) || profile.tagWordsSet?.has(qToken)) {
-      bestTokenScore = 3.0;
-    } else if (profile.compoundsSet?.has(qToken) || (qClean && profile.compoundsCleanSet?.has(qClean)) || (qClean && profile.tagsCleanSet?.has(qClean))) {
-      bestTokenScore = 3.0;
-    } else if (profile.brandWordsSet?.has(qToken)) {
-      bestTokenScore = 2.5;
-    } else if (profile.catWordsSet?.has(qToken)) {
-      bestTokenScore = 2.0;
-    } else if (profile.specWordsSet?.has(qToken)) {
-      bestTokenScore = 1.5;
-    } else if (profile.descWordsSet?.has(qToken)) {
-      bestTokenScore = 1.0;
+    // FAST PATH: Check if token (or any configured synonym) exists in any precomputed Set (instant O(1))
+    const tokenVariants = expandTokenWithSynonyms(qToken);
+    for (const tv of tokenVariants) {
+      const tvClean = cleanAlphanumeric(tv);
+      const mult = tv === qToken ? 1.0 : 0.9;
+      let s = 0;
+      if (profile.nameWordsSet?.has(tv) || profile.skuWordsSet?.has(tv) || profile.tagWordsSet?.has(tv)) {
+        s = 3.0 * mult;
+      } else if (profile.compoundsSet?.has(tv) || (tvClean && profile.compoundsCleanSet?.has(tvClean)) || (tvClean && profile.tagsCleanSet?.has(tvClean))) {
+        s = 3.0 * mult;
+      } else if (profile.brandWordsSet?.has(tv)) {
+        s = 2.5 * mult;
+      } else if (profile.catWordsSet?.has(tv)) {
+        s = 2.0 * mult;
+      } else if (profile.specWordsSet?.has(tv)) {
+        s = 1.5 * mult;
+      } else if (profile.descWordsSet?.has(tv)) {
+        s = 1.0 * mult;
+      }
+      if (s > bestTokenScore) bestTokenScore = s;
     }
 
     // Only run fuzzy loops if exact match is NOT found
@@ -835,13 +895,19 @@ export const getSearchSuggestions = (products, rawTerm, categories = [], brands 
     .split(/\s+/)
     .filter(t => t.length >= 2 && !['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'em', 'um', 'uma', 'e'].includes(t));
 
-  const matchesToken = (text, tok) => {
+  const matchesSingleToken = (text, tok) => {
     if (!text || !tok) return false;
     if (text.includes(tok)) return true;
     if (tok.endsWith('es') && tok.length > 4 && text.includes(tok.slice(0, -2))) return true;
     if (tok.endsWith('s') && tok.length > 3 && text.includes(tok.slice(0, -1))) return true;
     if (!tok.endsWith('s') && text.includes(tok + 's')) return true;
     return false;
+  };
+
+  const matchesToken = (text, tok) => {
+    if (!text || !tok) return false;
+    const variants = expandTokenWithSynonyms(tok);
+    return variants.some(v => matchesSingleToken(text, v));
   };
 
   const getProductTier = (p) => {
@@ -857,8 +923,10 @@ export const getSearchSuggestions = (products, rawTerm, categories = [], brands 
     // Tier 1.8: Combinação de Título + Marca + Categoria contém todos os termos (ex: "scanner eaata", "elevador mahovi", "alinhador 3d")
     const titleBrandCat = `${prof.pNorm} ${prof.brandNorm} ${prof.catNorm}`;
     if (queryTokens.length > 1 && queryTokens.every(tok => matchesToken(titleBrandCat, tok))) return 1.8;
-    // Tier 2: Título contém o termo completo
+    // Tier 2: Título contém o termo completo (ou sinônimo direto)
     if (prof.pNorm.includes(normTerm)) return 2;
+    const termSynonyms = expandTokenWithSynonyms(normTerm).filter(s => s !== normTerm);
+    if (termSynonyms.some(syn => prof.pNorm.includes(syn))) return 2.2;
     // Tier 2.5: Tag / Palavra-chave de busca (#hashtags)
     if (prof.normTags.length > 0) {
       const hasTagMatch = prof.normTags.some(t => 

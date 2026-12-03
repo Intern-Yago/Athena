@@ -482,6 +482,7 @@ function CRMContent() {
           stage_id: targetStageId,
           name: workshopDisplayName,
           company: workshop.rz || workshop.company || workshopDisplayName,
+          document: workshop.cnpj || '',
           cnpj: workshop.cnpj || '',
           phone: workshop.tel || workshop.phone || '',
           email: workshop.email || '',

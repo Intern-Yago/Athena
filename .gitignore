@@ -78,6 +78,10 @@ logs/
 *.coverage
 .nyc_output/
 catalogos/
+DF 03_08.pdf
+DF 09_11.pdf
+Lista de preços Delta Pro Ferramentas 05.10.26.pdf
+Tabela EAATA OUT-26.pdf
 *.timestamp-*.mjs
 rel.txt
 

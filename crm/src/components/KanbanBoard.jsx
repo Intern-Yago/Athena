@@ -307,6 +307,7 @@ function workshopToLead(w, stageId, funnelId) {
     radarWorkshopId: w.id,
     name: w.nome_fantasia || w.razao_social || w.nome || 'Oficina DF',
     company: w.razao_social || w.rz || w.nome_fantasia || w.nome || 'Oficina DF',
+    document: w.cnpj || '',
     cnpj: w.cnpj || '',
     phone: w.telefone_principal || w.tel || '',
     address: w.endereco_completo || w.end || '',

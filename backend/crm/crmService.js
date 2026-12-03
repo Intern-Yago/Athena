@@ -78,6 +78,7 @@ function loadInitialWorkshopsLeads() {
             stage_id: stageId,
             name: w.nome || w.rz || 'Oficina DF',
             company: w.rz || w.nome || 'Oficina DF',
+            document: w.cnpj || '',
             cnpj: w.cnpj || '',
             phone: w.tel || '',
             email: '',
