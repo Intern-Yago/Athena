@@ -20,6 +20,7 @@ import {
   Send,
   ShieldCheck
 } from 'lucide-react';
+import AgentResultView from './AgentResultView';
 
 const AGENT_TYPES = [
   { value: 'kommo_analyzer', label: 'Analisador Kommo × Omie (Automático)' },
@@ -41,7 +42,12 @@ const MODALITIES = [
   { value: 'automation', label: 'Automação / ERP' },
 ];
 
-export default function AgentAgencyView() {
+export default function AgentAgencyView({
+  runAgentInBackground,
+  agentJobsRunning = [],
+  pendingAgentResult = null,
+  onConsumePendingResult,
+}) {
   const { API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
 
@@ -95,6 +101,16 @@ export default function AgentAgencyView() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Se o usuário clicou no toast global de conclusão, abre o resultado formatado na hora
+  useEffect(() => {
+    if (pendingAgentResult?.agent) {
+      setTestingAgent(pendingAgentResult.agent);
+      setTestOutput(pendingAgentResult.output);
+      loadData();
+      if (onConsumePendingResult) onConsumePendingResult();
+    }
+  }, [pendingAgentResult, loadData, onConsumePendingResult]);
 
   const openCreateModal = () => {
     setEditingAgent({
@@ -222,15 +238,21 @@ export default function AgentAgencyView() {
             ? { targetTalkId: testInput ? Number(testInput) : null, force: Boolean(testInput), triggerType: 'manual' }
             : { input: testInput, triggerType: 'manual' };
 
-      const res = await fetch(`${API_BASE_URL}/crm/agents/${testingAgent.id}/run`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error || 'Erro ao executar agente');
-      setTestOutput(data.data);
-      await loadData();
+      if (runAgentInBackground) {
+        const result = await runAgentInBackground(testingAgent, body);
+        setTestOutput(result);
+        await loadData();
+      } else {
+        const res = await fetch(`${API_BASE_URL}/crm/agents/${testingAgent.id}/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Erro ao executar agente');
+        setTestOutput(data.data);
+        await loadData();
+      }
     } catch (err) {
       setTestOutput({ error: err.message });
     } finally {
@@ -242,7 +264,8 @@ export default function AgentAgencyView() {
   const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="h-full overflow-y-auto">
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 pb-16 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -439,7 +462,21 @@ export default function AgentAgencyView() {
               </thead>
               <tbody className="divide-y divide-slate-800/40">
                 {runs.map((r) => (
-                  <tr key={r.id}>
+                  <tr
+                    key={r.id}
+                    onClick={() => {
+                      const ag = agents.find((a) => a.id === r.agent_id) || {
+                        id: r.agent_id,
+                        name: r.agent_name || r.agent_id,
+                        role: r.summary || '',
+                        agent_type: r.agent_id === 'kommo_analyzer' ? 'kommo_analyzer' : r.agent_id === 'ig_commenter' ? 'comment_responder' : 'text_copy',
+                      };
+                      setTestingAgent(ag);
+                      setTestOutput(r.payload || { text: r.summary, modelUsed: r.model_used, tokensUsed: r.tokens_used });
+                    }}
+                    className="cursor-pointer hover:bg-amber-500/5 transition"
+                    title="Clique para abrir detalhes formatados"
+                  >
                     <td className="p-3 whitespace-nowrap">
                       {new Date(r.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
                     </td>
@@ -696,15 +733,18 @@ export default function AgentAgencyView() {
             </button>
 
             {testOutput && (
-              <pre className={`p-4 rounded-xl border text-[11px] overflow-x-auto max-h-80 ${isDark ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'}`}>
-                {typeof testOutput.text === 'string'
-                  ? `[Modelo: ${testOutput.modelUsed} | Tokens: ${testOutput.tokensUsed}]\n\n${testOutput.text}`
-                  : JSON.stringify(testOutput, null, 2)}
-              </pre>
+              <div className="pt-2">
+                <AgentResultView
+                  agentType={testingAgent.agent_type}
+                  output={testOutput}
+                  isDark={isDark}
+                />
+              </div>
             )}
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 }

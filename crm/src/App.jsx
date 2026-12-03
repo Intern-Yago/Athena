@@ -53,6 +53,47 @@ function CRMContent() {
   const [isCreateEmployeeOpen, setIsCreateEmployeeOpen] = useState(false);
   const [isAccountSettingsOpen, setIsAccountSettingsOpen] = useState(false);
 
+  // Agência de Agentes IA: execução em background + toast clicável global
+  const [agentJobsRunning, setAgentJobsRunning] = useState([]);
+  const [agentToast, setAgentToast] = useState(null);
+  const [pendingAgentResult, setPendingAgentResult] = useState(null);
+
+  const runAgentInBackground = async (agent, body) => {
+    const jobId = `job_${Date.now()}`;
+    setAgentJobsRunning((prev) => [...prev, { jobId, agentId: agent.id, agentName: agent.name }]);
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/agents/${agent.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Erro ao executar agente');
+
+      const resultObj = { agent, output: data.data, completedAt: Date.now() };
+      setPendingAgentResult(resultObj);
+      setAgentToast({
+        type: 'success',
+        agentName: agent.name,
+        message: `${agent.name} terminou a tarefa — Clique para ver o resultado`,
+        resultObj,
+      });
+      return data.data;
+    } catch (err) {
+      const resultObj = { agent, output: { error: err.message }, completedAt: Date.now() };
+      setPendingAgentResult(resultObj);
+      setAgentToast({
+        type: 'error',
+        agentName: agent.name,
+        message: `Erro em ${agent.name}: ${err.message}`,
+        resultObj,
+      });
+      return { error: err.message };
+    } finally {
+      setAgentJobsRunning((prev) => prev.filter((j) => j.jobId !== jobId));
+    }
+  };
+
   // Sincroniza rota com URL do navegador
   const navigateTo = (path) => {
     window.history.pushState({}, '', path);
@@ -526,6 +567,7 @@ function CRMContent() {
     if (currentPath === '/') return 'Painel de Controle';
     if (currentPath === '/radar') return 'Radar de Expansão DF';
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
+    if (currentPath === '/agentes') return 'Agência de Agentes IA';
     if (currentPath === '/configuracoes') return 'Minha Conta & Segurança';
     if (currentPath.startsWith('/funil') && activeFunnel) return activeFunnel.name;
     if (currentPath.startsWith('/funil')) return 'Funis de Vendas';
@@ -595,7 +637,12 @@ function CRMContent() {
             onOpenCreateModal={() => setIsCreateEmployeeOpen(true)}
           />
         ) : currentPath === '/agentes' ? (
-          <AgentAgencyView />
+          <AgentAgencyView
+            runAgentInBackground={runAgentInBackground}
+            agentJobsRunning={agentJobsRunning}
+            pendingAgentResult={pendingAgentResult}
+            onConsumePendingResult={() => setPendingAgentResult(null)}
+          />
         ) : currentPath.startsWith('/funil') && activeFunnel ? (
           <KanbanBoard
             funnel={activeFunnel}
@@ -697,6 +744,54 @@ function CRMContent() {
       <ForceChangePasswordModal
         isOpen={Boolean(user?.mustChangePassword)}
       />
+
+      {/* Indicador de Agente IA rodando em background + Toast Clicável */}
+      {(agentJobsRunning.length > 0 || agentToast) && (
+        <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+          {agentJobsRunning.map((j) => (
+            <div
+              key={j.jobId}
+              className="px-4 py-2.5 rounded-xl bg-slate-900 border border-amber-500/40 text-amber-300 text-xs font-bold shadow-xl flex items-center gap-2"
+            >
+              <Loader2 className="w-4 h-4 animate-spin text-amber-500 shrink-0" />
+              <span>Executando {j.agentName} em segundo plano...</span>
+            </div>
+          ))}
+          {agentToast && (
+            <div
+              onClick={() => {
+                setPendingAgentResult(agentToast.resultObj);
+                setAgentToast(null);
+                navigateTo('/agentes');
+              }}
+              className={`px-4 py-3 rounded-xl border text-xs font-bold shadow-2xl cursor-pointer transition hover:scale-[1.01] flex items-center justify-between gap-3 ${
+                agentToast.type === 'error'
+                  ? 'bg-slate-900 border-red-500/50 text-red-300'
+                  : 'bg-slate-900 border-emerald-500/50 text-emerald-300'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {agentToast.type === 'error' ? (
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                ) : (
+                  <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
+                <span>{agentToast.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAgentToast(null);
+                }}
+                className="text-slate-400 hover:text-white px-1"
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
