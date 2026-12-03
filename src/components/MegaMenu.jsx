@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { MACRO_DEPARTMENTS, getCategoriesForDepartment } from '../data/departmentsData';
 import { isProductPublished } from '../utils/imageUrl';
+import { buildProductRelationsMap, matchProductWithRelations, normalizeSearchText } from '../utils/productSearch';
 
 // Icon resolver map for macro departments
 const DEPT_ICONS = {
@@ -79,15 +80,45 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
     return departmentsWithData.find((d) => d.id === activeDeptId) || departmentsWithData[0] || null;
   }, [departmentsWithData, activeDeptId]);
 
-  // Filtered categories when user is searching inside the menu
+  const relationsMap = useMemo(() => buildProductRelationsMap(publishedProducts), [publishedProducts]);
+  const categoriesMap = useMemo(() => new Map((categories || []).map((c) => [c.id, c])), [categories]);
+  const brandsMap = useMemo(() => new Map((brands || []).map((b) => [b.id, b])), [brands]);
+
+  // Filtered categories when user searches by category name OR by equipment/SKU/model inside the menu
   const searchResults = useMemo(() => {
-    if (!searchTerm.trim()) return null;
-    const term = searchTerm.toLowerCase().trim();
-    return (categories || []).filter((cat) => 
-      cat.name?.toLowerCase().includes(term) || 
-      cat.slug?.toLowerCase().includes(term)
-    );
-  }, [categories, searchTerm]);
+    const rawTerm = searchTerm.trim();
+    if (!rawTerm) return null;
+    const normTerm = normalizeSearchText(rawTerm);
+
+    const matchedByCatId = new Map();
+    for (const p of publishedProducts) {
+      if (!p.categoryId) continue;
+      if (matchProductWithRelations(p, rawTerm, relationsMap, categoriesMap, brandsMap).matches) {
+        const list = matchedByCatId.get(p.categoryId) || [];
+        list.push(p);
+        matchedByCatId.set(p.categoryId, list);
+      }
+    }
+
+    return (categories || [])
+      .map((cat) => {
+        const nameMatch =
+          normalizeSearchText(cat.name).includes(normTerm) ||
+          normalizeSearchText(cat.slug).includes(normTerm);
+        const matchedProducts = matchedByCatId.get(cat.id) || [];
+        if (!nameMatch && matchedProducts.length === 0) return null;
+        return {
+          ...cat,
+          _nameMatch: nameMatch,
+          _matchedProducts: matchedProducts,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (a._nameMatch !== b._nameMatch) return a._nameMatch ? -1 : 1;
+        return b._matchedProducts.length - a._matchedProducts.length;
+      });
+  }, [categories, searchTerm, publishedProducts, relationsMap, categoriesMap, brandsMap]);
 
   // ==========================================================
   // RENDER: BRANDS MENU (Preserved as requested)
@@ -217,7 +248,7 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filtrar categorias..."
+                placeholder="Categoria ou equipamento (ex: MAH-1006)..."
                 className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-hidden transition-all text-slate-800 placeholder-slate-400"
               />
               {searchTerm && (
@@ -274,6 +305,8 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
                 {searchResults.map((cat) => {
                   const count = categoryCounts.get(cat.id) || 0;
+                  const matchedList = cat._matchedProducts || [];
+                  const firstMatch = matchedList[0];
                   return (
                     <div
                       key={cat.id}
@@ -287,9 +320,15 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                         <h4 className="font-bold text-xs text-slate-800 group-hover:text-amber-700 truncate">
                           {cat.name}
                         </h4>
-                        <span className="text-[10px] text-slate-500 font-medium block">
-                          {count} {count === 1 ? 'equipamento' : 'equipamentos'}
-                        </span>
+                        {matchedList.length > 0 && !cat._nameMatch ? (
+                          <span className="text-[10px] text-amber-700 font-semibold block truncate" title={firstMatch?.name}>
+                            {matchedList.length} {matchedList.length === 1 ? 'item' : 'itens'}: {firstMatch?.name}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-500 font-medium block">
+                            {count} {count === 1 ? 'equipamento' : 'equipamentos'}
+                          </span>
+                        )}
                       </div>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-amber-600 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                     </div>
