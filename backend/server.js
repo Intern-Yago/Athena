@@ -2966,6 +2966,40 @@ app.post('/api/upload', authenticateToken, requireStaff, async (req, res) => {
   }
 });
 
+// Direct binary video upload to R2 (avoids base64 bloat & compresses with FFmpeg)
+app.post(
+  '/api/upload-video',
+  express.raw({ type: ['video/*', 'application/octet-stream'], limit: '80mb' }),
+  authenticateToken,
+  requireStaff,
+  async (req, res) => {
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: 'Nenhum arquivo de vídeo enviado.' });
+      }
+      if (!isR2Configured) {
+        return res.status(500).json({ error: 'Cloudflare R2 não configurado no servidor.' });
+      }
+      const rawName = String(req.headers['x-filename'] || `video-${Date.now()}.mp4`);
+      const r2Result = await uploadToR2({
+        file: req.body,
+        folder: 'videos',
+        filename: decodeURIComponent(rawName),
+      });
+      return res.json({
+        url: r2Result.url,
+        publicId: r2Result.key,
+        format: r2Result.format,
+        bytes: r2Result.bytes,
+        provider: 'cloudflare-r2',
+      });
+    } catch (err) {
+      console.error('Erro no upload-video R2:', err.message);
+      return res.status(400).json({ error: err.message || 'Falha ao enviar vídeo para o R2.' });
+    }
+  }
+);
+
 // Endpoint para listar a biblioteca de imagens do Cloudflare R2 com paginação infinita e busca
 app.get('/api/upload/library', authenticateToken, requireStaff, async (req, res) => {
   try {
@@ -10324,7 +10358,8 @@ app.post('/api/products', authenticateToken, requireStaff, async (req, res) => {
           status, is_featured, image, images, alt_text, description, specs, 
           attachments, in_stock, video_url, custom_tabs, product_type, a_points,
           sku, estoque_quantidade, omie_code, variants, model_3d, requires_equipment_serial, price_source, stock_source,
-          commercial_mode, is_price_visible, warranty_months, original_price, show_installment_options
+          commercial_mode, is_price_visible, warranty_months, original_price, show_installment_options,
+          weight, height, width, length
         )
         VALUES (
           $1, $2, $3, $4, $5, $6::numeric, $6::numeric, 
@@ -10333,7 +10368,8 @@ app.post('/api/products', authenticateToken, requireStaff, async (req, res) => {
           $12, $13, $14, $15::jsonb, $16, $17, $18::jsonb, 
           $19::jsonb, $20, $21, $22::jsonb, $23, $24,
           $25, $26, $27, $28::jsonb, $29::jsonb, $30, $31, $32,
-          COALESCE($33, 'variable_tax'), COALESCE($34, false), $35, $36::numeric, $37::boolean
+          COALESCE($33, 'variable_tax'), COALESCE($34, false), $35, $36::numeric, $37::boolean,
+          COALESCE($38::numeric, 1.0), COALESCE($39::numeric, 15), COALESCE($40::numeric, 20), COALESCE($41::numeric, 25)
         )
         ON CONFLICT (id) DO UPDATE SET 
           name=$2, slug=$3, category_id=$4, brand_id=$5, price=$6::numeric, preco_venda=$6::numeric, 
@@ -10349,6 +10385,10 @@ app.post('/api/products', authenticateToken, requireStaff, async (req, res) => {
           price_source=$31, stock_source=$32, warranty_months=COALESCE($35, products.warranty_months),
           original_price=COALESCE($36::numeric, products.original_price),
           show_installment_options=COALESCE($37::boolean, products.show_installment_options),
+          weight=COALESCE($38::numeric, products.weight),
+          height=COALESCE($39::numeric, products.height),
+          width=COALESCE($40::numeric, products.width),
+          length=COALESCE($41::numeric, products.length),
           updated_at=NOW()
       `, [
         newProduct.id,
@@ -10387,7 +10427,11 @@ app.post('/api/products', authenticateToken, requireStaff, async (req, res) => {
         incomingIsPriceVisible,
         incomingWarrantyMonths,
         incomingOriginalPrice,
-        incomingShowInstallmentOptions
+        incomingShowInstallmentOptions,
+        newProduct.weight != null && newProduct.weight !== '' && !isNaN(Number(newProduct.weight)) ? Number(newProduct.weight) : null,
+        newProduct.height != null && newProduct.height !== '' && !isNaN(Number(newProduct.height)) ? Number(newProduct.height) : null,
+        newProduct.width != null && newProduct.width !== '' && !isNaN(Number(newProduct.width)) ? Number(newProduct.width) : null,
+        newProduct.length != null && newProduct.length !== '' && !isNaN(Number(newProduct.length)) ? Number(newProduct.length) : null
       ]);
 
       // Se o produto possui SKU/Omie e algum campo (preço, estoque ou medidas) está vazio,
@@ -10555,6 +10599,10 @@ app.put('/api/products/:id', authenticateToken, requireStaff, async (req, res) =
           original_price=CASE WHEN $37::boolean THEN $38::numeric ELSE original_price END,
           priority=CASE WHEN $39::boolean THEN $40::integer ELSE priority END,
           show_installment_options=CASE WHEN $41::boolean THEN $42::boolean ELSE show_installment_options END,
+          weight=COALESCE($43::numeric, weight),
+          height=COALESCE($44::numeric, height),
+          width=COALESCE($45::numeric, width),
+          length=COALESCE($46::numeric, length),
           updated_at=NOW()
         WHERE id=$30
       `, [
@@ -10599,7 +10647,11 @@ app.put('/api/products/:id', authenticateToken, requireStaff, async (req, res) =
         hasPriorityUpdate,
         priorityVal,
         hasShowInstallmentOptionsUpdate,
-        showInstallmentOptionsBool
+        showInstallmentOptionsBool,
+        updatedProduct.weight != null && updatedProduct.weight !== '' && !isNaN(Number(updatedProduct.weight)) ? Number(updatedProduct.weight) : null,
+        updatedProduct.height != null && updatedProduct.height !== '' && !isNaN(Number(updatedProduct.height)) ? Number(updatedProduct.height) : null,
+        updatedProduct.width != null && updatedProduct.width !== '' && !isNaN(Number(updatedProduct.width)) ? Number(updatedProduct.width) : null,
+        updatedProduct.length != null && updatedProduct.length !== '' && !isNaN(Number(updatedProduct.length)) ? Number(updatedProduct.length) : null
       ]);
 
       // Se o produto possui SKU/Omie e algum campo (preço, estoque ou medidas) está vazio,

@@ -104,7 +104,7 @@ async function uploadToR2({ file, folder = 'produtos', filename = null }) {
     buffer = file;
   } else if (typeof file === 'string') {
     if (file.startsWith('data:')) {
-      const matches = file.match(/^data:([A-Za-z0-9-+\/.]+);base64,(.+)$/);
+      const matches = file.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/);
       if (matches) {
         mimeType = matches[1].toLowerCase();
         buffer = Buffer.from(matches[2], 'base64');

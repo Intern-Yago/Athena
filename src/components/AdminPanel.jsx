@@ -176,34 +176,45 @@ export default function AdminPanel({
   const [isSelectingBrandMedia, setIsSelectingBrandMedia] = useState(false);
   const [isSelectingProductVideo, setIsSelectingProductVideo] = useState(false);
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [localVideoPreviewUrl, setLocalVideoPreviewUrl] = useState('');
+  const [videoUploadError, setVideoUploadError] = useState('');
 
   const handleVideoFileUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     if (file.size > 75 * 1024 * 1024) {
-      showNotification('O vídeo excede o limite de 75 MB.', 'error');
+      const msg = 'O vídeo excede o limite de 75 MB.';
+      setVideoUploadError(msg);
+      showNotification(msg, 'error');
       return;
     }
+    setVideoUploadError('');
+    try {
+      const blobUrl = URL.createObjectURL(file);
+      setLocalVideoPreviewUrl(blobUrl);
+    } catch (_) {}
     setIsUploadingVideo(true);
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('Falha ao ler arquivo de vídeo.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await fetch(`${apiUrl}/upload`, {
+      const headers = getAuthHeaders();
+      const res = await fetch(`${apiUrl}/upload-video`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ file: dataUrl, folder: 'videos', filename: file.name }),
+        headers: {
+          ...(headers.Authorization ? { Authorization: headers.Authorization } : {}),
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-Filename': encodeURIComponent(file.name),
+        },
+        body: file,
       });
-      const data = await res.json();
-      if (!res.ok || !data.url) throw new Error(data.error || 'Erro ao enviar vídeo para o R2');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.error || `Erro HTTP ${res.status} ao enviar vídeo para o R2`);
       setProductForm((prev) => ({ ...prev, videoUrl: data.url }));
+      setLocalVideoPreviewUrl('');
       showNotification('Vídeo comprimido e salvo no Cloudflare R2!', 'success');
     } catch (err) {
-      showNotification(err.message || 'Erro no upload de vídeo', 'error');
+      const msg = err.message || 'Erro no upload de vídeo';
+      setVideoUploadError(msg);
+      showNotification(msg, 'error');
     } finally {
       setIsUploadingVideo(false);
     }
@@ -817,6 +828,10 @@ export default function AdminPanel({
       sku: '',
       stock: 0,
       omieCode: '',
+      weight: '',
+      height: '',
+      width: '',
+      length: '',
       variants: [],
       model3d: {
         glb: '',
@@ -1235,6 +1250,10 @@ export default function AdminPanel({
       sku: '',
       stock: 0,
       omieCode: '',
+      weight: '',
+      height: '',
+      width: '',
+      length: '',
       variants: [],
       model3d: {
         glb: '',
@@ -1278,6 +1297,10 @@ export default function AdminPanel({
       specs: Array.isArray(product.specs) ? [...product.specs] : [],
       attachments: Array.isArray(product.attachments) ? [...product.attachments] : [],
       videoUrl: product.videoUrl || product.youtubeVideoUrl || '',
+      weight: product.weight != null && product.weight !== '' ? product.weight : '',
+      height: product.height != null && product.height !== '' ? product.height : '',
+      width: product.width != null && product.width !== '' ? product.width : '',
+      length: product.length != null && product.length !== '' ? product.length : '',
       customTabs: Array.isArray(product.customTabs) ? [...product.customTabs] : [],
       compatibleProductIds: Array.isArray(product.compatibleProductIds) ? [...product.compatibleProductIds] : [],
       recommendedProductIds: Array.isArray(product.recommendedProductIds) ? [...product.recommendedProductIds] : [],
@@ -3667,6 +3690,10 @@ export default function AdminPanel({
       specs: cleanedSpecs,
       attachments: productForm.attachments || [],
       videoUrl: (productForm.videoUrl || '').trim(),
+      weight: productForm.weight !== '' && productForm.weight != null && !isNaN(Number(productForm.weight)) ? Number(productForm.weight) : null,
+      height: productForm.height !== '' && productForm.height != null && !isNaN(Number(productForm.height)) ? Number(productForm.height) : null,
+      width: productForm.width !== '' && productForm.width != null && !isNaN(Number(productForm.width)) ? Number(productForm.width) : null,
+      length: productForm.length !== '' && productForm.length != null && !isNaN(Number(productForm.length)) ? Number(productForm.length) : null,
       customTabs: (productForm.customTabs || []).filter(t => t.title && t.title.trim() !== ''),
       variants: cleanedVariants,
       model3d: (() => {
@@ -6528,10 +6555,15 @@ export default function AdminPanel({
                           onChange={(e) => setProductForm({ ...productForm, videoUrl: e.target.value })}
                           className="form-input text-xs !pl-10 font-mono text-slate-700"
                         />
-                        {/^https?:\/\/.+\.(mp4|webm|mov|m4v)(\?.*)?$/i.test((productForm.videoUrl || '').trim()) && (
+                        {videoUploadError && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                            {videoUploadError}
+                          </div>
+                        )}
+                        {(localVideoPreviewUrl || /^https?:\/\/.+\.(mp4|webm|mov|m4v)(\?.*)?$/i.test((productForm.videoUrl || '').trim())) && (
                           <div className="mt-3 rounded-xl overflow-hidden border border-slate-200 bg-black max-w-md">
                             <video
-                              src={productForm.videoUrl.trim()}
+                              src={localVideoPreviewUrl || productForm.videoUrl.trim()}
                               controls
                               playsInline
                               preload="metadata"
@@ -7661,6 +7693,63 @@ export default function AdminPanel({
                           <span className="text-[11px] text-slate-500 block mt-0.5">
                             Garantia formal do fabricante em meses. Se preenchido, exibe o selo estruturado de garantia na página do produto. Deixe vazio para omitir.
                           </span>
+                        </div>
+
+                        {/* Peso & Dimensões para Frete (Melhor Envio) */}
+                        <div className="pt-4 mt-4 border-t border-slate-100 space-y-2.5">
+                          <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block">
+                            Peso & Dimensões para Frete (Melhor Envio)
+                          </label>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-500 block mb-1">Peso (kg)</span>
+                              <input
+                                type="number"
+                                step="0.001"
+                                min="0"
+                                placeholder="Ex: 6.5"
+                                value={productForm.weight !== undefined && productForm.weight !== null ? productForm.weight : ''}
+                                onChange={(e) => setProductForm({ ...productForm, weight: e.target.value })}
+                                className="form-input text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-500 block mb-1">Altura (cm)</span>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="Ex: 15"
+                                value={productForm.height !== undefined && productForm.height !== null ? productForm.height : ''}
+                                onChange={(e) => setProductForm({ ...productForm, height: e.target.value })}
+                                className="form-input text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-500 block mb-1">Largura (cm)</span>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="Ex: 45"
+                                value={productForm.width !== undefined && productForm.width !== null ? productForm.width : ''}
+                                onChange={(e) => setProductForm({ ...productForm, width: e.target.value })}
+                                className="form-input text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-500 block mb-1">Comprimento (cm)</span>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="Ex: 35"
+                                value={productForm.length !== undefined && productForm.length !== null ? productForm.length : ''}
+                                onChange={(e) => setProductForm({ ...productForm, length: e.target.value })}
+                                className="form-input text-xs font-mono"
+                              />
+                            </div>
+                          </div>
                         </div>
 
                         <div>
