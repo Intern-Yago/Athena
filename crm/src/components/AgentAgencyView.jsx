@@ -281,6 +281,8 @@ export default function AgentAgencyView({
 
   const cardBg = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
   const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const autoActiveAgents = agents.filter((a) => a.is_active && a.auto_run);
+  const runningTotalCount = agentJobsRunning.length + autoActiveAgents.length;
 
   return (
     <>
@@ -381,21 +383,21 @@ export default function AgentAgencyView({
           className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition flex items-center gap-1.5 ${
             activeTab === 'running'
               ? 'bg-amber-500 text-slate-950'
-              : agentJobsRunning.length > 0
+              : runningTotalCount > 0
                 ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25'
                 : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
           <span
             className={`w-2 h-2 rounded-full ${
-              agentJobsRunning.length > 0 ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'
+              runningTotalCount > 0 ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'
             }`}
           />
-          Em Execução ({agentJobsRunning.length})
+          Em Execução ({runningTotalCount})
         </button>
       </div>
 
-      {activeTab === 'agents' ? (
+      {activeTab === 'agents' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {agents.map((agent) => (
             <div key={agent.id} className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${cardBg}`}>
@@ -495,7 +497,9 @@ export default function AgentAgencyView({
             </div>
           ))}
         </div>
-      ) : (
+      )}
+
+      {activeTab === 'logs' && (
         <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -725,7 +729,13 @@ export default function AgentAgencyView({
                             </td>
                             <td className="p-3 font-mono">{fmtDur(item.first_response_seconds)}</td>
                             <td className="p-3 font-mono">{fmtDur(item.avg_response_seconds)}</td>
-                            <td className="p-3 text-[11px]">{item.omieNoteStatus || 'Sem vínculo'}</td>
+                            <td className="p-3 text-[11px]">
+                              {typeof item.omieNoteStatus === 'string'
+                                ? item.omieNoteStatus
+                                : item.omieNoteStatus?.written
+                                  ? `Gravada (${item.omieNoteStatus.codigoClienteOmie || 'OK'})`
+                                  : item.omieNoteStatus?.reason || item.omieNoteStatus?.error || 'Sem vínculo'}
+                            </td>
                             <td className="p-3 whitespace-nowrap">
                               {item.analyzed_at
                                 ? new Date(item.analyzed_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -761,31 +771,87 @@ export default function AgentAgencyView({
       )}
 
       {activeTab === 'running' && (
-        <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
-          {agentJobsRunning.length === 0 ? (
-            <div className={`p-8 text-center text-xs ${mutedText}`}>
-              Nenhum agente está executando em segundo plano neste momento.
+        <div className="space-y-4">
+          {runningTotalCount === 0 ? (
+            <div className={`rounded-2xl border p-8 text-center text-xs ${cardBg} ${mutedText}`}>
+              Nenhum agente em execução manual ou piloto automático no momento.
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/30">
-              {agentJobsRunning.map((job) => (
-                <div key={job.jobId} className="p-4 flex items-center justify-between gap-4 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                    <div>
-                      <div className="font-bold">{job.agentName || job.agentId}</div>
-                      <div className={mutedText}>
-                        {job.input ? `Alvo: ${job.input}` : 'Processando fila pendente...'}
-                        {job.dryRun ? ' · Modo Simulação (Dry-Run)' : ' · Produção'}
-                      </div>
-                    </div>
+            <>
+              {agentJobsRunning.length > 0 && (
+                <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+                  <div className="px-4 py-2.5 border-b border-slate-800/40 text-[11px] font-black uppercase tracking-wider text-amber-400">
+                    Processando Agora ({agentJobsRunning.length})
                   </div>
-                  <div className={`text-[11px] font-mono ${mutedText}`}>
-                    Iniciado às {job.startedAt ? new Date(job.startedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-'}
+                  <div className="divide-y divide-slate-800/30">
+                    {agentJobsRunning.map((job) => (
+                      <div key={job.jobId} className="p-4 flex items-center justify-between gap-4 text-xs">
+                        <div className="flex items-center gap-3">
+                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0" />
+                          <div>
+                            <div className="font-bold">{job.agentName || job.agentId}</div>
+                            <div className={mutedText}>
+                              {job.input ? `Alvo: ${job.input}` : 'Processando fila pendente...'}
+                              {job.dryRun ? ' · Modo Simulação (Dry-Run)' : ' · Produção'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className={`text-[11px] font-mono ${mutedText}`}>
+                          Iniciado às {job.startedAt ? new Date(job.startedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-'}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              ))}
-            </div>
+              )}
+
+              {autoActiveAgents.length > 0 && (
+                <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+                  <div className="px-4 py-2.5 border-b border-slate-800/40 text-[11px] font-black uppercase tracking-wider text-emerald-400">
+                    Piloto Automático Ativo ({autoActiveAgents.length})
+                  </div>
+                  <div className="divide-y divide-slate-800/30">
+                    {autoActiveAgents.map((ag) => (
+                      <div key={ag.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-3">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <div>
+                            <div className="font-bold flex items-center gap-2">
+                              <span>{ag.name}</span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                Auto ({ag.interval_minutes}m)
+                              </span>
+                            </div>
+                            <div className={mutedText}>
+                              Execuções: <strong>{ag.total_runs || 0}</strong> · Última:{' '}
+                              {ag.last_run_at
+                                ? new Date(ag.last_run_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                                : 'aguardando 1º ciclo'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openTestModal(ag)}
+                            className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer transition"
+                          >
+                            Executar Agora
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleAutoRun(ag)}
+                            className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer transition"
+                          >
+                            Pausar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
