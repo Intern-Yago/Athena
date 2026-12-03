@@ -510,9 +510,14 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     const msgRes = await kommoFetch(tokens, `/talks/${tk.talk_id}/messages?limit=250`);
     const msgs = (msgRes?._embedded?.messages || []).sort((a, b) => a.created_at - b.created_at);
-    if (msgs.length < 2) continue;
+    if (msgs.length === 0) continue;
 
     const lastMsgTs = msgs[msgs.length - 1]?.created_at || tk.updated_at || 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const nowBR = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const lastMsg = msgs[msgs.length - 1];
+    const hasAthenaReply = msgs.some((m) => m.type !== 'incoming');
+    const waitingSec = lastMsg?.type === 'incoming' ? Math.max(0, nowSec - Number(lastMsg.created_at || nowSec)) : 0;
     let contactPhone = '';
     let contactName = '';
     if (tk.contact_id) {
@@ -532,9 +537,13 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       })
       .join('\n');
 
+    const waitingHint = waitingSec > 0
+      ? `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente aguardando retorno' : 'NENHUMA resposta da Athena ainda!'} | Tempo aguardando até agora (${nowBR}): ${waitingSec}s (${Math.round(waitingSec / 60)} min). Se a Athena ainda não respondeu, preencha first_response_seconds e avg_response_seconds com o tempo de espera até agora (${waitingSec}) e registre o atraso em improvements.`
+      : '';
+
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'}\n\nTRANSCRIÇÃO:\n${transcript}`,
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}\n\nTRANSCRIÇÃO:\n${transcript}`,
       modelChain: agent.model_chain,
       jsonMode: true,
       temperature: 0.2,
