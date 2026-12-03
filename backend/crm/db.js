@@ -284,11 +284,59 @@ async function initCrmSchema() {
       await client.query(`CREATE INDEX IF NOT EXISTS idx_crm_workshops_cnpj ON crm_workshops(cnpj);`);
     }
 
+    // 11. Agência de Agentes (Personas, Cadeia de Modelos, Execuções e Cache Kommo)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS crm_agents (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        role VARCHAR(180) NOT NULL,
+        agent_type VARCHAR(64) NOT NULL DEFAULT 'custom',
+        modality VARCHAR(40) NOT NULL DEFAULT 'text',
+        personality TEXT,
+        system_prompt TEXT NOT NULL,
+        model_chain JSONB NOT NULL DEFAULT '["gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-4-hydrogen","gemini-2.5-flash-lite"]'::jsonb,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        auto_run BOOLEAN NOT NULL DEFAULT false,
+        interval_minutes INT NOT NULL DEFAULT 15,
+        config JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source VARCHAR(32) DEFAULT 'custom',
+        last_run_at TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS crm_agent_runs (
+        id VARCHAR(64) PRIMARY KEY,
+        agent_id VARCHAR(64) NOT NULL REFERENCES crm_agents(id) ON DELETE CASCADE,
+        trigger_type VARCHAR(32) NOT NULL DEFAULT 'manual',
+        target_ref VARCHAR(120),
+        status VARCHAR(32) NOT NULL DEFAULT 'success',
+        model_used VARCHAR(80),
+        tokens_used INT DEFAULT 0,
+        summary TEXT,
+        payload JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_agent_runs_agent_created ON crm_agent_runs(agent_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS crm_kommo_analyzed_talks (
+        talk_id BIGINT PRIMARY KEY,
+        lead_id BIGINT,
+        contact_id BIGINT,
+        last_msg_ts BIGINT NOT NULL DEFAULT 0,
+        customer_id VARCHAR(64),
+        omie_client_id BIGINT,
+        analysis JSONB DEFAULT '{}'::jsonb,
+        analyzed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+    `);
+
     // Ativação mandatória de Row Level Security (RLS) nas tabelas do CRM (Segurança Supabase)
     const rlsTables = [
       'crm_funnels', 'crm_stages', 'crm_leads', 'crm_activities',
       'crm_equipments', 'crm_customers', 'crm_customer_branches',
-      'crm_customer_history', 'crm_appointments', 'crm_customer_equipment_options'
+      'crm_customer_history', 'crm_appointments', 'crm_customer_equipment_options',
+      'crm_agents', 'crm_agent_runs', 'crm_kommo_analyzed_talks'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');

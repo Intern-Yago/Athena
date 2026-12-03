@@ -1,0 +1,710 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import {
+  Bot,
+  Plus,
+  Play,
+  Pause,
+  Settings2,
+  Sparkles,
+  Trash2,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  MessageSquare,
+  FileText,
+  Cpu,
+  X,
+  Send,
+  ShieldCheck
+} from 'lucide-react';
+
+const AGENT_TYPES = [
+  { value: 'kommo_analyzer', label: 'Analisador Kommo × Omie (Automático)' },
+  { value: 'comment_responder', label: 'Respondedor de Comentários (Instagram)' },
+  { value: 'text_copy', label: 'Texto & Copywriting' },
+  { value: 'sales_prospecting', label: 'Prospecção & Vendas (SDR)' },
+  { value: 'post_sales', label: 'Relacionamento & Pós-venda' },
+  { value: 'strategy', label: 'Estratégia & Mercado' },
+  { value: 'finance_fiscal', label: 'Financeiro & Fiscal' },
+  { value: 'tech_ops', label: 'Tecnologia & Operações' },
+  { value: 'coordinator', label: 'Coordenador / Orquestrador' },
+  { value: 'custom', label: 'Personalizado' },
+];
+
+const MODALITIES = [
+  { value: 'text', label: 'Texto / Conversa' },
+  { value: 'analysis', label: 'Análise & Auditoria' },
+  { value: 'comments', label: 'Comentários Sociais' },
+  { value: 'automation', label: 'Automação / ERP' },
+];
+
+export default function AgentAgencyView() {
+  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  const { isDark } = useTheme();
+
+  const [agents, setAgents] = useState([]);
+  const [runs, setRuns] = useState([]);
+  const [defaultModelChain, setDefaultModelChain] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs'
+  const [banner, setBanner] = useState(null);
+
+  // Modal Criar / Editar
+  const [editingAgent, setEditingAgent] = useState(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Modal Testar / Executar
+  const [testingAgent, setTestingAgent] = useState(null);
+  const [testInput, setTestInput] = useState('');
+  const [testDryRun, setTestDryRun] = useState(true);
+  const [testRunning, setTestRunning] = useState(false);
+  const [testOutput, setTestOutput] = useState(null);
+
+  const showBanner = (msg, type = 'success') => {
+    setBanner({ msg, type });
+    setTimeout(() => setBanner(null), 5000);
+  };
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [aRes, rRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/crm/agents?_t=${Date.now()}`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/crm/agent-runs?limit=50&_t=${Date.now()}`, { headers: getAuthHeaders() }),
+      ]);
+      const aData = await aRes.json();
+      const rData = await rRes.json();
+      if (aData.success) {
+        setAgents(aData.data || []);
+        setDefaultModelChain(aData.defaultModelChain || []);
+      }
+      if (rData.success) {
+        setRuns(rData.data || []);
+      }
+    } catch (err) {
+      showBanner('Erro ao carregar Agência de Agentes: ' + err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [API_BASE_URL, getAuthHeaders]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const openCreateModal = () => {
+    setEditingAgent({
+      id: '',
+      name: '',
+      role: '',
+      agent_type: 'text_copy',
+      modality: 'text',
+      personality: '',
+      system_prompt: '',
+      model_chainText: (defaultModelChain.length ? defaultModelChain : ['gemini-3.5-flash-lite']).join('\n'),
+      is_active: true,
+      auto_run: false,
+      interval_minutes: 15,
+      config: { dry_run: true, auto_write_omie_notes: true },
+    });
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (agent) => {
+    setEditingAgent({
+      ...agent,
+      model_chainText: Array.isArray(agent.model_chain) ? agent.model_chain.join('\n') : '',
+      config: agent.config || {},
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSaveAgent = async (e) => {
+    e.preventDefault();
+    if (!editingAgent) return;
+    setSaving(true);
+    try {
+      const model_chain = editingAgent.model_chainText
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const payload = {
+        name: editingAgent.name,
+        role: editingAgent.role,
+        agent_type: editingAgent.agent_type,
+        modality: editingAgent.modality,
+        personality: editingAgent.personality,
+        system_prompt: editingAgent.system_prompt,
+        model_chain,
+        is_active: Boolean(editingAgent.is_active),
+        auto_run: Boolean(editingAgent.auto_run),
+        interval_minutes: Number(editingAgent.interval_minutes) || 15,
+        config: editingAgent.config || {},
+      };
+
+      const isUpdate = Boolean(editingAgent.created_at);
+      const url = isUpdate
+        ? `${API_BASE_URL}/crm/agents/${editingAgent.id}`
+        : `${API_BASE_URL}/crm/agents`;
+      const res = await fetch(url, {
+        method: isUpdate ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Falha ao salvar agente');
+
+      showBanner(isUpdate ? 'Agente atualizado com sucesso!' : 'Novo agente criado na agência!');
+      setIsModalOpen(false);
+      await loadData();
+    } catch (err) {
+      showBanner(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleAutoRun = async (agent) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/agents/${agent.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ auto_run: !agent.auto_run }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showBanner(`${agent.name}: execução automática ${!agent.auto_run ? 'ativada' : 'pausada'}.`);
+        await loadData();
+      }
+    } catch (err) {
+      showBanner(err.message, 'error');
+    }
+  };
+
+  const handleDeleteAgent = async (agent) => {
+    if (!window.confirm(`Excluir o agente "${agent.name}"?`)) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/agents/${agent.id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showBanner(`Agente ${agent.name} removido.`);
+        await loadData();
+      }
+    } catch (err) {
+      showBanner(err.message, 'error');
+    }
+  };
+
+  const openTestModal = (agent) => {
+    setTestingAgent(agent);
+    setTestInput('');
+    setTestDryRun(agent.config?.dry_run !== false);
+    setTestOutput(null);
+  };
+
+  const handleRunTest = async () => {
+    if (!testingAgent) return;
+    setTestRunning(true);
+    setTestOutput(null);
+    try {
+      const body =
+        testingAgent.agent_type === 'comment_responder'
+          ? { dryRunOverride: testDryRun, triggerType: 'manual' }
+          : testingAgent.agent_type === 'kommo_analyzer'
+            ? { targetTalkId: testInput ? Number(testInput) : null, force: Boolean(testInput), triggerType: 'manual' }
+            : { input: testInput, triggerType: 'manual' };
+
+      const res = await fetch(`${API_BASE_URL}/crm/agents/${testingAgent.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Erro ao executar agente');
+      setTestOutput(data.data);
+      await loadData();
+    } catch (err) {
+      setTestOutput({ error: err.message });
+    } finally {
+      setTestRunning(false);
+    }
+  };
+
+  const cardBg = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
+  const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
+
+  return (
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+              <Bot className="w-5 h-5 text-amber-500" />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+                Agência de Agentes IA
+              </h1>
+              <p className={`text-xs sm:text-sm ${mutedText}`}>
+                Personas do Hermes + Analisador Automático Kommo/Omie + Comentários IG com fallback entre 7 modelos Gemini
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={loadData}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition ${
+              isDark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Atualizar
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="px-4 py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 cursor-pointer shadow-md shadow-amber-500/20 transition"
+          >
+            <Plus className="w-4 h-4" />
+            Novo Agente
+          </button>
+        </div>
+      </div>
+
+      {banner && (
+        <div
+          className={`px-4 py-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+            banner.type === 'error'
+              ? 'bg-red-500/10 border-red-500/30 text-red-400'
+              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+          }`}
+        >
+          {banner.type === 'error' ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+          <span>{banner.msg}</span>
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-800/40 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('agents')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+            activeTab === 'agents'
+              ? 'bg-amber-500 text-slate-950'
+              : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Agentes ({agents.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('logs')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+            activeTab === 'logs'
+              ? 'bg-amber-500 text-slate-950'
+              : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Histórico de Execuções ({runs.length})
+        </button>
+      </div>
+
+      {activeTab === 'agents' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {agents.map((agent) => (
+            <div key={agent.id} className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${cardBg}`}>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-black text-base">{agent.name}</h3>
+                      <span
+                        className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+                          agent.source === 'hermes'
+                            ? 'bg-purple-500/15 text-purple-400 border border-purple-500/30'
+                            : 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+                        }`}
+                      >
+                        {agent.source === 'hermes' ? 'Hermes' : 'Athena IA'}
+                      </span>
+                    </div>
+                    <p className={`text-xs mt-1 ${mutedText}`}>{agent.role}</p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-700'}`}>
+                    {agent.modality === 'comments' ? <MessageSquare className="w-3 h-3 inline mr-1" /> : <FileText className="w-3 h-3 inline mr-1" />}
+                    {MODALITIES.find((m) => m.value === agent.modality)?.label || agent.modality}
+                  </span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-700'}`}>
+                    <Cpu className="w-3 h-3 inline mr-1" />
+                    {Array.isArray(agent.model_chain) ? agent.model_chain.length : 0} modelos fallback
+                  </span>
+                  {agent.auto_run && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                      <Clock className="w-3 h-3 inline mr-1" />
+                      Auto ({agent.interval_minutes}m)
+                    </span>
+                  )}
+                </div>
+
+                {agent.personality && (
+                  <p className={`text-xs line-clamp-2 ${mutedText}`}>{agent.personality}</p>
+                )}
+
+                <div className={`text-[11px] flex items-center justify-between pt-2 border-t ${isDark ? 'border-slate-800 text-slate-400' : 'border-slate-100 text-slate-500'}`}>
+                  <span>Execuções: <strong>{agent.total_runs || 0}</strong></span>
+                  <span>Tokens: <strong>{(agent.total_tokens || 0).toLocaleString('pt-BR')}</strong></span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openTestModal(agent)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Executar / Testar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleAutoRun(agent)}
+                    title={agent.auto_run ? 'Pausar execução automática' : 'Ativar execução automática'}
+                    className={`p-1.5 rounded-xl border cursor-pointer transition ${
+                      agent.auto_run
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25'
+                        : isDark ? 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {agent.auto_run ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(agent)}
+                    className={`p-1.5 rounded-xl border cursor-pointer transition ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                    title="Configurar agente"
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                  </button>
+                  {agent.source !== 'hermes' && agent.id !== 'kommo_analyzer' && agent.id !== 'ig_commenter' && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAgent(agent)}
+                      className="p-1.5 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 cursor-pointer transition"
+                      title="Excluir agente"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className={isDark ? 'bg-slate-950 text-slate-400' : 'bg-slate-50 text-slate-500'}>
+                <tr>
+                  <th className="p-3 font-bold">Data</th>
+                  <th className="p-3 font-bold">Agente</th>
+                  <th className="p-3 font-bold">Gatilho</th>
+                  <th className="p-3 font-bold">Status</th>
+                  <th className="p-3 font-bold">Modelo</th>
+                  <th className="p-3 font-bold">Tokens</th>
+                  <th className="p-3 font-bold">Resumo</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/40">
+                {runs.map((r) => (
+                  <tr key={r.id}>
+                    <td className="p-3 whitespace-nowrap">
+                      {new Date(r.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
+                    </td>
+                    <td className="p-3 font-bold">{r.agent_name || r.agent_id}</td>
+                    <td className="p-3">{r.trigger_type}</td>
+                    <td className="p-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          r.status === 'success'
+                            ? 'bg-emerald-500/15 text-emerald-400'
+                            : r.status === 'dry_run'
+                              ? 'bg-amber-500/15 text-amber-400'
+                              : r.status === 'error'
+                                ? 'bg-red-500/15 text-red-400'
+                                : 'bg-slate-500/15 text-slate-400'
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="p-3 font-mono text-[11px]">{r.model_used || '-'}</td>
+                    <td className="p-3">{r.tokens_used || 0}</td>
+                    <td className="p-3 max-w-md truncate" title={r.summary}>{r.summary}</td>
+                  </tr>
+                ))}
+                {runs.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className={`p-8 text-center ${mutedText}`}>
+                      Nenhuma execução registrada ainda.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Criar / Editar Agente */}
+      {isModalOpen && editingAgent && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-4 ${cardBg}`}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-black">
+                {editingAgent.created_at ? `Configurar Agente: ${editingAgent.name}` : 'Criar Novo Agente'}
+              </h2>
+              <button type="button" onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAgent} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold block mb-1">Nome do Agente</label>
+                  <input
+                    required
+                    value={editingAgent.name}
+                    onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })}
+                    className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                    placeholder="Ex.: Sofia - Copy Anúncios"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Função / Cargo</label>
+                  <input
+                    required
+                    value={editingAgent.role}
+                    onChange={(e) => setEditingAgent({ ...editingAgent, role: e.target.value })}
+                    className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                    placeholder="Ex.: Especialista em Google Ads e LPs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold block mb-1">Tipo de Agente</label>
+                  <select
+                    value={editingAgent.agent_type}
+                    onChange={(e) => setEditingAgent({ ...editingAgent, agent_type: e.target.value })}
+                    className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                  >
+                    {AGENT_TYPES.map((t) => (
+                      <option key={t.value} value={t.value}>{t.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Modalidade</label>
+                  <select
+                    value={editingAgent.modality}
+                    onChange={(e) => setEditingAgent({ ...editingAgent, modality: e.target.value })}
+                    className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                  >
+                    {MODALITIES.map((m) => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1">Personalidade / Tom de Voz</label>
+                <input
+                  value={editingAgent.personality || ''}
+                  onChange={(e) => setEditingAgent({ ...editingAgent, personality: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                  placeholder="Ex.: Direto, técnico e consultivo"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1">Prompt de Sistema / Treinamento</label>
+                <textarea
+                  rows={6}
+                  required
+                  value={editingAgent.system_prompt}
+                  onChange={(e) => setEditingAgent({ ...editingAgent, system_prompt: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border font-mono text-[11px] ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                />
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1">Cadeia de Fallback (1 modelo por linha)</label>
+                <textarea
+                  rows={4}
+                  value={editingAgent.model_chainText}
+                  onChange={(e) => setEditingAgent({ ...editingAgent, model_chainText: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border font-mono text-[11px] ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1">
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingAgent.auto_run)}
+                    onChange={(e) => setEditingAgent({ ...editingAgent, auto_run: e.target.checked })}
+                  />
+                  Execução automática em background
+                </label>
+
+                {editingAgent.auto_run && (
+                  <div className="flex items-center gap-2">
+                    <span className={mutedText}>A cada</span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={1440}
+                      value={editingAgent.interval_minutes || 15}
+                      onChange={(e) => setEditingAgent({ ...editingAgent, interval_minutes: Number(e.target.value) })}
+                      className={`w-20 px-2 py-1 rounded-lg border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                    />
+                    <span className={mutedText}>min</span>
+                  </div>
+                )}
+
+                {editingAgent.agent_type === 'comment_responder' && (
+                  <label className="flex items-center gap-2 font-bold cursor-pointer text-amber-400">
+                    <input
+                      type="checkbox"
+                      checked={editingAgent.config?.dry_run !== false}
+                      onChange={(e) =>
+                        setEditingAgent({
+                          ...editingAgent,
+                          config: { ...(editingAgent.config || {}), dry_run: e.target.checked },
+                        })
+                      }
+                    />
+                    Modo Dry-Run (só simular, não publicar no IG)
+                  </label>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800/40">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl font-bold border border-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl font-black bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Salvando...' : 'Salvar Agente'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Executar / Testar Agente */}
+      {testingAgent && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-4 ${cardBg}`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-black">Testar / Executar: {testingAgent.name}</h2>
+                <p className={`text-xs ${mutedText}`}>{testingAgent.role}</p>
+              </div>
+              <button type="button" onClick={() => setTestingAgent(null)} className="p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {testingAgent.agent_type === 'comment_responder' ? (
+              <div className="space-y-3 text-xs">
+                <label className="flex items-center gap-2 font-bold cursor-pointer p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
+                  <ShieldCheck className="w-4 h-4" />
+                  <input
+                    type="checkbox"
+                    checked={testDryRun}
+                    onChange={(e) => setTestDryRun(e.target.checked)}
+                  />
+                  Simulação segura (Dry-Run — apenas mostra como o agente responderia, sem publicar no Instagram)
+                </label>
+              </div>
+            ) : testingAgent.agent_type === 'kommo_analyzer' ? (
+              <div className="text-xs space-y-2">
+                <label className="font-bold block">ID do Talk do Kommo (opcional — deixe em branco para analisar conversas pendentes)</label>
+                <input
+                  value={testInput}
+                  onChange={(e) => setTestInput(e.target.value)}
+                  placeholder="Ex.: 453"
+                  className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                />
+              </div>
+            ) : (
+              <div className="text-xs space-y-2">
+                <label className="font-bold block">Comando / Pergunta para {testingAgent.name}</label>
+                <textarea
+                  rows={4}
+                  value={testInput}
+                  onChange={(e) => setTestInput(e.target.value)}
+                  placeholder={`Digite a tarefa para ${testingAgent.name}...`}
+                  className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={testRunning}
+              onClick={handleRunTest}
+              className="w-full py-2.5 rounded-xl font-black text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+              {testRunning ? 'Executando com cadeia Gemini...' : 'Executar Agora'}
+            </button>
+
+            {testOutput && (
+              <pre className={`p-4 rounded-xl border text-[11px] overflow-x-auto max-h-80 ${isDark ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'}`}>
+                {typeof testOutput.text === 'string'
+                  ? `[Modelo: ${testOutput.modelUsed} | Tokens: ${testOutput.tokensUsed}]\n\n${testOutput.text}`
+                  : JSON.stringify(testOutput, null, 2)}
+              </pre>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

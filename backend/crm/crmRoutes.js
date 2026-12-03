@@ -8,6 +8,10 @@ const crmService = require('./crmService');
 const { lookupCustomerByDoc } = require('./customerLookupService');
 const { requireCrmAuth, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable } = require('./db');
+const agentAgencyService = require('./agentAgencyService');
+const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
+
+agentAgencyService.startAgencyScheduler();
 
 const DB_JSON_PATH = path.join(__dirname, '../data/athena-db.json');
 
@@ -795,6 +799,77 @@ router.post('/appointments/sync-google', (req, res) => {
     syncedEventsCount: 14,
     googleCalendarUrl: 'https://calendar.google.com/calendar/r'
   });
+});
+
+// ==========================================
+// AGÊNCIA DE AGENTES IA (CRM + KOMMO + OMIE + IG)
+// ==========================================
+
+router.get('/agents', async (req, res) => {
+  try {
+    const agents = await agentAgencyService.listAgents();
+    res.json({ success: true, data: agents, defaultModelChain: DEFAULT_MODEL_CHAIN });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agents', async (req, res) => {
+  try {
+    const agent = await agentAgencyService.createAgent(req.body || {});
+    res.status(201).json({ success: true, data: agent });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/agents/:id', async (req, res) => {
+  try {
+    const agent = await agentAgencyService.updateAgent(req.params.id, req.body || {});
+    if (!agent) return res.status(404).json({ success: false, error: 'Agente não encontrado.' });
+    res.json({ success: true, data: agent });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/agents/:id', async (req, res) => {
+  try {
+    const deleted = await agentAgencyService.deleteAgent(req.params.id);
+    res.json({ success: deleted });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent-runs', async (req, res) => {
+  try {
+    const runs = await agentAgencyService.listAgentRuns(req.query.agentId || null, req.query.limit || 40);
+    res.json({ success: true, data: runs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agents/:id/runs', async (req, res) => {
+  try {
+    const runs = await agentAgencyService.listAgentRuns(req.params.id, req.query.limit || 40);
+    res.json({ success: true, data: runs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agents/:id/run', async (req, res) => {
+  try {
+    const result = await agentAgencyService.runAgent(req.params.id, {
+      ...(req.body || {}),
+      triggerType: req.body?.triggerType || 'manual',
+    });
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 module.exports = router;

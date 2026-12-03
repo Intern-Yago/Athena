@@ -117,6 +117,7 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
     });
   });
 
+  const [expandedEquipIdx, setExpandedEquipIdx] = useState(null);
   // Catálogo dinâmico de opções de equipamentos e modelos
   const [equipmentCatalog, setEquipmentCatalog] = useState([
     { category: 'Elevador', models: [] },
@@ -1495,25 +1496,42 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                   <p className="text-xs text-slate-500 mt-1">Utilize o formulário acima para registrar o parque instalado, quantidades e interesses de upgrade.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                  {equipments.map((eq, idx) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {equipments.map((eq, idx) => {
+                    const isExpanded = expandedEquipIdx === idx;
+                    return (
                     <div
                       key={eq.id || idx}
-                      className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
-                        isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800 shadow-xs'
+                      onClick={() => setExpandedEquipIdx(isExpanded ? null : idx)}
+                      className={`p-4 rounded-xl border flex flex-col justify-between gap-3 cursor-pointer transition ${
+                        eq.pretende_adquirir
+                          ? isDark
+                            ? 'bg-slate-900 border-sky-500/40 hover:border-sky-400 text-slate-100'
+                            : 'bg-sky-50/40 border-sky-300 hover:border-sky-400 text-slate-800 shadow-xs'
+                          : isDark
+                            ? 'bg-slate-900 border-slate-800 hover:border-slate-700 text-slate-200'
+                            : 'bg-white border-slate-200 hover:border-slate-300 text-slate-800 shadow-xs'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 font-bold shrink-0 mt-0.5">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className={`w-9 h-9 rounded-lg border flex items-center justify-center font-bold shrink-0 mt-0.5 ${
+                            eq.pretende_adquirir
+                              ? 'bg-sky-500/15 border-sky-500/30 text-sky-400'
+                              : 'bg-amber-500/10 border-amber-500/20 text-amber-500'
+                          }`}>
                             <Wrench className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
-                            <h5 className="font-bold text-xs truncate" title={eq.type}>
+                            <span className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                              isDark ? 'text-slate-400' : 'text-slate-500'
+                            }`}>
                               {eq.type}
-                            </h5>
+                            </span>
                             {eq.model && (
-                              <p className="text-[11px] text-slate-400 truncate mt-0.5" title={eq.model}>
+                              <p className={`text-sm font-bold break-words leading-snug mt-0.5 ${
+                                isExpanded ? '' : 'line-clamp-2'
+                              } ${isDark ? 'text-white' : 'text-slate-900'}`}>
                                 {eq.model}
                               </p>
                             )}
@@ -1522,44 +1540,65 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
 
                         <button
                           type="button"
-                          onClick={() => handleRemoveEquipment(idx)}
-                          className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveEquipment(idx);
+                          }}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
                           title="Remover equipamento"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
+                      {isExpanded && (
+                        <div className={`text-xs p-3 rounded-lg border space-y-1 ${
+                          isDark ? 'bg-slate-950/70 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+                        }`}>
+                          <div><strong>Categoria:</strong> {eq.type}</div>
+                          <div><strong>Modelo / Interesse:</strong> {eq.model || 'Não informado'}</div>
+                          <div><strong>Situação:</strong> {eq.possui ? `Já possui (${eq.quantity || 1} un.)${eq.trocar_atualizar ? ' — Quer trocar/atualizar' : ''}` : `Não possui${eq.pretende_adquirir ? ' — Pretende adquirir' : ''}`}</div>
+                        </div>
+                      )}
+
                       {/* Badges de Status */}
-                      <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-800/40 text-[10px] font-bold">
-                        {eq.possui ? (
-                          <>
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                              Possui: {eq.quantity || 1} un.
-                            </span>
-                            {eq.trocar_atualizar && (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center gap-1">
-                                <ArrowRightLeft className="w-2.5 h-2.5" />
-                                <span>Trocar / Atualizar</span>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/40 text-[11px] font-bold">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {eq.possui ? (
+                            <>
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                                Possui: {eq.quantity || 1} un.
                               </span>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
-                              Não Possui
-                            </span>
-                            {eq.pretende_adquirir && (
-                              <span className="px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/30 flex items-center gap-1">
-                                <Sparkles className="w-2.5 h-2.5" />
-                                <span>Pretende Adquirir</span>
+                              {eq.trocar_atualizar && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center gap-1">
+                                  <ArrowRightLeft className="w-3 h-3" />
+                                  <span>Trocar / Atualizar</span>
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <span className={`px-2.5 py-0.5 rounded-full border ${
+                                isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}>
+                                Não Possui
                               </span>
-                            )}
-                          </>
-                        )}
+                              {eq.pretende_adquirir && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30 flex items-center gap-1">
+                                  <Sparkles className="w-3 h-3" />
+                                  <span>Pretende Adquirir</span>
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-semibold shrink-0">
+                          {isExpanded ? 'Recolher ▲' : 'Expandir ▼'}
+                        </span>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>

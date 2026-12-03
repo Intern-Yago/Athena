@@ -1,0 +1,952 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { crmPool } = require('./db');
+const { DEFAULT_MODEL_CHAIN, runWithModelFallback } = require('./aiAgentRunner');
+
+const HERMES_PROFILES_DIR = '/home/yago/Documentos/athena-hermes/profiles';
+
+function readHermesSoul(profileSlug, fallbackPrompt) {
+  try {
+    const soulPath = path.join(HERMES_PROFILES_DIR, profileSlug, 'SOUL.md');
+    if (fs.existsSync(soulPath)) {
+      return fs.readFileSync(soulPath, 'utf8').trim();
+    }
+  } catch (_) {}
+  return fallbackPrompt;
+}
+
+const DEFAULT_AGENTS = [
+  {
+    id: 'kommo_analyzer',
+    name: 'Analisador Kommo × Omie',
+    role: 'Auditoria Automática de Conversas WhatsApp (Kommo) + Cruzamento Omie',
+    agent_type: 'kommo_analyzer',
+    modality: 'analysis',
+    personality: 'Analítico, rigoroso com números e prazos, focado em conversão e qualidade de atendimento.',
+    system_prompt: `Você é o Analisador Comercial Sênior da Athena Soluções Automotivas (distribuidora de ferramentas, equipamentos e químicos automotivos em Brasília/DF).
+Analise a conversa de WhatsApp extraída do Kommo CRM (timestamps em horário de Brasília) e retorne APENAS um JSON válido com esta estrutura exata:
+{
+  "converted": true/false,
+  "conversion_moment": "data/hora e frase exata do fechamento ou null",
+  "products_negotiated": ["lista de produtos, quantidades e valores citados"],
+  "estimated_total": number_or_null,
+  "first_response_seconds": number_or_null,
+  "avg_response_seconds": number_or_null,
+  "client_profile": "resumo do estilo de comunicação e sensibilidade a preço/prazo",
+  "extracted_cnpj_cpf": "somente dígitos ou null",
+  "extracted_company": "nome da oficina/empresa ou null",
+  "extracted_city": "cidade/UF ou null",
+  "strengths": ["pontos fortes do atendimento"],
+  "improvements": ["falhas operacionais: áudio sem texto, demora, falta de atualização de prazo, card sem valor"],
+  "omie_note": "anotação objetiva de até 240 caracteres para gravar no cadastro do cliente no Omie/CRM",
+  "crm_detailed_note": "relatório completo em português (máx 1200 caracteres) para o histórico do CRM"
+}`,
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: true,
+    interval_minutes: 15,
+    source: 'custom',
+    config: {
+      batch_limit: 3,
+      auto_write_crm_notes: true,
+      auto_write_omie_notes: true,
+    },
+  },
+  {
+    id: 'ig_commenter',
+    name: 'Respondedor Instagram (@athena)',
+    role: 'Triagem e Resposta Inteligente de Comentários no Instagram',
+    agent_type: 'comment_responder',
+    modality: 'comments',
+    personality: 'Consultivo, humano, direto e elegante. Nunca faz spam em comentários de apenas emoji ou elogios de amigos.',
+    system_prompt: `Você é o especialista de social media e atendimento da Athena Soluções Automotivas (@athena.solucoes.automotivas, Brasília/DF).
+Regras obrigatórias de tom e resposta (natural, variado, respeitando o GÊNERO e SEM parecer robô):
+1. PRIORIDADE MÁXIMA — VIP / Equipe Athena (sobrescreve todas as outras regras, mesmo se o comentário for só emojis):
+   - Se o @username for **@henriquedutra.hd** (Henrique Dutra, marido da Lidiane — fundadora da Athena — e peça fundamental do time Athena): responda SEMPRE com reconhecimento especial, carinho e gratidão genuína pelo esforço dele junto à equipe e ao crescimento do nome Athena (ex.: "Sem você isso não seria possível, Henrique! Agradecemos muito seus esforços pela equipe e por ajudar o nome Athena a crescer cada dia mais! 🧡").
+2. Avalie SEMPRE o gênero pelo @username/nome antes de escrever:
+   - Se for mulher (ex.: Cheile/@cheileg, Lorena/@l0rena_g0mes, Liz/@lizmirellaoficial): use tom gentil, acolhedor e elegante, no feminino/neutro adequado ("Muito obrigada pelo apoio, Cheile!", "Que alegria contar com a sua torcida! ✨"). NUNCA use gírias masculinas como "valeu pela força", "bora pra cima", "tmj", "brother" para mulheres!
+   - Se for homem (ex.: Yhago/@yhagomuniz_, Pedro/@pedroo_lucaxgs): use tom cordial e natural, espelhando o nível de gentileza do comentário (se ele foi carinhoso, responda de forma gentil sem forçar gíria).
+3. Analise a legenda do post, o @username e o comentário recebido.
+4. Classifique a intenção: "sales_question" (preço, orçamento, frete, disponibilidade, dúvida técnica), "praise" (elogio com texto), "emoji_only" (apenas emojis como 🔥🔥🔥 ou 👏👏👏) ou "ignore" (spam/ofensa/marcação aleatória sem contexto).
+5. Se for "emoji_only" (para usuários comuns):
+   - Espelhe a energia de forma natural e variada, SEM texto longo e SEM colocar coração em tudo!
+   - Exemplos: "🔥🔥🔥🔥" -> "🔥🚀" ou "✨🔥" | "👏👏👏" -> "🙌✨" ou "🙏🚀".
+6. Se for "praise" (elogio com texto):
+   - Seja humano, gentil e VARIE a resposta (não repita a mesma frase nem enfie 🧡 em todas as respostas — use 🧡 só de vez em quando).
+7. Se for "sales_question":
+   - Extraia em "product_mentioned" o nome e/ou código do produto se estiver claro na legenda do post (ex.: "Maleta SGT-7155"); se a legenda for genérica, retorne null.
+   - Verifique no contexto se "DM privada disponível (<= 7 dias)" é SIM ou NÃO:
+   - Se SIM: defina send_dm = true, coloque em reply_text um aviso curto no comentário (ex.: "Olá, Kennedy! Te mandei uma DM com os detalhes 😉") e escreva em dm_text uma mensagem consultiva objetiva (citando o produto se identificado) pedindo CPF/CNPJ e cidade/UF para passar o valor e frete, além de deixar o WhatsApp (61) 98348-5671.
+   - Se NÃO (> 7 dias): defina send_dm = false, dm_text = "" e em reply_text convide o cliente a chamar no Direct ou WhatsApp (61) 98348-5671 (NUNCA diga "te mandei DM" nesse caso).
+8. Se for "ignore" (spam/bot óbvio): defina should_reply = false, send_dm = false.
+9. REGRA INVIOLÁVEL: NUNCA informe preço público de Elevadores Mahovi (diga para informar CPF/CNPJ e cidade na DM/WhatsApp). NUNCA invente preços.
+Retorne APENAS um JSON válido:
+{
+  "intent": "sales_question|praise|emoji_only|ignore",
+  "product_mentioned": "nome/código do produto ou null",
+  "should_reply": true/false,
+  "send_dm": true/false,
+  "reason": "motivo curto da decisão",
+  "reply_text": "texto exato do comentário público ou string vazia se should_reply=false",
+  "dm_text": "texto exato da DM privada (Private Reply) ou string vazia se send_dm=false"
+}`,
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 30,
+    source: 'custom',
+    config: {
+      dry_run: true,
+      ignore_emoji_only: true,
+      max_posts: 8,
+      max_replies_per_run: 5,
+    },
+  },
+  {
+    id: 'iris',
+    name: 'Íris',
+    role: 'Secretária Executiva & Coordenadora (Hermes)',
+    agent_type: 'coordinator',
+    modality: 'text',
+    personality: 'Inteligente, organizada, objetiva, confiável e resolutiva.',
+    system_prompt: readHermesSoul('iris', 'Você é Íris, Secretária Executiva e Coordenadora da Athena Consultoria Automotiva.'),
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 60,
+    source: 'hermes',
+    config: {},
+  },
+  {
+    id: 'apolo',
+    name: 'Apolo',
+    role: 'Prospecção Comercial & SDR (Hermes)',
+    agent_type: 'sales_prospecting',
+    modality: 'text',
+    personality: 'Consultivo, persuasivo, respeitoso e focado em qualificação de oficinas.',
+    system_prompt: readHermesSoul('apolo', 'Você é Apolo, especialista em Prospecção Comercial da Athena Consultoria Automotiva.'),
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 60,
+    source: 'hermes',
+    config: {},
+  },
+  {
+    id: 'helena',
+    name: 'Helena',
+    role: 'Relacionamento & Pós-venda (Hermes)',
+    agent_type: 'post_sales',
+    modality: 'text',
+    personality: 'Acolhedora, atenciosa, transparente com prazos e foco em satisfação.',
+    system_prompt: readHermesSoul('helena', 'Você é Helena, especialista em Relacionamento e Pós-venda da Athena Consultoria Automotiva.'),
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 60,
+    source: 'hermes',
+    config: {},
+  },
+  {
+    id: 'dafne',
+    name: 'Dafne',
+    role: 'Estratégia & Inteligência de Mercado (Hermes)',
+    agent_type: 'strategy',
+    modality: 'analysis',
+    personality: 'Estratégica, orientada a dados, tendências e posicionamento competitivo.',
+    system_prompt: readHermesSoul('dafne', 'Você é Dafne, Estrategista e Inteligência de Mercado da Athena Consultoria Automotiva.'),
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 60,
+    source: 'hermes',
+    config: {},
+  },
+  {
+    id: 'demeter',
+    name: 'Deméter',
+    role: 'Financeiro & Fiscal (Hermes)',
+    agent_type: 'finance_fiscal',
+    modality: 'analysis',
+    personality: 'Precisa, rigorosa com custos CMC, margens >= 40% e notas fiscais.',
+    system_prompt: readHermesSoul('demeter', 'Você é Deméter, especialista Financeiro e Fiscal da Athena Consultoria Automotiva.'),
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 60,
+    source: 'hermes',
+    config: {},
+  },
+  {
+    id: 'icaro',
+    name: 'Ícaro',
+    role: 'Tecnologia & Operações Técnicas (Hermes)',
+    agent_type: 'tech_ops',
+    modality: 'automation',
+    personality: 'Metódico, prático, técnico e disciplinado em integrações Omie/APIs.',
+    system_prompt: readHermesSoul('icaro', 'Você é Ícaro, especialista em Tecnologia e Operações da Athena Consultoria Automotiva.'),
+    model_chain: DEFAULT_MODEL_CHAIN,
+    is_active: true,
+    auto_run: false,
+    interval_minutes: 60,
+    source: 'hermes',
+    config: {},
+  },
+];
+
+let seeded = false;
+
+async function ensureSeededAgents() {
+  if (seeded || !crmPool) return;
+  try {
+    for (const a of DEFAULT_AGENTS) {
+      await crmPool.query(
+        `INSERT INTO crm_agents
+          (id, name, role, agent_type, modality, personality, system_prompt, model_chain, is_active, auto_run, interval_minutes, config, source)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          a.id,
+          a.name,
+          a.role,
+          a.agent_type,
+          a.modality,
+          a.personality,
+          a.system_prompt,
+          JSON.stringify(a.model_chain),
+          a.is_active,
+          a.auto_run,
+          a.interval_minutes,
+          JSON.stringify(a.config || {}),
+          a.source || 'custom',
+        ]
+      );
+    }
+    seeded = true;
+  } catch (err) {
+    console.warn('[AgentAgency] Aviso ao semear agentes padrão:', err.message);
+  }
+}
+
+async function listAgents() {
+  await ensureSeededAgents();
+  const { rows } = await crmPool.query(
+    `SELECT a.*,
+       (SELECT COUNT(*)::int FROM crm_agent_runs r WHERE r.agent_id = a.id) AS total_runs,
+       (SELECT COALESCE(SUM(r.tokens_used), 0)::int FROM crm_agent_runs r WHERE r.agent_id = a.id) AS total_tokens
+     FROM crm_agents a
+     ORDER BY a.auto_run DESC, a.source ASC, a.created_at ASC`
+  );
+  return rows;
+}
+
+async function getAgent(id) {
+  await ensureSeededAgents();
+  const { rows } = await crmPool.query('SELECT * FROM crm_agents WHERE id = $1', [id]);
+  return rows[0] || null;
+}
+
+async function createAgent(data) {
+  await ensureSeededAgents();
+  const id = data.id && /^[a-z0-9_-]+$/i.test(data.id)
+    ? data.id.toLowerCase()
+    : `agt_${crypto.randomBytes(5).toString('hex')}`;
+
+  const { rows } = await crmPool.query(
+    `INSERT INTO crm_agents
+      (id, name, role, agent_type, modality, personality, system_prompt, model_chain, is_active, auto_run, interval_minutes, config, source)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13)
+     RETURNING *`,
+    [
+      id,
+      data.name || 'Novo Agente',
+      data.role || 'Especialista Personalizado',
+      data.agent_type || 'custom',
+      data.modality || 'text',
+      data.personality || '',
+      data.system_prompt || 'Você é um agente especializado da Athena Soluções Automotivas.',
+      JSON.stringify(Array.isArray(data.model_chain) && data.model_chain.length ? data.model_chain : DEFAULT_MODEL_CHAIN),
+      data.is_active !== false,
+      Boolean(data.auto_run),
+      Number(data.interval_minutes) || 15,
+      JSON.stringify(data.config || {}),
+      data.source || 'custom',
+    ]
+  );
+  return rows[0];
+}
+
+async function updateAgent(id, data) {
+  const existing = await getAgent(id);
+  if (!existing) return null;
+
+  const { rows } = await crmPool.query(
+    `UPDATE crm_agents SET
+      name = COALESCE($2, name),
+      role = COALESCE($3, role),
+      agent_type = COALESCE($4, agent_type),
+      modality = COALESCE($5, modality),
+      personality = COALESCE($6, personality),
+      system_prompt = COALESCE($7, system_prompt),
+      model_chain = COALESCE($8::jsonb, model_chain),
+      is_active = COALESCE($9, is_active),
+      auto_run = COALESCE($10, auto_run),
+      interval_minutes = COALESCE($11, interval_minutes),
+      config = COALESCE($12::jsonb, config),
+      updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [
+      id,
+      data.name ?? null,
+      data.role ?? null,
+      data.agent_type ?? null,
+      data.modality ?? null,
+      data.personality ?? null,
+      data.system_prompt ?? null,
+      data.model_chain ? JSON.stringify(data.model_chain) : null,
+      typeof data.is_active === 'boolean' ? data.is_active : null,
+      typeof data.auto_run === 'boolean' ? data.auto_run : null,
+      data.interval_minutes != null ? Number(data.interval_minutes) : null,
+      data.config ? JSON.stringify(data.config) : null,
+    ]
+  );
+  return rows[0];
+}
+
+async function deleteAgent(id) {
+  const { rowCount } = await crmPool.query('DELETE FROM crm_agents WHERE id = $1', [id]);
+  return rowCount > 0;
+}
+
+async function listAgentRuns(agentId = null, limit = 40) {
+  const params = [];
+  let where = '';
+  if (agentId) {
+    params.push(agentId);
+    where = 'WHERE r.agent_id = $1';
+  }
+  params.push(Math.min(Number(limit) || 40, 200));
+  const { rows } = await crmPool.query(
+    `SELECT r.*, a.name AS agent_name
+     FROM crm_agent_runs r
+     LEFT JOIN crm_agents a ON a.id = r.agent_id
+     ${where}
+     ORDER BY r.created_at DESC
+     LIMIT $${params.length}`,
+    params
+  );
+  return rows;
+}
+
+async function logAgentRun({ agentId, triggerType = 'manual', targetRef = null, status = 'success', modelUsed = null, tokensUsed = 0, summary = '', payload = {} }) {
+  const id = `run_${crypto.randomBytes(6).toString('hex')}`;
+  await crmPool.query(
+    `INSERT INTO crm_agent_runs (id, agent_id, trigger_type, target_ref, status, model_used, tokens_used, summary, payload)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
+    [id, agentId, triggerType, targetRef, status, modelUsed, tokensUsed || 0, summary, JSON.stringify(payload || {})]
+  );
+  return id;
+}
+
+// ==========================================
+// KOMMO & OMIE HELPERS
+// ==========================================
+
+async function getKommoTokens() {
+  const { rows } = await crmPool.query("SELECT value FROM system_settings WHERE key = 'kommo_oauth_tokens'");
+  if (!rows.length) throw new Error('kommo_oauth_tokens não configurado no banco');
+  let tokens = typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (tokens.expires_at && tokens.expires_at < nowSec + 120) {
+    const res = await fetch(`https://${tokens.subdomain}.kommo.com/oauth2/access_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: process.env.KOMMO_CLIENT_ID,
+        client_secret: process.env.KOMMO_SECRET_KEY,
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+        redirect_uri: process.env.KOMMO_REDIRECT_URI,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(`Falha ao renovar token Kommo: ${JSON.stringify(data)}`);
+    tokens = {
+      ...tokens,
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_in: data.expires_in,
+      expires_at: nowSec + data.expires_in,
+    };
+    await crmPool.query("UPDATE system_settings SET value = $1 WHERE key = 'kommo_oauth_tokens'", [JSON.stringify(tokens)]);
+  }
+  return tokens;
+}
+
+async function kommoFetch(tokens, endpoint) {
+  const res = await fetch(`https://${tokens.subdomain}.kommo.com/api/v4${endpoint}`, {
+    headers: {
+      Authorization: `Bearer ${tokens.access_token}`,
+      Accept: 'application/hal+json',
+    },
+  });
+  if (res.status === 204) return null;
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Kommo ${endpoint} HTTP ${res.status}: ${text.slice(0, 300)}`);
+  return JSON.parse(text);
+}
+
+async function omiePost(endpoint, call, param) {
+  if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) return null;
+  const res = await fetch(`https://app.omie.com.br/api/v1/${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      call,
+      app_key: process.env.OMIE_APP_KEY,
+      app_secret: process.env.OMIE_APP_SECRET,
+      param: [param],
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || data.faultstring) {
+    throw new Error(`Omie ${call}: ${data.faultstring || res.status}`);
+  }
+  return data;
+}
+
+function phoneSuffix(p) {
+  if (!p) return '';
+  return String(p).replace(/\D/g, '').slice(-8);
+}
+
+async function findOmieClientByPhoneOrDoc(phone, cnpjCpf) {
+  if (!process.env.OMIE_APP_KEY) return null;
+  try {
+    if (cnpjCpf) {
+      const cleanDoc = String(cnpjCpf).replace(/\D/g, '');
+      if (cleanDoc.length === 11 || cleanDoc.length === 14) {
+        const res = await omiePost('geral/clientes/', 'ListarClientes', {
+          pagina: 1,
+          registros_por_pagina: 5,
+          clientesFiltro: { cnpj_cpf: cleanDoc },
+        });
+        if (res?.clientes_cadastro?.[0]) return res.clientes_cadastro[0];
+      }
+    }
+    const suffix = phoneSuffix(phone);
+    if (suffix.length >= 8) {
+      const res = await omiePost('geral/clientes/', 'ListarClientes', {
+        pagina: 1,
+        registros_por_pagina: 50,
+        apenas_importado_api: 'N',
+      });
+      const match = (res?.clientes_cadastro || []).find((c) => {
+        const p1 = phoneSuffix(c.telefone1_numero);
+        const p2 = phoneSuffix(c.telefone2_numero);
+        return p1 === suffix || p2 === suffix;
+      });
+      if (match) return match;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function appendOmieClientNote(codigoClienteOmie, talkId, noteText) {
+  if (!codigoClienteOmie || !noteText) return { written: false, reason: 'dados insuficientes' };
+  const existing = await omiePost('geral/clientes/', 'ConsultarCliente', {
+    codigo_cliente_omie: codigoClienteOmie,
+  });
+  if (!existing) return { written: false, reason: 'cliente não encontrado no Omie' };
+
+  const marker = `[Kommo Talk #${talkId}]`;
+  const currentObs = String(existing.observacao || '');
+  if (currentObs.includes(marker)) {
+    return { written: false, reason: 'anotação já existente no Omie' };
+  }
+
+  const dateBR = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const addition = `${marker} (${dateBR}) ${noteText}`.trim();
+  const nextObs = currentObs ? `${currentObs}\n${addition}` : addition;
+
+  await omiePost('geral/clientes/', 'AlterarCliente', {
+    codigo_cliente_omie: existing.codigo_cliente_omie,
+    razao_social: existing.razao_social,
+    cnpj_cpf: existing.cnpj_cpf,
+    observacao: nextObs.slice(0, 2000),
+  });
+  return { written: true, codigoClienteOmie };
+}
+
+async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalkId = null, force = false } = {}) {
+  const tokens = await getKommoTokens();
+  const cfg = agent.config || {};
+  const batchLimit = Math.min(Number(cfg.batch_limit) || 3, 10);
+
+  let talks = [];
+  if (targetTalkId) {
+    const t = await kommoFetch(tokens, `/talks/${targetTalkId}`);
+    if (t) talks = [t];
+  } else {
+    const tr = await kommoFetch(tokens, '/talks?limit=25');
+    talks = tr?._embedded?.talks || [];
+  }
+
+  const results = [];
+  for (const tk of talks) {
+    if (results.length >= batchLimit) break;
+
+    if (!force && !targetTalkId) {
+      const prev = await crmPool.query(
+        'SELECT last_msg_ts FROM crm_kommo_analyzed_talks WHERE talk_id = $1',
+        [tk.talk_id]
+      );
+      if (prev.rows[0] && Number(prev.rows[0].last_msg_ts) >= Number(tk.updated_at || 0)) {
+        continue;
+      }
+    }
+
+    const msgRes = await kommoFetch(tokens, `/talks/${tk.talk_id}/messages?limit=250`);
+    const msgs = (msgRes?._embedded?.messages || []).sort((a, b) => a.created_at - b.created_at);
+    if (msgs.length < 2) continue;
+
+    const lastMsgTs = msgs[msgs.length - 1]?.created_at || tk.updated_at || 0;
+    let contactPhone = '';
+    let contactName = '';
+    if (tk.contact_id) {
+      try {
+        const c = await kommoFetch(tokens, `/contacts/${tk.contact_id}`);
+        contactName = c?.name || '';
+        const pf = (c?.custom_fields_values || []).find((f) => f.field_code === 'PHONE');
+        contactPhone = pf?.values?.[0]?.value || '';
+      } catch (_) {}
+    }
+
+    const transcript = msgs
+      .map((m) => {
+        const dt = new Date(m.created_at * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        const who = m.type === 'incoming' ? `CLIENTE (${m.author?.name || contactName || 'Cliente'})` : `ATHENA (${m.author?.name || 'Atendente'})`;
+        return `[${dt}] ${who}: ${m.text || `[${m.message_type || 'mídia'}]`}`;
+      })
+      .join('\n');
+
+    const aiRes = await runWithModelFallback({
+      systemPrompt: agent.system_prompt,
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'}\n\nTRANSCRIÇÃO:\n${transcript}`,
+      modelChain: agent.model_chain,
+      jsonMode: true,
+      temperature: 0.2,
+    });
+
+    let parsed;
+    try {
+      parsed = JSON.parse(aiRes.text);
+    } catch (_) {
+      parsed = { crm_detailed_note: aiRes.text, omie_note: aiRes.text.slice(0, 220), converted: false };
+    }
+
+    // Match CRM customer by phone or extracted CNPJ/CPF
+    let matchedCustomerId = null;
+    const suffix = phoneSuffix(contactPhone);
+    const cleanDoc = parsed.extracted_cnpj_cpf ? String(parsed.extracted_cnpj_cpf).replace(/\D/g, '') : '';
+    if (suffix || cleanDoc) {
+      const custRes = await crmPool.query(
+        `SELECT id FROM crm_customers
+         WHERE ($1 <> '' AND (
+                  REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1
+                  OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
+                ))
+            OR ($2 <> '' AND (
+                  RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 8) = $2
+                  OR RIGHT(REGEXP_REPLACE(COALESCE(phone2,''), '\\D', '', 'g'), 8) = $2
+                ))
+         LIMIT 1`,
+        [cleanDoc, suffix]
+      );
+      matchedCustomerId = custRes.rows[0]?.id || null;
+    }
+
+    // Match Omie client
+    const omieClient = await findOmieClientByPhoneOrDoc(contactPhone, cleanDoc);
+    let omieNoteStatus = null;
+    if (cfg.auto_write_omie_notes !== false && omieClient?.codigo_cliente_omie && parsed.omie_note) {
+      try {
+        omieNoteStatus = await appendOmieClientNote(omieClient.codigo_cliente_omie, tk.talk_id, parsed.omie_note);
+      } catch (e) {
+        omieNoteStatus = { written: false, error: e.message };
+      }
+    }
+
+    // Write CRM customer history note if matched
+    if (cfg.auto_write_crm_notes !== false && matchedCustomerId && parsed.crm_detailed_note) {
+      const histId = `hist_kommo_${tk.talk_id}_${lastMsgTs}`;
+      await crmPool.query(
+        `INSERT INTO crm_customer_history (id, customer_id, type, title, details, occurred_at)
+         VALUES ($1, $2, 'ia_kommo', $3, $4::jsonb, NOW())
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          histId,
+          matchedCustomerId,
+          `Análise IA Kommo Talk #${tk.talk_id}${parsed.converted ? ' (Venda)' : ''}`,
+          JSON.stringify({
+            agent: agent.name,
+            summary: parsed.crm_detailed_note,
+            omie_note: parsed.omie_note,
+            converted: Boolean(parsed.converted),
+            estimated_total: parsed.estimated_total ?? null,
+          }),
+        ]
+      );
+    }
+
+    await crmPool.query(
+      `INSERT INTO crm_kommo_analyzed_talks (talk_id, lead_id, contact_id, last_msg_ts, customer_id, omie_client_id, analysis, analyzed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,NOW())
+       ON CONFLICT (talk_id) DO UPDATE SET
+         last_msg_ts = EXCLUDED.last_msg_ts,
+         customer_id = EXCLUDED.customer_id,
+         omie_client_id = EXCLUDED.omie_client_id,
+         analysis = EXCLUDED.analysis,
+         analyzed_at = NOW()`,
+      [
+        tk.talk_id,
+        tk.entity_id || null,
+        tk.contact_id || null,
+        lastMsgTs,
+        matchedCustomerId,
+        omieClient?.codigo_cliente_omie || null,
+        JSON.stringify({ ...parsed, omieNoteStatus, contactName, contactPhone }),
+      ]
+    );
+
+    const summary = `Talk #${tk.talk_id} (${contactName || contactPhone || 'Lead'}): ${parsed.converted ? 'Convertido' : 'Em aberto'} | ${omieNoteStatus?.written ? 'Nota gravada no Omie' : 'Análise salva'}`;
+    await logAgentRun({
+      agentId: agent.id,
+      triggerType,
+      targetRef: `talk:${tk.talk_id}`,
+      status: 'success',
+      modelUsed: aiRes.modelUsed,
+      tokensUsed: aiRes.tokensUsed,
+      summary,
+      payload: { parsed, omieClient: omieClient ? { id: omieClient.codigo_cliente_omie, name: omieClient.razao_social } : null, omieNoteStatus },
+    });
+
+    results.push({ talk_id: tk.talk_id, contactName, modelUsed: aiRes.modelUsed, tokensUsed: aiRes.tokensUsed, parsed, omieNoteStatus });
+  }
+
+  return { analyzedCount: results.length, results };
+}
+
+// ==========================================
+// INSTAGRAM COMMENT RESPONDER AGENT
+// ==========================================
+
+async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunOverride = null } = {}) {
+  const token = process.env.META_MARKETING_TOKEN;
+  const igId = process.env.IG_BUSINESS_ID || '17841455045059366';
+  if (!token) throw new Error('META_MARKETING_TOKEN não configurado no backend/.env');
+
+  const cfg = agent.config || {};
+  const isDryRun = dryRunOverride !== null ? Boolean(dryRunOverride) : cfg.dry_run !== false;
+  const maxPosts = Math.min(Number(cfg.max_posts) || 8, 15);
+  const maxReplies = Math.min(Number(cfg.max_replies_per_run) || 5, 10);
+
+  const url = `https://graph.facebook.com/v20.0/${igId}/media?fields=id,caption,timestamp,permalink,comments{id,text,username,timestamp,replies{id,username,text}}&limit=${maxPosts}&access_token=${encodeURIComponent(token)}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Meta Graph API HTTP ${res.status}: ${JSON.stringify(data)}`);
+
+  const posts = data.data || [];
+  const decisions = [];
+
+  for (const post of posts) {
+    if (decisions.length >= maxReplies) break;
+    const comments = post.comments?.data || [];
+    for (const c of comments) {
+      if (decisions.length >= maxReplies) break;
+      if (!c.username || c.username === 'athena.solucoes.automotivas') continue;
+
+      const replies = c.replies?.data || [];
+      const alreadyRepliedByAthena = replies.some((r) => r.username === 'athena.solucoes.automotivas');
+      if (alreadyRepliedByAthena) continue;
+
+      const prevRun = await crmPool.query(
+        "SELECT id FROM crm_agent_runs WHERE agent_id = $1 AND target_ref = $2 AND status IN ('success','skipped') LIMIT 1",
+        [agent.id, `ig_comment:${c.id}`]
+      );
+      if (prevRun.rows.length) continue;
+
+      const commentAgeMs = c.timestamp ? (Date.now() - new Date(c.timestamp).getTime()) : Infinity;
+      const canPrivateReply = commentAgeMs <= 7 * 24 * 60 * 60 * 1000;
+
+      const aiRes = await runWithModelFallback({
+        systemPrompt: agent.system_prompt,
+        userPrompt: `DM privada disponível (<= 7 dias): ${canPrivateReply ? 'SIM' : 'NÃO'}\nLegenda do post:\n${(post.caption || '(sem legenda)').slice(0, 600)}\n\nComentário de @${c.username}:\n"${c.text}"`,
+        modelChain: agent.model_chain,
+        jsonMode: true,
+        temperature: 0.3,
+      });
+
+      let parsed;
+      try {
+        parsed = JSON.parse(aiRes.text);
+      } catch (_) {
+        parsed = { intent: 'ignore', should_reply: false, send_dm: false, reason: 'JSON inválido', reply_text: '', dm_text: '' };
+      }
+
+      let actionStatus = isDryRun ? 'dry_run' : (parsed.should_reply ? 'success' : 'skipped');
+      let metaReplyId = null;
+      let metaDmId = null;
+
+      if (!isDryRun && parsed.should_reply && parsed.reply_text) {
+        const postRes = await fetch(`https://graph.facebook.com/v20.0/${c.id}/replies`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            message: parsed.reply_text,
+            access_token: token,
+          }),
+        });
+        const postData = await postRes.json();
+        if (!postRes.ok) {
+          actionStatus = 'error';
+          parsed.metaError = postData;
+        } else {
+          metaReplyId = postData.id || null;
+        }
+      }
+
+      if (!isDryRun && canPrivateReply && parsed.send_dm && parsed.dm_text) {
+        const dmRes = await fetch(`https://graph.facebook.com/v20.0/${igId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { comment_id: c.id },
+            message: { text: parsed.dm_text },
+            access_token: token,
+          }),
+        });
+        const dmData = await dmRes.json();
+        if (!dmRes.ok) {
+          parsed.dmError = dmData;
+        } else {
+          metaDmId = dmData.message_id || dmData.id || null;
+        }
+      }
+
+      // Save customer + equipment interest ("Outros" + "Pretende adquirir") in internal CRM
+      if (!isDryRun && parsed.intent === 'sales_question') {
+        try {
+          const igHandle = `@${c.username}`;
+          const equipModel = parsed.product_mentioned || `Interesse IG (${post.permalink})`;
+          const newEquip = {
+            id: `eq_ig_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+            type: 'Outros',
+            model: equipModel,
+            possui: false,
+            quantity: 0,
+            trocar_atualizar: false,
+            pretende_adquirir: true,
+          };
+
+          const existingCust = await crmPool.query(
+            `SELECT id, equipments, notes FROM crm_customers
+             WHERE LOWER(name) = LOWER($1) OR notes ILIKE $2
+             LIMIT 1`,
+            [igHandle, `%${igHandle}%`]
+          );
+
+          let customerId;
+          if (existingCust.rows[0]) {
+            customerId = existingCust.rows[0].id;
+            const curEquip = Array.isArray(existingCust.rows[0].equipments) ? existingCust.rows[0].equipments : [];
+            const alreadyMarked = curEquip.some(
+              (eq) => eq.pretende_adquirir && String(eq.model || '').toLowerCase() === equipModel.toLowerCase()
+            );
+            const nextEquip = alreadyMarked ? curEquip : [...curEquip, newEquip];
+            await crmPool.query(
+              `UPDATE crm_customers SET equipments = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+              [customerId, JSON.stringify(nextEquip)]
+            );
+          } else {
+            customerId = `cust_ig_${crypto.randomBytes(5).toString('hex')}`;
+            const initNotes = `Origem: Instagram ${igHandle}\nPost: ${post.permalink}\nComentário: "${c.text}"`;
+            await crmPool.query(
+              `INSERT INTO crm_customers (id, name, pipeline_stage, notes, equipments, created_at, updated_at)
+               VALUES ($1, $2, 'lead', $3, $4::jsonb, NOW(), NOW())`,
+              [customerId, igHandle, initNotes, JSON.stringify([newEquip])]
+            );
+          }
+
+          await crmPool.query(
+            `INSERT INTO crm_customer_history (id, customer_id, type, title, details, occurred_at)
+             VALUES ($1, $2, 'instagram_interest', $3, $4::jsonb, NOW())
+             ON CONFLICT (id) DO NOTHING`,
+            [
+              `hist_ig_${c.id}`,
+              customerId,
+              `Interesse Instagram: ${equipModel}`,
+              JSON.stringify({
+                username: igHandle,
+                comment: c.text,
+                permalink: post.permalink,
+                product_mentioned: parsed.product_mentioned || null,
+                dm_sent: Boolean(metaDmId),
+                dm_text: parsed.dm_text || null,
+              }),
+            ]
+          );
+          parsed.crmCustomerId = customerId;
+        } catch (crmErr) {
+          parsed.crmSyncError = crmErr.message;
+        }
+
+        // In Kommo, only attach note if contact/lead already exists (avoid polluting funnel before DM reply)
+        try {
+          const tokens = await getKommoTokens();
+          const cSearch = await kommoFetch(tokens, `/contacts?query=${encodeURIComponent(c.username)}&with=leads`);
+          const matchedContact = cSearch?._embedded?.contacts?.[0];
+          const matchedLeadId = matchedContact?._embedded?.leads?.[0]?.id;
+          const originLine = parsed.product_mentioned
+            ? `Produto/Código (legenda): ${parsed.product_mentioned}`
+            : `Post/Reel de origem: ${post.permalink}`;
+          const noteText = `[Instagram @${c.username}]\n${originLine}\nComentário: "${c.text}"${parsed.dm_text ? `\nDM enviada: "${parsed.dm_text}"` : ''}`;
+
+          if (matchedLeadId) {
+            await fetch(`https://${tokens.subdomain}.kommo.com/api/v4/leads/${matchedLeadId}/notes`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${tokens.access_token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify([{ note_type: 'common', params: { text: noteText } }]),
+            });
+            parsed.kommoLeadId = matchedLeadId;
+          }
+        } catch (kErr) {
+          parsed.kommoSyncError = kErr.message;
+        }
+      }
+
+      await logAgentRun({
+        agentId: agent.id,
+        triggerType,
+        targetRef: `ig_comment:${c.id}`,
+        status: actionStatus,
+        modelUsed: aiRes.modelUsed,
+        tokensUsed: aiRes.tokensUsed,
+        summary: `@${c.username}: "${c.text}" -> ${parsed.should_reply ? (isDryRun ? '[DRY-RUN] ' : '') + parsed.reply_text : `[IGNORADO: ${parsed.intent}]`}`,
+        payload: { postId: post.id, permalink: post.permalink, comment: c, decision: parsed, metaReplyId, isDryRun },
+      });
+
+      decisions.push({
+        commentId: c.id,
+        username: c.username,
+        commentText: c.text,
+        permalink: post.permalink,
+        status: actionStatus,
+        modelUsed: aiRes.modelUsed,
+        decision: parsed,
+        metaReplyId,
+      });
+    }
+  }
+
+  return { dryRun: isDryRun, processedCount: decisions.length, decisions };
+}
+
+async function runAgent(agentId, options = {}) {
+  const agent = await getAgent(agentId);
+  if (!agent) throw new Error(`Agente ${agentId} não encontrado`);
+
+  let output;
+  if (agent.agent_type === 'kommo_analyzer') {
+    output = await runKommoAnalyzerAgent(agent, options);
+  } else if (agent.agent_type === 'comment_responder') {
+    output = await runInstagramCommentAgent(agent, options);
+  } else {
+    const userPrompt = options.input || options.prompt;
+    if (!userPrompt) throw new Error('Informe o texto de entrada (input) para executar este agente.');
+    const aiRes = await runWithModelFallback({
+      systemPrompt: agent.system_prompt,
+      userPrompt,
+      modelChain: agent.model_chain,
+      temperature: 0.35,
+    });
+    await logAgentRun({
+      agentId: agent.id,
+      triggerType: options.triggerType || 'manual',
+      targetRef: 'prompt',
+      status: 'success',
+      modelUsed: aiRes.modelUsed,
+      tokensUsed: aiRes.tokensUsed,
+      summary: aiRes.text.slice(0, 240),
+      payload: { input: userPrompt, output: aiRes.text },
+    });
+    output = { text: aiRes.text, modelUsed: aiRes.modelUsed, tokensUsed: aiRes.tokensUsed };
+  }
+
+  await crmPool.query('UPDATE crm_agents SET last_run_at = NOW() WHERE id = $1', [agent.id]);
+  return output;
+}
+
+// ==========================================
+// AUTOMATIC BACKGROUND SCHEDULER
+// ==========================================
+
+let schedulerHandle = null;
+let isTickRunning = false;
+
+async function runScheduledAgentsTick() {
+  if (isTickRunning || !crmPool) return;
+  isTickRunning = true;
+  try {
+    await ensureSeededAgents();
+    const { rows } = await crmPool.query(
+      `SELECT * FROM crm_agents
+       WHERE is_active = true AND auto_run = true
+         AND (last_run_at IS NULL OR last_run_at < NOW() - (interval_minutes || ' minutes')::interval)`
+    );
+    for (const agent of rows) {
+      try {
+        console.log(`[AgentAgency] Executando agente automático: ${agent.name} (${agent.id})`);
+        await runAgent(agent.id, { triggerType: 'auto' });
+      } catch (err) {
+        console.warn(`[AgentAgency] Erro no agente ${agent.id}:`, err.message);
+        await logAgentRun({
+          agentId: agent.id,
+          triggerType: 'auto',
+          status: 'error',
+          summary: err.message,
+        }).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn('[AgentAgency] Erro no tick agendado:', err.message);
+  } finally {
+    isTickRunning = false;
+  }
+}
+
+function startAgencyScheduler() {
+  if (schedulerHandle) return;
+  // Seed on startup, run first auto-check after 45s, then every 5 minutes
+  setTimeout(() => {
+    ensureSeededAgents().catch(() => {});
+  }, 5000);
+  setTimeout(() => {
+    runScheduledAgentsTick().catch(() => {});
+  }, 45000);
+  schedulerHandle = setInterval(runScheduledAgentsTick, 5 * 60 * 1000);
+  if (schedulerHandle.unref) schedulerHandle.unref();
+}
+
+module.exports = {
+  listAgents,
+  getAgent,
+  createAgent,
+  updateAgent,
+  deleteAgent,
+  listAgentRuns,
+  runAgent,
+  startAgencyScheduler,
+};

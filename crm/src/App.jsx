@@ -15,6 +15,7 @@ import LeadModal from './components/LeadModal';
 import FunnelModal from './components/FunnelModal';
 import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
+import AgentAgencyView from './components/AgentAgencyView';
 import CreateEmployeeModal from './components/CreateEmployeeModal';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import ForceChangePasswordModal from './components/ForceChangePasswordModal';
@@ -593,6 +594,8 @@ function CRMContent() {
           <TeamManagementView
             onOpenCreateModal={() => setIsCreateEmployeeOpen(true)}
           />
+        ) : currentPath === '/agentes' ? (
+          <AgentAgencyView />
         ) : currentPath.startsWith('/funil') && activeFunnel ? (
           <KanbanBoard
             funnel={activeFunnel}
