@@ -757,7 +757,7 @@ export default function App() {
 
       if (shouldSync) {
         console.log(`[Athena SWR] Modificação detectada no servidor (${localVersion || 'nenhum'} [${currentCount}] -> ${serverVersion || 'sync'} [${serverTotal}]). Sincronizando catálogo...`);
-        const authToken = localStorage.getItem('athena_token');
+        const authToken = getSession()?.token || null;
         const pRes = await fetch(`${activeApiBaseUrl}/products`, {
           headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
         });
@@ -908,7 +908,7 @@ export default function App() {
           .catch(() => {});
 
         // 2. Skip 3.4MB /products payload if exact PostgreSQL snapshot is already cached
-        const authToken = localStorage.getItem('athena_token');
+        const authToken = getSession()?.token || null;
         const isStaffToken = Boolean(authToken);
         const [prodRes, catRes, brandRes, deptRes, synRes] = await Promise.all([
           (isCatalogCurrent && !isStaffToken) ? Promise.resolve(null) : fetch(`${currentBaseUrl}/products`, {
