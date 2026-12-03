@@ -68,8 +68,9 @@ export default function AgentAgencyView({
   const [runs, setRuns] = useState([]);
   const [defaultModelChain, setDefaultModelChain] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs' | 'report'
+  const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs' | 'report' | 'running'
   const [kommoReport, setKommoReport] = useState(null);
+  const [lastSyncAt, setLastSyncAt] = useState(null);
   const [banner, setBanner] = useState(null);
 
   // Modal Criar / Editar
@@ -89,8 +90,8 @@ export default function AgentAgencyView({
     setTimeout(() => setBanner(null), 5000);
   };
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [aRes, rRes, repRes] = await Promise.all([
         fetch(`${API_BASE_URL}/crm/agents?_t=${Date.now()}`, { headers: getAuthHeaders() }),
@@ -110,15 +111,25 @@ export default function AgentAgencyView({
       if (repData.success) {
         setKommoReport(repData.data || null);
       }
+      setLastSyncAt(new Date());
     } catch (err) {
-      showBanner('Erro ao carregar Agência de Agentes: ' + err.message, 'error');
+      if (!silent) showBanner('Erro ao carregar Agência de Agentes: ' + err.message, 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [API_BASE_URL, getAuthHeaders]);
 
   useEffect(() => {
-    loadData();
+    loadData(false);
+  }, [loadData]);
+
+  // Atualização em tempo real sem precisar apertar F5 (polling silencioso a cada 5s)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadData(true);
+    }, 5000);
+    return () => clearInterval(timer);
   }, [loadData]);
 
   // Se o usuário clicou no toast global de conclusão, abre o resultado formatado na hora
@@ -309,7 +320,7 @@ export default function AgentAgencyView({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={loadData}
+            onClick={() => loadData(false)}
             className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition ${
               isDark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
@@ -582,6 +593,17 @@ export default function AgentAgencyView({
 
       {activeTab === 'report' && (
         <div className="space-y-4">
+          <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center gap-2 text-emerald-400 font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span>Atualização ao vivo (sem F5)</span>
+            </div>
+            {lastSyncAt && (
+              <span className={`font-mono ${mutedText}`}>
+                Sincronizado às {lastSyncAt.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
+              </span>
+            )}
+          </div>
           {!kommoReport ? (
             <div className={`rounded-2xl border p-8 text-center text-xs ${cardBg} ${mutedText}`}>
               Carregando relatório consolidado...
