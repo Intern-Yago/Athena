@@ -522,7 +522,7 @@ export function ShippingCalculator({
                 ? 'Transportadora selecionada:'
                 : `Opções para o seu CEP (${shippingOptions.length}):`}
               {isEstimatedByDistance && (
-                <span className="ml-1 text-amber-600 font-black" title="Estimativa por distância — sem peso/dimensões cadastradas">*</span>
+                <span className="ml-1 text-amber-600 font-black" title="Estimativa por distância e faixa de CEP">*</span>
               )}
             </span>
             <span className="text-emerald-700 font-bold flex items-center gap-1 shrink-0">
@@ -532,7 +532,7 @@ export function ShippingCalculator({
 
           {isEstimatedByDistance && (
             <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5 leading-snug">
-              <strong>* Estimativa por distância:</strong> este item ainda está sem peso/dimensões exatas cadastradas; só é possível estimar por distância no momento.
+              <strong>* Estimativa por distância:</strong> valores baseados na faixa de CEP; a tarifa final pode variar conforme a cubagem e a tabela da transportadora no fechamento.
             </div>
           )}
 
