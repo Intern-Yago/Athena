@@ -353,6 +353,22 @@ export function ShippingCalculator({
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
   };
 
+  const isEstimatedByDistance = useMemo(() => {
+    const hasMissingDims = (p) => {
+      if (!p) return true;
+      const w = Number(p.weight);
+      const h = Number(p.height);
+      const wi = Number(p.width);
+      const l = Number(p.length);
+      const hasSpecMeasure = Array.isArray(p.specs) && p.specs.some((s) => /(peso|dimens|medidas)/i.test(String(s)));
+      if (!w || w <= 0 || !h || h <= 0 || !wi || wi <= 0 || !l || l <= 0) return !hasSpecMeasure;
+      const isDefaultFallback = w === 1 && h === 15 && wi === 20 && l === 25;
+      return isDefaultFallback && !hasSpecMeasure;
+    };
+    const list = Array.isArray(items) && items.length > 0 ? items : (product ? [product] : []);
+    return list.some(hasMissingDims);
+  }, [items, product]);
+
   // Identifica a opção mais rápida e mais econômica entre todas as opções
   const cheapestOptionId = useMemo(() => {
     if (!Array.isArray(shippingOptions) || shippingOptions.length === 0) return null;
@@ -505,11 +521,20 @@ export function ShippingCalculator({
               {compact && !showAllCarriers && shippingOptions.length > 1
                 ? 'Transportadora selecionada:'
                 : `Opções para o seu CEP (${shippingOptions.length}):`}
+              {isEstimatedByDistance && (
+                <span className="ml-1 text-amber-600 font-black" title="Estimativa por distância — sem peso/dimensões cadastradas">*</span>
+              )}
             </span>
             <span className="text-emerald-700 font-bold flex items-center gap-1 shrink-0">
               <ShieldCheck className="w-3 h-3 text-emerald-600" /> Seguro Incluso
             </span>
           </div>
+
+          {isEstimatedByDistance && (
+            <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5 leading-snug">
+              <strong>* Estimativa por distância:</strong> este item ainda está sem peso/dimensões exatas cadastradas; só é possível estimar por distância no momento.
+            </div>
+          )}
 
           <div className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-1">
             {visibleShippingOptions.map((opt) => {
