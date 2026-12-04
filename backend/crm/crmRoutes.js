@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../services/db');
 const crmService = require('./crmService');
 const { lookupCustomerByDoc } = require('./customerLookupService');
-const { requireCrmAuth, rateLimitLookup } = require('./crmAuthMiddleware');
+const { requireCrmAuth, requireSubscriptionRole, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
@@ -805,6 +805,11 @@ router.post('/appointments/sync-google', (req, res) => {
 // ==========================================
 // AGÊNCIA DE AGENTES IA (CRM + KOMMO + OMIE + IG)
 // ==========================================
+
+// ==========================================
+// AGÊNCIA DE AGENTES IA (SÓ ADMINISTRADORES)
+// ==========================================
+router.use(['/agents', '/agent-runs'], requireSubscriptionRole(['admin']));
 
 router.get('/agents', async (req, res) => {
   try {

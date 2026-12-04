@@ -232,7 +232,8 @@ export default function SidebarDrawer({
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>
 
-            {/* Agência de Agentes IA */}
+            {/* Agência de Agentes IA (Apenas Administradores) */}
+            {String(user?.role || '').toLowerCase() === 'admin' && (
             <button
               type="button"
               onClick={() => handleNav('/agentes')}
@@ -252,6 +253,7 @@ export default function SidebarDrawer({
                 IA
               </span>
             </button>
+            )}
 
             <div className="pt-4 pb-2">
               <div className={`h-px w-full ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />

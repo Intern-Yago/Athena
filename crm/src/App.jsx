@@ -681,12 +681,18 @@ function CRMContent() {
             onOpenCreateModal={() => setIsCreateEmployeeOpen(true)}
           />
         ) : currentPath === '/agentes' ? (
-          <AgentAgencyView
-            runAgentInBackground={runAgentInBackground}
-            agentJobsRunning={agentJobsRunning}
-            pendingAgentResult={pendingAgentResult}
-            onConsumePendingResult={() => setPendingAgentResult(null)}
-          />
+          String(user?.role || '').toLowerCase() === 'admin' ? (
+            <AgentAgencyView
+              runAgentInBackground={runAgentInBackground}
+              agentJobsRunning={agentJobsRunning}
+              pendingAgentResult={pendingAgentResult}
+              onConsumePendingResult={() => setPendingAgentResult(null)}
+            />
+          ) : (
+            <div className="p-8 text-center text-sm text-red-400 font-bold">
+              Acesso restrito: apenas administradores podem acessar a Agência de Agentes IA.
+            </div>
+          )
         ) : currentPath.startsWith('/funil') && activeFunnel ? (
           <KanbanBoard
             funnel={activeFunnel}
