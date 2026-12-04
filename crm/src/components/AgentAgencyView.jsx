@@ -121,6 +121,11 @@ export default function AgentAgencyView({
   const [lastSyncAt, setLastSyncAt] = useState(null);
   const [runsPage, setRunsPage] = useState(1);
   const [reportPage, setReportPage] = useState(1);
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportCategoryFilter, setReportCategoryFilter] = useState('all');
+  const [reportStatusFilter, setReportStatusFilter] = useState('all');
+  const [reportTrafficFilter, setReportTrafficFilter] = useState('all');
+  const [reportTalkIdsFilter, setReportTalkIdsFilter] = useState(null);
   const [banner, setBanner] = useState(null);
 
   // Modal Criar / Editar
@@ -737,9 +742,50 @@ export default function AgentAgencyView({
                       {kommoReport.topImprovements.map((imp, idx) => (
                         <li key={idx} className="flex items-start justify-between gap-2">
                           <span className={isDark ? 'text-slate-200' : 'text-slate-700'}>• {imp.text}</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 shrink-0">
-                            {imp.count}x
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {Array.isArray(imp.talkIds) && imp.talkIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (imp.talkIds.length === 1) {
+                                    const targetItem = (kommoReport.items || []).find((it) => it.talk_id === imp.talkIds[0]);
+                                    if (targetItem) {
+                                      const kommoAgent = agents.find((a) => a.id === 'kommo_analyzer') || {
+                                        id: 'kommo_analyzer',
+                                        name: 'Analisador Kommo × Omie',
+                                        role: 'Auditoria de Atendimento',
+                                        agent_type: 'kommo_analyzer',
+                                      };
+                                      setTestingAgent(kommoAgent);
+                                      setTestOutput({
+                                        talk_id: targetItem.talk_id,
+                                        lead_id: targetItem.lead_id,
+                                        contactName: targetItem.contactName,
+                                        contactPhone: targetItem.contactPhone,
+                                        converted: targetItem.converted,
+                                        firstResponseSeconds: targetItem.first_response_seconds,
+                                        avgResponseSeconds: targetItem.avg_response_seconds,
+                                        productsNegotiated: targetItem.products_negotiated,
+                                        omieNote: targetItem.omie_note,
+                                        omieNoteStatus: targetItem.omieNoteStatus,
+                                        parsed: targetItem.parsed,
+                                      });
+                                      return;
+                                    }
+                                  }
+                                  setReportTalkIdsFilter(imp.talkIds);
+                                  setReportPage(1);
+                                }}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 cursor-pointer"
+                                title="Abrir ou filtrar as conversas onde esse gargalo ocorreu"
+                              >
+                                Ver onde errei
+                              </button>
+                            )}
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400">
+                              {imp.count}x
+                            </span>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -767,22 +813,96 @@ export default function AgentAgencyView({
                 </div>
               </div>
 
-              <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className={isDark ? 'bg-slate-950/70 text-slate-400' : 'bg-slate-50 text-slate-500'}>
-                      <tr>
-                        <th className="p-3">Conversa / Cliente</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3">1ª Resp.</th>
-                        <th className="p-3">Média Resp.</th>
-                        <th className="p-3">Omie</th>
-                        <th className="p-3">Auditado em</th>
-                        <th className="p-3 text-right">Kommo</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/30">
-                      {(kommoReport.items || []).slice((reportPage - 1) * PAGE_SIZE, reportPage * PAGE_SIZE).map((item) => {
+              {(() => {
+                const trafficOptions = [...new Set((kommoReport.items || []).map((i) => i.traffic_source).filter(Boolean))];
+                const hasActiveFilter = reportSearch.trim() || reportCategoryFilter !== 'all' || reportStatusFilter !== 'all' || reportTrafficFilter !== 'all' || (reportTalkIdsFilter && reportTalkIdsFilter.length > 0);
+                const filteredReportItems = (kommoReport.items || []).filter((it) => {
+                  if (reportTalkIdsFilter && reportTalkIdsFilter.length > 0 && !reportTalkIdsFilter.includes(it.talk_id)) return false;
+                  if (reportCategoryFilter !== 'all' && (it.category || 'lead_comercial') !== reportCategoryFilter) return false;
+                  if (reportStatusFilter !== 'all' && (it.attendance_status || 'em_aberto') !== reportStatusFilter) return false;
+                  if (reportTrafficFilter !== 'all' && (it.traffic_source || '') !== reportTrafficFilter) return false;
+                  if (reportSearch.trim()) {
+                    const q = reportSearch.trim().toLowerCase();
+                    const hay = `${it.contactName || ''} ${it.contactPhone || ''} #${it.talk_id} ${it.traffic_source || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                  }
+                  return true;
+                });
+                return (
+                  <>
+                    <div className={`rounded-2xl border p-3 flex flex-wrap items-center gap-2 text-xs ${cardBg}`}>
+                      <input
+                        value={reportSearch}
+                        onChange={(e) => { setReportSearch(e.target.value); setReportPage(1); }}
+                        placeholder="Buscar cliente, telefone ou #talk..."
+                        className={`px-3 py-1.5 rounded-xl border min-w-[200px] flex-1 ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                      />
+                      <select
+                        value={reportCategoryFilter}
+                        onChange={(e) => { setReportCategoryFilter(e.target.value); setReportPage(1); }}
+                        className={`px-2.5 py-1.5 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                      >
+                        <option value="all">Todas Categorias</option>
+                        <option value="lead_comercial">Lead Comercial</option>
+                        <option value="suporte_assistencia">Assistência</option>
+                        <option value="fornecedor">Fornecedor</option>
+                        <option value="logistica_entrega">Logística</option>
+                        <option value="contratacao_rh">Contratação / RH</option>
+                        <option value="parceria_outros">Outros</option>
+                      </select>
+                      <select
+                        value={reportStatusFilter}
+                        onChange={(e) => { setReportStatusFilter(e.target.value); setReportPage(1); }}
+                        className={`px-2.5 py-1.5 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                      >
+                        <option value="all">Todos Status</option>
+                        <option value="venda">Venda</option>
+                        <option value="follow_up">Follow-up</option>
+                        <option value="em_aberto">Em aberto</option>
+                        <option value="finalizado">Finalizado</option>
+                      </select>
+                      <select
+                        value={reportTrafficFilter}
+                        onChange={(e) => { setReportTrafficFilter(e.target.value); setReportPage(1); }}
+                        className={`px-2.5 py-1.5 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                      >
+                        <option value="all">Todas Origens</option>
+                        {trafficOptions.map((src) => <option key={src} value={src}>{src}</option>)}
+                      </select>
+                      {hasActiveFilter && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportSearch('');
+                            setReportCategoryFilter('all');
+                            setReportStatusFilter('all');
+                            setReportTrafficFilter('all');
+                            setReportTalkIdsFilter(null);
+                            setReportPage(1);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-400 font-bold cursor-pointer"
+                        >
+                          Limpar filtros ({filteredReportItems.length})
+                        </button>
+                      )}
+                    </div>
+
+                    <div className={`rounded-2xl border overflow-hidden ${cardBg}`}>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className={isDark ? 'bg-slate-950/70 text-slate-400' : 'bg-slate-50 text-slate-500'}>
+                            <tr>
+                              <th className="p-3">Conversa / Cliente</th>
+                              <th className="p-3">Status</th>
+                              <th className="p-3">1ª Resp.</th>
+                              <th className="p-3">Média Resp.</th>
+                              <th className="p-3">Omie</th>
+                              <th className="p-3">Auditado em</th>
+                              <th className="p-3 text-right">Kommo</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/30">
+                            {filteredReportItems.slice((reportPage - 1) * PAGE_SIZE, reportPage * PAGE_SIZE).map((item) => {
                         const kommoUrl = item.lead_id
                           ? `https://lidianeathenaconsultoriacombr.kommo.com/leads/detail/${item.lead_id}`
                           : 'https://lidianeathenaconsultoriacombr.kommo.com/chats';
@@ -883,10 +1003,10 @@ export default function AgentAgencyView({
                           </tr>
                         );
                       })}
-                      {(kommoReport.items || []).length === 0 && (
+                      {filteredReportItems.length === 0 && (
                         <tr>
                           <td colSpan={7} className={`p-8 text-center ${mutedText}`}>
-                            Nenhuma conversa auditada ainda.
+                            Nenhuma conversa encontrada com os filtros atuais.
                           </td>
                         </tr>
                       )}
@@ -895,12 +1015,15 @@ export default function AgentAgencyView({
                 </div>
                 <PaginationBar
                   page={reportPage}
-                  totalItems={(kommoReport.items || []).length}
+                  totalItems={filteredReportItems.length}
                   pageSize={PAGE_SIZE}
                   onPageChange={setReportPage}
                   isDark={isDark}
                 />
               </div>
+                  </>
+                );
+              })()}
             </>
           )}
         </div>

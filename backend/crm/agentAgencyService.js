@@ -724,11 +724,12 @@ IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um des
 - "fornecedor": representante/vendedor oferecendo produtos ou catálogo para a Athena comprar/revender. NÃO critique SLA comercial nem falta de cotação; resuma marca/catálogo/cadastro e deixe "improvements": [].
 - "logistica_entrega": guincho, transportadora, frete, retirada ou entrega em andamento. Avalie APENAS a coordenação logística, SEM cobrar preços/negociação de venda e deixando "improvements": [] se a logística funcionou.
 - "suporte_assistencia": assistência técnica, garantia ou manutenção de equipamentos automotivos/produtos vendidos pela Athena. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
-- "parceria_outros": outros contatos não comerciais, assuntos pessoais, ou suporte que a própria equipe da Athena está recebendo de terceiros (ex.: cursos/Hotmart, bancos, plataformas externas fora do negócio automotivo da Athena) — NÃO marque como "suporte_assistencia" nem critique SLA/falta de cotação.
+- "parceria_outros": outros contatos não comerciais, assuntos pessoais, conversas internas, ou suporte que a própria equipe da Athena (ex.: Lidiane) está recebendo como cliente de terceiros (ex.: Hotmart, Protagon, cursos pessoais, bancos, plataformas externas fora do negócio automotivo da Athena) — NUNCA classifique como "lead_comercial" nem "suporte_assistencia", deixe "products_negotiated": [] e "improvements": [].
 
 Inclua também:
 - "attendance_status": exatamente um de "venda" (venda fechada), "follow_up" (atendimento concluído com interesse futuro / retorno pendente — inclusive quem pediu PDF/comparativo de scanners Thinktool Lite x EAATA 90 e já recebeu material/atendimento), "finalizado" (encerrado sem venda pendente) ou "em_aberto" (conversa ativa ou aguardando resposta imediata).
 - "traffic_source": origem do lead identificada na conversa/canal (ex.: "Catálogo Comparativo Scanners", "Google Orgânico", "Google Ads", "Meta Ads / Instagram", "Black Friday", "Indicação", "WhatsApp Direto" ou "Não identificado"). Se veio pelo comparativo de scanners, registre claramente nas notas "Interesse no comparativo de scanners (Thinktool Lite x EAATA 90)".
+- REGRA PARA "improvements": NUNCA sugira "gravação/transcrição de áudio em texto", "resumo textual de áudio pela atendente" ou melhorias de ferramenta interna — foque apenas em gargalos reais de atendimento comercial (demora de resposta, falta de preço/condições, falta de follow-up, condução da venda).
 
 TRANSCRIÇÃO:
 ${transcript}`,
@@ -1278,6 +1279,7 @@ async function getKommoConsolidatedReport() {
   let avgRespSum = 0;
   let avgRespCount = 0;
   const improvementCounts = new Map();
+  const improvementTalks = new Map();
   const productCounts = new Map();
 
   const items = rows.map((r) => {
@@ -1298,7 +1300,14 @@ async function getKommoConsolidatedReport() {
       if (Array.isArray(a.improvements)) {
         for (const imp of a.improvements) {
           const key = String(imp || '').trim();
-          if (key) improvementCounts.set(key, (improvementCounts.get(key) || 0) + 1);
+          if (key) {
+            improvementCounts.set(key, (improvementCounts.get(key) || 0) + 1);
+            const list = improvementTalks.get(key) || [];
+            if (!list.some((t) => t.talk_id === Number(r.talk_id))) {
+              list.push({ talk_id: Number(r.talk_id), contactName: a.contactName || `Talk #${r.talk_id}` });
+              improvementTalks.set(key, list);
+            }
+          }
         }
       }
       if (Array.isArray(a.products_negotiated)) {
@@ -1331,7 +1340,12 @@ async function getKommoConsolidatedReport() {
   const topImprovements = [...improvementCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
-    .map(([text, count]) => ({ text, count }));
+    .map(([text, count]) => ({
+      text,
+      count,
+      talks: improvementTalks.get(text) || [],
+      talkIds: (improvementTalks.get(text) || []).map((t) => t.talk_id),
+    }));
 
   const topProducts = [...productCounts.entries()]
     .sort((a, b) => b[1] - a[1])
