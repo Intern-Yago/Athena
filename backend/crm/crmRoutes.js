@@ -6,8 +6,8 @@ const bcrypt = require('bcryptjs');
 const db = require('../services/db');
 const crmService = require('./crmService');
 const { lookupCustomerByDoc } = require('./customerLookupService');
-const { requireCrmAuth, requireSubscriptionRole, rateLimitLookup } = require('./crmAuthMiddleware');
-const { isCrmDbAvailable } = require('./db');
+const { requireCrmAuth, requireSubscriptionRole, requirePermission, rateLimitLookup } = require('./crmAuthMiddleware');
+const { isCrmDbAvailable, crmPool } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
 const subscriptionRoutes = require('./subscriptionRoutes');
@@ -65,6 +65,11 @@ router.get('/heartbeat', async (req, res) => {
 
 // Guardião de Autenticação e Autorização (apenas membros autorizados da equipe)
 router.use(requireCrmAuth);
+
+// Permissões efetivas em tempo real do usuário autenticado (cargo + exceções individuais)
+router.get('/my-permissions', (req, res) => {
+  res.json({ success: true, data: req.crmPermissions || {} });
+});
 
 // -------------------------------------------------------------
 // CONSULTA CADASTRAL UNIFICADA (OMIE -> PLOOMES -> BRASILAPI)
@@ -289,6 +294,14 @@ router.get('/team', async (req, res) => {
           }));
       }
     }
+    // Anexar overrides individuais de permissão por usuário
+    if (crmPool && rows.length > 0) {
+      try {
+        const permRes = await crmPool.query('SELECT user_id, permissions FROM crm_user_permissions');
+        const permMap = new Map(permRes.rows.map((r) => [r.user_id, r.permissions || {}]));
+        rows = rows.map((u) => ({ ...u, permissions: permMap.get(u.id) || {} }));
+      } catch (_) {}
+    }
     res.json({ success: true, data: rows });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -374,7 +387,7 @@ router.put('/team/:id', async (req, res) => {
       return res.status(403).json({ success: false, error: 'Apenas administradores podem editar dados de funcionários.' });
     }
 
-    const { name, role, phone } = req.body;
+    const { name, role, phone, permissions } = req.body;
     const targetId = req.params.id;
 
     const updates = [];
@@ -402,6 +415,19 @@ router.put('/team/:id', async (req, res) => {
         console.warn('[CRM Team] Aviso ao atualizar funcionário no PG:', e.message);
       }
       syncJsonDbUser({ id: targetId, name, role, phone });
+    }
+
+    if (permissions && typeof permissions === 'object' && crmPool) {
+      const cleanPerms = {};
+      for (const k of ['canManageContracts', 'canManagePlans', 'canAccessFinancial', 'canManageFinancial', 'canAccessTechnical', 'canScheduleVisits', 'canAccessAI']) {
+        if (typeof permissions[k] === 'boolean') cleanPerms[k] = permissions[k];
+      }
+      await crmPool.query(
+        `INSERT INTO crm_user_permissions (user_id, permissions, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (user_id) DO UPDATE SET permissions = EXCLUDED.permissions, updated_at = NOW()`,
+        [targetId, JSON.stringify(cleanPerms)]
+      );
     }
 
     res.json({ success: true, message: 'Dados do funcionário atualizados com sucesso.' });
@@ -807,9 +833,9 @@ router.post('/appointments/sync-google', (req, res) => {
 // ==========================================
 
 // ==========================================
-// AGÊNCIA DE AGENTES IA (SÓ ADMINISTRADORES)
+// AGÊNCIA DE AGENTES IA (ADMIN OU LIBERAÇÃO INDIVIDUAL)
 // ==========================================
-router.use(['/agents', '/agent-runs'], requireSubscriptionRole(['admin']));
+router.use(['/agents', '/agent-runs'], requirePermission('canAccessAI'));
 
 router.get('/agents', async (req, res) => {
   try {

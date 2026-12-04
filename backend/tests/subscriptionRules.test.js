@@ -73,4 +73,10 @@ test('getSubscriptionPermissions isolates administrativo/financeiro from technic
   assert.equal(admin.canAccessFinancial, true);
   assert.equal(admin.canAccessTechnical, true);
   assert.equal(admin.canManageContracts, true);
+  assert.equal(admin.canAccessAI, true);
+
+  const customOverride = getSubscriptionPermissions('administrativo', { canAccessTechnical: true, canAccessAI: true });
+  assert.equal(customOverride.canAccessTechnical, true);
+  assert.equal(customOverride.canAccessAI, true);
+  assert.equal(customOverride.canAccessFinancial, true);
 });

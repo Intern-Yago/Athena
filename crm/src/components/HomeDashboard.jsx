@@ -11,15 +11,32 @@ import {
   Building2,
   Package,
   Calendar,
-  UserCheck
+  UserCheck,
+  Crown
 } from 'lucide-react';
 
 export default function HomeDashboard({ 
   funnels = [], 
   leads = [], 
-  onNavigate 
+  onNavigate,
+  crmPermissions = {},
+  userRole = ''
 }) {
   const { isDark } = useTheme();
+  const r = String(userRole || crmPermissions?.role || '').toLowerCase();
+  const isAdmin = r === 'admin';
+  const isTech = r === 'tecnico';
+  const isAdminFin = r === 'administrativo' || r === 'financeiro';
+
+  const canSeeAssinaturas = Boolean(
+    crmPermissions?.canAccessFinancial ??
+    crmPermissions?.canAccessTechnical ??
+    crmPermissions?.canManageContracts ??
+    true
+  );
+  const canSeeAgenda = typeof crmPermissions?.canScheduleVisits === 'boolean'
+    ? crmPermissions.canScheduleVisits
+    : (!isAdminFin || isAdmin);
 
   const totalLeads = leads.length;
   const totalValue = leads.reduce((acc, l) => acc + (parseFloat(l.estimated_value) || 0), 0);
@@ -66,6 +83,17 @@ export default function HomeDashboard({
       btnText: 'Ver Catálogo & Preços'
     },
     {
+      id: 'assinaturas',
+      route: '/assinaturas',
+      title: 'Assinaturas & Manutenção',
+      badge: 'Contratos Recorrentes',
+      desc: 'Planos de manutenção, mensalidades, equipamentos vinculados e visitas técnicas integradas à Agenda.',
+      icon: Crown,
+      color: '#FFB900',
+      btnText: 'Abrir Assinaturas',
+      visible: canSeeAssinaturas,
+    },
+    {
       id: 'agenda',
       route: '/agenda',
       title: 'Agenda Comercial (Google)',
@@ -73,9 +101,14 @@ export default function HomeDashboard({
       desc: 'Layout idêntico ao Google Agenda com linha vermelha em tempo real e botão de sincronização com o Google.',
       icon: Calendar,
       color: '#a855f7',
-      btnText: 'Abrir Agenda Comercial'
+      btnText: 'Abrir Agenda Comercial',
+      visible: canSeeAgenda,
     }
-  ];
+  ].filter((m) => {
+    if (m.visible === false) return false;
+    if (isTech && (m.id === 'funil' || m.id === 'radar')) return false;
+    return true;
+  });
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-8 max-w-6xl mx-auto w-full select-none">

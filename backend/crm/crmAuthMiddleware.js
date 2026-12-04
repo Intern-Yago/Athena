@@ -9,6 +9,7 @@
  */
 
 const crypto = require('crypto');
+const { crmPool } = require('./db');
 
 const JWT_SECRET = process.env.JWT_SECRET || (
   console.warn('[SECURITY WARN] JWT_SECRET não configurado no CRM. Utilizando segredo randômico efêmero.'),
@@ -28,14 +29,14 @@ const ALLOWED_CRM_ROLES = new Set([
   'editor'
 ]);
 
-function getSubscriptionPermissions(role) {
+function getSubscriptionPermissions(role, overrides = {}) {
   const r = String(role || '').toLowerCase();
   const isAdmin = r === 'admin' || r === 'staff' || r === 'operacoes';
   const isAdminFin = r === 'administrativo' || r === 'financeiro';
   const isTech = r === 'tecnico';
   const isCommercial = r === 'vendedor' || r === 'comercial';
 
-  return {
+  const base = {
     role: r,
     canManageContracts: isAdmin || isAdminFin || isCommercial,
     canManagePlans: isAdmin || isAdminFin || isCommercial,
@@ -43,7 +44,18 @@ function getSubscriptionPermissions(role) {
     canManageFinancial: isAdmin || isAdminFin,
     canAccessTechnical: isAdmin || isTech,
     canScheduleVisits: isAdmin || isTech || isCommercial,
+    canAccessAI: r === 'admin',
   };
+
+  if (overrides && typeof overrides === 'object') {
+    for (const key of Object.keys(base)) {
+      if (key === 'role') continue;
+      if (typeof overrides[key] === 'boolean') {
+        base[key] = overrides[key];
+      }
+    }
+  }
+  return { ...base, overrides: overrides || {} };
 }
 
 function verifyCrmToken(token) {
@@ -74,7 +86,7 @@ function verifyCrmToken(token) {
   }
 }
 
-function requireCrmAuth(req, res, next) {
+async function requireCrmAuth(req, res, next) {
   // Rotas públicas (healthcheck)
   if (req.path === '/health') {
     return next();
@@ -108,8 +120,19 @@ function requireCrmAuth(req, res, next) {
     });
   }
 
+  let overrides = {};
+  if (crmPool && user.id) {
+    try {
+      const pRes = await crmPool.query('SELECT permissions FROM crm_user_permissions WHERE user_id = $1', [user.id]);
+      if (pRes.rows[0]?.permissions && typeof pRes.rows[0].permissions === 'object') {
+        overrides = pRes.rows[0].permissions;
+      }
+    } catch (_) {}
+  }
+
   req.crmUser = user;
   req.user = user;
+  req.crmPermissions = getSubscriptionPermissions(userRole, overrides);
   next();
 }
 
@@ -162,9 +185,21 @@ function requireSubscriptionRole(allowedRoles) {
   };
 }
 
+function requirePermission(flagName) {
+  return (req, res, next) => {
+    const perms = req.crmPermissions || getSubscriptionPermissions(req.crmUser?.role);
+    if (perms[flagName] === true) return next();
+    return res.status(403).json({
+      success: false,
+      error: `Acesso negado: você não possui permissão (${flagName}) para esta operação.`
+    });
+  };
+}
+
 module.exports = {
   requireCrmAuth,
   requireSubscriptionRole,
+  requirePermission,
   getSubscriptionPermissions,
   rateLimitLookup,
   verifyCrmToken

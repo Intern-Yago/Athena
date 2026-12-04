@@ -59,19 +59,20 @@ function CRMContent() {
   const [agentToast, setAgentToast] = useState(null);
   const [pendingAgentResult, setPendingAgentResult] = useState(null);
 
-  // Notificações globais de visitas técnicas (Assinaturas)
+  // Notificações globais de visitas técnicas (Assinaturas) + Permissões em tempo real
   const [subNotifications, setSubNotifications] = useState([]);
+  const [crmPermissions, setCrmPermissions] = useState({});
 
   const loadSubscriptionNotifications = useCallback(async () => {
     if (!user) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/crm/subscriptions/notifications?_t=${Date.now()}`, {
-        headers: getAuthHeaders(),
-      });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        setSubNotifications(data.data);
-      }
+      const [nRes, pRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/crm/subscriptions/notifications?_t=${Date.now()}`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/crm/my-permissions?_t=${Date.now()}`, { headers: getAuthHeaders() }),
+      ]);
+      const [nData, pData] = await Promise.all([nRes.json(), pRes.json()]);
+      if (nData.success && Array.isArray(nData.data)) setSubNotifications(nData.data);
+      if (pData.success && pData.data) setCrmPermissions(pData.data);
     } catch (_) {}
   }, [user, API_BASE_URL, getAuthHeaders]);
 
@@ -91,6 +92,34 @@ function CRMContent() {
       });
     } catch (_) {}
   };
+
+  useEffect(() => {
+    if (!user) return;
+    const r = String(user.role || '').toLowerCase();
+    const isAdmin = r === 'admin';
+    const isTech = r === 'tecnico';
+    const isAdminFin = r === 'administrativo' || r === 'financeiro';
+    const canSeeAI = typeof crmPermissions?.canAccessAI === 'boolean' ? crmPermissions.canAccessAI : isAdmin;
+    const canSeeAgenda = typeof crmPermissions?.canScheduleVisits === 'boolean' ? crmPermissions.canScheduleVisits : !isAdminFin;
+    const canSeeAssinaturas = Boolean(
+      (crmPermissions?.canAccessFinancial ?? !isTech) ||
+      (crmPermissions?.canAccessTechnical ?? !isAdminFin) ||
+      (crmPermissions?.canManageContracts ?? !isTech)
+    );
+
+    let blocked = false;
+    if (currentPath === '/agentes' && !canSeeAI) blocked = true;
+    else if (currentPath === '/equipe' && !isAdmin) blocked = true;
+    else if (currentPath === '/agenda' && !canSeeAgenda) blocked = true;
+    else if (currentPath.startsWith('/assinaturas') && !canSeeAssinaturas) blocked = true;
+    else if (isTech && (currentPath.startsWith('/funil') || currentPath === '/radar')) blocked = true;
+
+    if (blocked) {
+      window.history.replaceState({}, '', '/');
+      setCurrentPath('/');
+      showNotification('Acesso restrito ao seu perfil.', 'error');
+    }
+  }, [user, currentPath, crmPermissions]);
 
   const runAgentInBackground = async (agent, body) => {
     const jobId = `job_${Date.now()}`;
@@ -650,6 +679,7 @@ function CRMContent() {
         currentRoute={currentPath}
         onNavigate={navigateTo}
         onOpenAccountSettings={() => setIsAccountSettingsOpen(true)}
+        crmPermissions={crmPermissions}
       />
 
       {/* Roteador Visual Principal com Altura Fixada (Sem rolagem vertical da página inteira) */}
@@ -659,6 +689,8 @@ function CRMContent() {
             funnels={funnels}
             leads={leads}
             onNavigate={navigateTo}
+            crmPermissions={crmPermissions}
+            userRole={user?.role}
           />
         ) : currentPath === '/radar' ? (
           <RadarView
@@ -681,7 +713,7 @@ function CRMContent() {
             onOpenCreateModal={() => setIsCreateEmployeeOpen(true)}
           />
         ) : currentPath === '/agentes' ? (
-          String(user?.role || '').toLowerCase() === 'admin' ? (
+          (typeof crmPermissions?.canAccessAI === 'boolean' ? crmPermissions.canAccessAI : String(user?.role || '').toLowerCase() === 'admin') ? (
             <AgentAgencyView
               runAgentInBackground={runAgentInBackground}
               agentJobsRunning={agentJobsRunning}

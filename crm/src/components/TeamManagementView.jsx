@@ -62,6 +62,7 @@ export default function TeamManagementView({ onOpenCreateModal }) {
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState('vendedor');
   const [editBirthDate, setEditBirthDate] = useState('');
+  const [editPermissions, setEditPermissions] = useState({});
   const [editLoading, setEditLoading] = useState(false);
 
   const handleOpenEditUser = (member) => {
@@ -69,6 +70,7 @@ export default function TeamManagementView({ onOpenCreateModal }) {
     setEditName(member.name || '');
     setEditRole(member.role || 'vendedor');
     setEditBirthDate(member.birthDate || member.birth_date || '');
+    setEditPermissions(member.permissions && typeof member.permissions === 'object' ? { ...member.permissions } : {});
   };
 
   const handleSaveEditUser = async (e) => {
@@ -85,7 +87,8 @@ export default function TeamManagementView({ onOpenCreateModal }) {
         body: JSON.stringify({
           name: editName.trim(),
           role: editRole,
-          birthDate: editBirthDate || null
+          birthDate: editBirthDate || null,
+          permissions: editPermissions
         })
       });
 
@@ -97,7 +100,8 @@ export default function TeamManagementView({ onOpenCreateModal }) {
         ...u,
         name: editName.trim(),
         role: editRole,
-        birthDate: editBirthDate || null
+        birthDate: editBirthDate || null,
+        permissions: { ...editPermissions }
       } : u));
 
       setFeedback({ text: 'Funcionário e aniversário atualizados com sucesso!', type: 'success' });
@@ -660,6 +664,48 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                 </div>
               </div>
 
+              <div className="space-y-1.5 pt-2 border-t border-slate-800/40">
+                <label className="block text-[11px] font-bold text-amber-400">
+                  Liberações / Bloqueios Individuais (Opcional)
+                </label>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                  {[
+                    { key: 'canManageContracts', label: 'Assinaturas — Contratos & Planos' },
+                    { key: 'canAccessFinancial', label: 'Assinaturas — Ver Financeiro' },
+                    { key: 'canManageFinancial', label: 'Assinaturas — Cobranças & Baixas' },
+                    { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
+                    { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
+                    { key: 'canAccessAI', label: 'Agência de Agentes IA' },
+                  ].map((item) => {
+                    const val = editPermissions[item.key] === true ? 'allow' : editPermissions[item.key] === false ? 'deny' : 'default';
+                    return (
+                      <div key={item.key} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{item.label}</span>
+                        <select
+                          value={val}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setEditPermissions((prev) => {
+                              const next = { ...prev };
+                              if (v === 'default') delete next[item.key];
+                              else next[item.key] = v === 'allow';
+                              return next;
+                            });
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                            isDark ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <option value="default">Padrão do Cargo</option>
+                          <option value="allow">Liberado</option>
+                          <option value="deny">Bloqueado</option>
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -725,6 +771,48 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                 >
                   {showResetPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-800/40">
+                <label className="block text-[11px] font-bold text-amber-400">
+                  Liberações / Bloqueios Individuais (Opcional)
+                </label>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                  {[
+                    { key: 'canManageContracts', label: 'Assinaturas — Contratos & Planos' },
+                    { key: 'canAccessFinancial', label: 'Assinaturas — Ver Financeiro' },
+                    { key: 'canManageFinancial', label: 'Assinaturas — Cobranças & Baixas' },
+                    { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
+                    { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
+                    { key: 'canAccessAI', label: 'Agência de Agentes IA' },
+                  ].map((item) => {
+                    const val = editPermissions[item.key] === true ? 'allow' : editPermissions[item.key] === false ? 'deny' : 'default';
+                    return (
+                      <div key={item.key} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{item.label}</span>
+                        <select
+                          value={val}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setEditPermissions((prev) => {
+                              const next = { ...prev };
+                              if (v === 'default') delete next[item.key];
+                              else next[item.key] = v === 'allow';
+                              return next;
+                            });
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                            isDark ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <option value="default">Padrão do Cargo</option>
+                          <option value="allow">Liberado</option>
+                          <option value="deny">Bloqueado</option>
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

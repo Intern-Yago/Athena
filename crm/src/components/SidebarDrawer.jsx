@@ -27,10 +27,22 @@ export default function SidebarDrawer({
   onClose, 
   currentRoute, 
   onNavigate,
-  onOpenAccountSettings
+  onOpenAccountSettings,
+  crmPermissions = {}
 }) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme, isDark } = useTheme();
+  const r = String(user?.role || '').toLowerCase();
+  const isAdmin = r === 'admin';
+  const isTech = r === 'tecnico';
+  const isAdminFin = r === 'administrativo' || r === 'financeiro';
+  const canSeeAI = typeof crmPermissions?.canAccessAI === 'boolean' ? crmPermissions.canAccessAI : isAdmin;
+  const canSeeAssinaturas = Boolean(
+    (crmPermissions?.canAccessFinancial ?? !isTech) ||
+    (crmPermissions?.canAccessTechnical ?? !isAdminFin) ||
+    (crmPermissions?.canManageContracts ?? !isTech)
+  );
+  const canSeeAgenda = typeof crmPermissions?.canScheduleVisits === 'boolean' ? crmPermissions.canScheduleVisits : !isAdminFin;
 
   if (!isOpen) return null;
 
@@ -182,6 +194,7 @@ export default function SidebarDrawer({
             </button>
 
             {/* Assinaturas & Gestão de Manutenção */}
+            {canSeeAssinaturas && (
             <button
               type="button"
               onClick={() => handleNav('/assinaturas')}
@@ -197,8 +210,10 @@ export default function SidebarDrawer({
               </div>
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>
+            )}
 
             {/* Agenda Comercial */}
+            {canSeeAgenda && (
             <button
               type="button"
               onClick={() => handleNav('/agenda')}
@@ -214,8 +229,10 @@ export default function SidebarDrawer({
               </div>
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>
+            )}
 
-            {/* Gestão de Equipe & Funcionários */}
+            {/* Gestão de Equipe & Funcionários (Apenas Admin) */}
+            {isAdmin && (
             <button
               type="button"
               onClick={() => handleNav('/equipe')}
@@ -231,9 +248,10 @@ export default function SidebarDrawer({
               </div>
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>
+            )}
 
-            {/* Agência de Agentes IA (Apenas Administradores) */}
-            {String(user?.role || '').toLowerCase() === 'admin' && (
+            {/* Agência de Agentes IA (Apenas Administradores ou liberação individual) */}
+            {canSeeAI && (
             <button
               type="button"
               onClick={() => handleNav('/agentes')}

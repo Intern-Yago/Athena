@@ -179,8 +179,8 @@ async function updatePlan(id, data = {}) {
 // LISTAGEM E INDICADORES DE ASSINATURAS
 // ==========================================
 
-async function listSubscriptions({ search = '', status = 'all', planId = 'all', period = 'all', actorRole = 'admin' } = {}) {
-  const perms = getSubscriptionPermissions(actorRole);
+async function listSubscriptions({ search = '', status = 'all', planId = 'all', period = 'all', actorRole = 'admin', actorPermissions = null } = {}) {
+  const perms = actorPermissions || getSubscriptionPermissions(actorRole);
   const { rows } = await crmPool.query(`
     SELECT s.*,
            c.name AS customer_name,
@@ -292,8 +292,8 @@ async function listSubscriptions({ search = '', status = 'all', planId = 'all', 
   };
 }
 
-async function getSubscriptionDetail(id, actorRole = 'admin') {
-  const perms = getSubscriptionPermissions(actorRole);
+async function getSubscriptionDetail(id, actorRole = 'admin', actorPermissions = null) {
+  const perms = actorPermissions || getSubscriptionPermissions(actorRole);
   const { rows } = await crmPool.query(
     `SELECT s.*,
             c.name AS customer_name, c.fantasy_name AS customer_fantasy, c.cnpj AS customer_cnpj,

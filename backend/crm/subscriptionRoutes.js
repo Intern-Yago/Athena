@@ -1,12 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const subscriptionService = require('./subscriptionService');
-const { requireSubscriptionRole } = require('./crmAuthMiddleware');
-
-const COMMERCIAL_AND_FIN_ROLES = ['admin', 'staff', 'vendedor', 'comercial', 'administrativo', 'financeiro', 'operacoes'];
-const FINANCIAL_ONLY_ROLES = ['admin', 'staff', 'administrativo', 'financeiro', 'operacoes'];
-const TECHNICAL_ONLY_ROLES = ['admin', 'staff', 'tecnico', 'operacoes'];
-const VISIT_SCHEDULE_ROLES = ['admin', 'staff', 'tecnico', 'vendedor', 'comercial', 'operacoes'];
+const { requirePermission } = require('./crmAuthMiddleware');
 
 // Planos
 router.get('/plans', async (req, res) => {
@@ -19,7 +14,7 @@ router.get('/plans', async (req, res) => {
   }
 });
 
-router.post('/plans', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+router.post('/plans', requirePermission('canManagePlans'), async (req, res) => {
   try {
     const plan = await subscriptionService.createPlan(req.body);
     res.status(201).json({ success: true, data: plan });
@@ -28,7 +23,7 @@ router.post('/plans', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (
   }
 });
 
-router.put('/plans/:id', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+router.put('/plans/:id', requirePermission('canManagePlans'), async (req, res) => {
   try {
     const plan = await subscriptionService.updatePlan(req.params.id, req.body);
     res.json({ success: true, data: plan });
@@ -66,19 +61,26 @@ router.post('/notifications/:id/read', async (req, res) => {
   }
 });
 
-// Listagem + KPIs (filtrados pelo perfil de acesso)
+// Listagem + KPIs (filtrados pelo perfil de acesso + exceções individuais)
 router.get('/', async (req, res) => {
   try {
     const { search, status, planId, period } = req.query;
-    const data = await subscriptionService.listSubscriptions({ search, status, planId, period, actorRole: req.crmUser?.role });
+    const data = await subscriptionService.listSubscriptions({
+      search,
+      status,
+      planId,
+      period,
+      actorRole: req.crmUser?.role,
+      actorPermissions: req.crmPermissions,
+    });
     res.json({ success: true, data });
   } catch (err) {
-    res.status(500).json({ success: true ? false : false, error: err.message });
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Criar Assinatura (bloqueado para técnicos)
-router.post('/', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+// Criar Assinatura (bloqueado para técnicos, salvo liberação individual)
+router.post('/', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const created = await subscriptionService.createSubscription(req.body, req.crmUser);
     res.status(201).json({ success: true, data: created });
@@ -87,18 +89,18 @@ router.post('/', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, 
   }
 });
 
-// Detalhes (sanitizado por perfil)
+// Detalhes (sanitizado por perfil + exceções individuais)
 router.get('/:id', async (req, res) => {
   try {
-    const detail = await subscriptionService.getSubscriptionDetail(req.params.id, req.crmUser?.role);
+    const detail = await subscriptionService.getSubscriptionDetail(req.params.id, req.crmUser?.role, req.crmPermissions);
     res.json({ success: true, data: detail });
   } catch (err) {
     res.status(404).json({ success: false, error: err.message });
   }
 });
 
-// Editar Assinatura (técnicos bloqueados)
-router.put('/:id', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+// Editar Assinatura
+router.put('/:id', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const updated = await subscriptionService.updateSubscription(req.params.id, req.body, req.crmUser);
     res.json({ success: true, data: updated });
@@ -107,7 +109,7 @@ router.put('/:id', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req
   }
 });
 
-router.post('/:id/status', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+router.post('/:id/status', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const { action, end_date } = req.body;
     const updated = await subscriptionService.transitionSubscriptionStatus(req.params.id, action, req.crmUser, { end_date });
@@ -117,7 +119,7 @@ router.post('/:id/status', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), as
   }
 });
 
-router.delete('/:id', requireSubscriptionRole(['admin', 'comercial', 'administrativo', 'staff']), async (req, res) => {
+router.delete('/:id', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const result = await subscriptionService.softDeleteSubscription(req.params.id, req.crmUser);
     res.json(result);
@@ -126,8 +128,7 @@ router.delete('/:id', requireSubscriptionRole(['admin', 'comercial', 'administra
   }
 });
 
-// Equipamentos (desvincular exige comercial/admin; edição técnica exige técnico/admin)
-router.post('/:id/equipments', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES.concat(['tecnico'])), async (req, res) => {
+router.post('/:id/equipments', async (req, res) => {
   try {
     const eq = await subscriptionService.addSubscriptionEquipment(req.params.id, req.body, req.crmUser);
     res.status(201).json({ success: true, data: eq });
@@ -136,7 +137,7 @@ router.post('/:id/equipments', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES.
   }
 });
 
-router.put('/equipments/:eqId', requireSubscriptionRole(TECHNICAL_ONLY_ROLES), async (req, res) => {
+router.put('/equipments/:eqId', requirePermission('canAccessTechnical'), async (req, res) => {
   try {
     const eq = await subscriptionService.updateSubscriptionEquipment(req.params.eqId, req.body, req.crmUser);
     res.json({ success: true, data: eq });
@@ -145,7 +146,7 @@ router.put('/equipments/:eqId', requireSubscriptionRole(TECHNICAL_ONLY_ROLES), a
   }
 });
 
-router.delete('/equipments/:eqId', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+router.delete('/equipments/:eqId', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const result = await subscriptionService.removeSubscriptionEquipment(req.params.eqId, req.crmUser);
     res.json(result);
@@ -154,8 +155,8 @@ router.delete('/equipments/:eqId', requireSubscriptionRole(COMMERCIAL_AND_FIN_RO
   }
 });
 
-// Visitas Técnicas (administrativo/financeiro bloqueados de área técnica)
-router.post('/:id/visits', requireSubscriptionRole(VISIT_SCHEDULE_ROLES), async (req, res) => {
+// Visitas Técnicas (administrativo/financeiro bloqueados de área técnica, salvo liberação individual)
+router.post('/:id/visits', requirePermission('canScheduleVisits'), async (req, res) => {
   try {
     const resVisit = await subscriptionService.scheduleVisit(req.params.id, req.body, req.crmUser);
     if (resVisit.conflictDetected) {
@@ -167,7 +168,7 @@ router.post('/:id/visits', requireSubscriptionRole(VISIT_SCHEDULE_ROLES), async 
   }
 });
 
-router.put('/visits/:visitId', requireSubscriptionRole(VISIT_SCHEDULE_ROLES), async (req, res) => {
+router.put('/visits/:visitId', requirePermission('canScheduleVisits'), async (req, res) => {
   try {
     const resVisit = await subscriptionService.updateVisit(req.params.visitId, req.body, req.crmUser);
     if (resVisit.conflictDetected) {
@@ -179,8 +180,8 @@ router.put('/visits/:visitId', requireSubscriptionRole(VISIT_SCHEDULE_ROLES), as
   }
 });
 
-// Registro de Manutenção (exclusivo técnico/admin; administrativo/financeiro bloqueados)
-router.post('/:id/maintenance', requireSubscriptionRole(TECHNICAL_ONLY_ROLES), async (req, res) => {
+// Registro de Manutenção (exclusivo técnico/admin ou liberação individual)
+router.post('/:id/maintenance', requirePermission('canAccessTechnical'), async (req, res) => {
   try {
     const rec = await subscriptionService.recordMaintenance(req.params.id, req.body, req.crmUser);
     res.status(201).json({ success: true, data: rec });
@@ -189,8 +190,8 @@ router.post('/:id/maintenance', requireSubscriptionRole(TECHNICAL_ONLY_ROLES), a
   }
 });
 
-// Financeiro (exclusivo administrativo/financeiro/admin; técnicos bloqueados)
-router.post('/:id/billing', requireSubscriptionRole(FINANCIAL_ONLY_ROLES), async (req, res) => {
+// Financeiro (exclusivo administrativo/financeiro/admin ou liberação individual)
+router.post('/:id/billing', requirePermission('canManageFinancial'), async (req, res) => {
   try {
     const bill = await subscriptionService.createBilling(req.params.id, req.body, req.crmUser);
     res.status(201).json({ success: true, data: bill });
@@ -199,7 +200,7 @@ router.post('/:id/billing', requireSubscriptionRole(FINANCIAL_ONLY_ROLES), async
   }
 });
 
-router.put('/billing/:billingId', requireSubscriptionRole(FINANCIAL_ONLY_ROLES), async (req, res) => {
+router.put('/billing/:billingId', requirePermission('canManageFinancial'), async (req, res) => {
   try {
     const bill = await subscriptionService.updateBilling(req.params.billingId, req.body, req.crmUser);
     res.json({ success: true, data: bill });
@@ -209,7 +210,7 @@ router.put('/billing/:billingId', requireSubscriptionRole(FINANCIAL_ONLY_ROLES),
 });
 
 // Anotações e Documentos
-router.post('/:id/notes', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES.concat(['tecnico'])), async (req, res) => {
+router.post('/:id/notes', async (req, res) => {
   try {
     const note = await subscriptionService.createNote(req.params.id, req.body, req.crmUser);
     res.status(201).json({ success: true, data: note });
@@ -218,7 +219,7 @@ router.post('/:id/notes', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES.conca
   }
 });
 
-router.delete('/notes/:noteId', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+router.delete('/notes/:noteId', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const result = await subscriptionService.deleteNote(req.params.noteId);
     res.json(result);
@@ -227,7 +228,7 @@ router.delete('/notes/:noteId', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES
   }
 });
 
-router.post('/:id/documents', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES.concat(['tecnico'])), async (req, res) => {
+router.post('/:id/documents', async (req, res) => {
   try {
     const doc = await subscriptionService.addDocument(req.params.id, req.body, req.crmUser);
     res.status(201).json({ success: true, data: doc });
@@ -236,7 +237,7 @@ router.post('/:id/documents', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES.c
   }
 });
 
-router.delete('/documents/:docId', requireSubscriptionRole(COMMERCIAL_AND_FIN_ROLES), async (req, res) => {
+router.delete('/documents/:docId', requirePermission('canManageContracts'), async (req, res) => {
   try {
     const result = await subscriptionService.deleteDocument(req.params.docId);
     res.json(result);
