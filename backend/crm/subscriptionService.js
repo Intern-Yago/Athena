@@ -436,6 +436,11 @@ async function createSubscription(data = {}, actor = {}) {
         if (!eq.model?.trim()) continue;
         const seId = genId('subeq');
         const nextMaint = eq.next_maintenance_date || computeNextMaintenanceDate(startDate, createdSub.visit_frequency_days);
+        let validEqId = null;
+        if (eq.equipment_id) {
+          const chk = await client.query('SELECT id FROM crm_equipments WHERE id = $1', [eq.equipment_id]).catch(() => ({ rows: [] }));
+          if (chk.rows?.[0]?.id) validEqId = chk.rows[0].id;
+        }
         const { rows: eqRows } = await client.query(
           `INSERT INTO subscription_equipment
              (id, subscription_id, equipment_id, customer_id, equipment_type, model, serial_number, location_label, installation_date, warranty_until, conservation_state, operational_status, next_maintenance_date, notes)
@@ -444,7 +449,7 @@ async function createSubscription(data = {}, actor = {}) {
           [
             seId,
             subId,
-            eq.equipment_id || null,
+            validEqId,
             data.customer_id,
             eq.equipment_type || 'Elevador automotivo',
             eq.model.trim(),
@@ -558,6 +563,11 @@ async function addSubscriptionEquipment(subscriptionId, data = {}, actor = {}) {
   const sub = (await crmPool.query('SELECT customer_id, visit_frequency_days FROM subscriptions WHERE id = $1', [subscriptionId])).rows[0];
   if (!sub) throw new Error('Assinatura não encontrada.');
 
+  let validEqId = null;
+  if (data.equipment_id) {
+    const chk = await crmPool.query('SELECT id FROM crm_equipments WHERE id = $1', [data.equipment_id]).catch(() => ({ rows: [] }));
+    if (chk.rows?.[0]?.id) validEqId = chk.rows[0].id;
+  }
   const { rows } = await crmPool.query(
     `INSERT INTO subscription_equipment
        (id, subscription_id, equipment_id, customer_id, equipment_type, model, serial_number, location_label, installation_date, warranty_until, conservation_state, operational_status, next_maintenance_date, notes)
@@ -566,7 +576,7 @@ async function addSubscriptionEquipment(subscriptionId, data = {}, actor = {}) {
     [
       genId('subeq'),
       subscriptionId,
-      data.equipment_id || null,
+      validEqId,
       sub.customer_id,
       data.equipment_type || 'Elevador automotivo',
       data.model.trim(),

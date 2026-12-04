@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { crmPool } = require('./db');
+const mainDb = require('../services/db');
 
 /**
  * MemStore Fallback: Permite operar e testar o CRM mesmo antes
@@ -1076,27 +1077,71 @@ async function listEquipments({ search = '', page = 1, limit = 30 } = {}) {
       }
     }
 
-    const countRes = await crmPool.query(`SELECT COUNT(*) FROM crm_equipments ${where}`, params);
-    const total = parseInt(countRes.rows[0].count, 10);
+    try {
+      const countRes = await crmPool.query(`SELECT COUNT(*) FROM crm_equipments ${where}`, params);
+      const total = parseInt(countRes.rows[0].count, 10);
 
-    params.push(l, offset);
-    const dataRes = await crmPool.query(`
-      SELECT id, omie_code, omie_codigo_produto, name, sku, image_url, stock, cmc_cost,
-             price_fora_df_cnpj, price_fora_df_cpf, price_dentro_df_cnpj, price_dentro_df_cpf,
-             product_height, product_width, product_depth, product_weight,
-             package_height, package_width, package_depth, package_weight,
-             last_synced_at, updated_at
-      FROM crm_equipments
-      ${where}
-      ORDER BY stock DESC, name ASC
-      LIMIT $${params.length - 1} OFFSET $${params.length}
-    `, params);
+      if (total > 0) {
+        const dataParams = [...params, l, offset];
+        const dataRes = await crmPool.query(`
+          SELECT id, omie_code, omie_codigo_produto, name, sku, image_url, stock, cmc_cost,
+                 price_fora_df_cnpj, price_fora_df_cpf, price_dentro_df_cnpj, price_dentro_df_cpf,
+                 last_synced_at, updated_at
+          FROM crm_equipments
+          ${where}
+          ORDER BY stock DESC, name ASC
+          LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}
+        `, dataParams);
+        return {
+          equipments: dataRes.rows,
+          total,
+          page: p,
+          totalPages: Math.ceil(total / l)
+        };
+      }
+    } catch (_) {}
+
+    // Fallback para a tabela principal `products` do Catálogo Athena quando `crm_equipments` estiver vazio ou sem match
+    try {
+      let pWhere = 'WHERE 1=1';
+      const pParams = [];
+      if (search && search.trim()) {
+        const rawSearch = search.trim();
+        const cleanAlpha = rawSearch.toLowerCase().replace(/[^a-z0-9]/g, '');
+        pParams.push(`%${rawSearch}%`);
+        const pIdx = pParams.length;
+        if (cleanAlpha) {
+          pParams.push(`%${cleanAlpha}%`);
+          const pAlpha = pParams.length;
+          pWhere += ` AND (name ILIKE $${pIdx} OR sku ILIKE $${pIdx} OR COALESCE(omie_code,'') ILIKE $${pIdx} OR COALESCE(omie_codigo_produto::text,'') ILIKE $${pIdx} OR REGEXP_REPLACE(LOWER(COALESCE(name,'') || ' ' || COALESCE(sku,'') || ' ' || COALESCE(omie_code,'') || ' ' || COALESCE(omie_codigo_produto::text,'')), '[^a-z0-9]', '', 'g') LIKE $${pAlpha})`;
+        } else {
+          pWhere += ` AND (name ILIKE $${pIdx} OR sku ILIKE $${pIdx} OR COALESCE(omie_code,'') ILIKE $${pIdx} OR COALESCE(omie_codigo_produto::text,'') ILIKE $${pIdx})`;
+        }
+      }
+      const pCountRes = await mainDb.query(`SELECT COUNT(*) FROM products ${pWhere}`, pParams);
+      const pTotal = parseInt(pCountRes.rows?.[0]?.count || '0', 10);
+      pParams.push(l, offset);
+      const pDataRes = await mainDb.query(`
+        SELECT id, COALESCE(omie_code, omie_codigo_produto::text) AS omie_code, omie_codigo_produto, name, sku,
+               image AS image_url, COALESCE(estoque_quantidade, 0) AS stock
+        FROM products
+        ${pWhere}
+        ORDER BY name ASC
+        LIMIT $${pParams.length - 1} OFFSET $${pParams.length}
+      `, pParams);
+      return {
+        equipments: pDataRes.rows || [],
+        total: pTotal,
+        page: p,
+        totalPages: Math.ceil(pTotal / l)
+      };
+    } catch (_) {}
 
     return {
-      equipments: dataRes.rows,
-      total,
+      equipments: [],
+      total: 0,
       page: p,
-      totalPages: Math.ceil(total / l)
+      totalPages: 0
     };
   }
   return { equipments: [], total: 0, page: 1, totalPages: 0 };
