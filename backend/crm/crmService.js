@@ -1063,9 +1063,17 @@ async function listEquipments({ search = '', page = 1, limit = 30 } = {}) {
     const params = [];
 
     if (search && search.trim()) {
-      params.push(`%${search.trim()}%`);
+      const rawSearch = search.trim();
+      const cleanAlpha = rawSearch.toLowerCase().replace(/[^a-z0-9]/g, '');
+      params.push(`%${rawSearch}%`);
       const pIdx = params.length;
-      where += ` AND (name ILIKE $${pIdx} OR sku ILIKE $${pIdx} OR omie_code ILIKE $${pIdx})`;
+      if (cleanAlpha) {
+        params.push(`%${cleanAlpha}%`);
+        const pAlpha = params.length;
+        where += ` AND (name ILIKE $${pIdx} OR sku ILIKE $${pIdx} OR omie_code ILIKE $${pIdx} OR REGEXP_REPLACE(LOWER(COALESCE(name,'') || ' ' || COALESCE(sku,'') || ' ' || COALESCE(omie_code,'')), '[^a-z0-9]', '', 'g') LIKE $${pAlpha})`;
+      } else {
+        where += ` AND (name ILIKE $${pIdx} OR sku ILIKE $${pIdx} OR omie_code ILIKE $${pIdx})`;
+      }
     }
 
     const countRes = await crmPool.query(`SELECT COUNT(*) FROM crm_equipments ${where}`, params);

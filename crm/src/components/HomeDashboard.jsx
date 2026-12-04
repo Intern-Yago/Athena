@@ -29,10 +29,9 @@ export default function HomeDashboard({
   const isAdminFin = r === 'administrativo' || r === 'financeiro';
 
   const canSeeAssinaturas = Boolean(
-    crmPermissions?.canAccessFinancial ??
-    crmPermissions?.canAccessTechnical ??
-    crmPermissions?.canManageContracts ??
-    true
+    (crmPermissions?.canAccessFinancial ?? !isTech) ||
+    (crmPermissions?.canAccessTechnical ?? !isAdminFin) ||
+    (crmPermissions?.canManageContracts ?? !isTech)
   );
   const canSeeAgenda = typeof crmPermissions?.canScheduleVisits === 'boolean'
     ? crmPermissions.canScheduleVisits

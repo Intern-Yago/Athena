@@ -61,15 +61,39 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API_BASE_URL}/crm/customers?limit=150`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
-      fetch(`${API_BASE_URL}/crm/equipments?limit=150`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
+      fetch(`${API_BASE_URL}/crm/customers?limit=100`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
+      fetch(`${API_BASE_URL}/crm/equipments?limit=100`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
       fetch(`${API_BASE_URL}/crm/team`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
     ]).then(([cData, eData, tData]) => {
-      if (cData?.success) setCustomers(cData.data || []);
-      if (eData?.success) setCatalogEquipments(eData.data || []);
+      if (cData?.success) setCustomers(cData.customers || cData.data || []);
+      if (eData?.success) setCatalogEquipments(eData.equipments || eData.data || []);
       if (tData?.success) setTeamMembers(tData.data || []);
     });
   }, [API_BASE_URL, getAuthHeaders]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      fetch(`${API_BASE_URL}/crm/customers?search=${encodeURIComponent(custSearch.trim())}&limit=40`, { headers: getAuthHeaders() })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success) setCustomers(d.customers || d.data || []);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => clearTimeout(t);
+  }, [custSearch, API_BASE_URL, getAuthHeaders]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      fetch(`${API_BASE_URL}/crm/equipments?search=${encodeURIComponent(eqSearch.trim())}&limit=40`, { headers: getAuthHeaders() })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success) setCatalogEquipments(d.equipments || d.data || []);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => clearTimeout(t);
+  }, [eqSearch, API_BASE_URL, getAuthHeaders]);
 
   const selectedPlan = plans.find((p) => p.id === form.plan_id) || null;
 
@@ -181,8 +205,10 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
   const filteredCatalog = catalogEquipments.filter((e) => {
     if (!eqSearch.trim()) return true;
     const q = eqSearch.toLowerCase();
-    return `${e.name || ''} ${e.sku || ''}`.toLowerCase().includes(q);
-  }).slice(0, 15);
+    const qClean = q.replace(/[^a-z0-9]/g, '');
+    const text = `${e.name || ''} ${e.sku || ''} ${e.omie_code || ''}`.toLowerCase();
+    return text.includes(q) || (qClean && text.replace(/[^a-z0-9]/g, '').includes(qClean));
+  }).slice(0, 25);
 
   const cardBg = isDark ? 'bg-[#15182F] border-[#292D49] text-[#F4F5FC]' : 'bg-white border-slate-200 text-slate-900';
   const inputBg = isDark ? 'bg-[#080914] border-[#292D49] text-white' : 'bg-slate-50 border-slate-200 text-slate-900';
