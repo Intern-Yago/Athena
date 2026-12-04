@@ -712,8 +712,8 @@ IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um des
 - "contratacao_rh": candidato a vaga, currículo, entrevista, contratação. NÃO trate como venda perdida nem critique a equipe comercial por SLA/demora de resposta ou falta de cotação; apenas resuma a vaga/indicação e deixe "improvements": [] (a menos que haja falha grave de respeito).
 - "fornecedor": representante/vendedor oferecendo produtos ou catálogo para a Athena comprar/revender. NÃO critique SLA comercial nem falta de cotação; resuma marca/catálogo/cadastro e deixe "improvements": [].
 - "logistica_entrega": guincho, transportadora, frete, retirada ou entrega em andamento. Avalie APENAS a coordenação logística, SEM cobrar preços/negociação de venda e deixando "improvements": [] se a logística funcionou.
-- "suporte_assistencia": assistência técnica, garantia, manutenção. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
-- "parceria_outros": outros contatos não comerciais.
+- "suporte_assistencia": assistência técnica, garantia ou manutenção de equipamentos automotivos/produtos vendidos pela Athena. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
+- "parceria_outros": outros contatos não comerciais, assuntos pessoais, ou suporte que a própria equipe da Athena está recebendo de terceiros (ex.: cursos/Hotmart, bancos, plataformas externas fora do negócio automotivo da Athena) — NÃO marque como "suporte_assistencia" nem critique SLA/falta de cotação.
 
 Inclua também:
 - "attendance_status": exatamente um de "venda" (venda fechada), "follow_up" (atendimento concluído com interesse futuro / retorno pendente — inclusive quem pediu PDF/comparativo de scanners Thinktool Lite x EAATA 90 e já recebeu material/atendimento), "finalizado" (encerrado sem venda pendente) ou "em_aberto" (conversa ativa ou aguardando resposta imediata).
