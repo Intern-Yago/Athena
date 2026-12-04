@@ -112,6 +112,8 @@ export default function AgentAgencyView({
 
   const [agents, setAgents] = useState([]);
   const [runs, setRuns] = useState([]);
+  const [totalRuns, setTotalRuns] = useState(0);
+  const [runsLimit, setRunsLimit] = useState(100);
   const [defaultModelChain, setDefaultModelChain] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('agents'); // 'agents' | 'logs' | 'report' | 'running'
@@ -143,7 +145,7 @@ export default function AgentAgencyView({
     try {
       const [aRes, rRes, repRes] = await Promise.all([
         fetch(`${API_BASE_URL}/crm/agents?_t=${Date.now()}`, { headers: getAuthHeaders() }),
-        fetch(`${API_BASE_URL}/crm/agent-runs?limit=50&_t=${Date.now()}`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/crm/agent-runs?limit=${runsLimit}&_t=${Date.now()}`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE_URL}/crm/agents/kommo_analyzer/report?_t=${Date.now()}`, { headers: getAuthHeaders() }),
       ]);
       const aData = await aRes.json();
@@ -155,6 +157,7 @@ export default function AgentAgencyView({
       }
       if (rData.success) {
         setRuns(rData.data || []);
+        setTotalRuns(rData.total ?? (rData.data || []).length);
       }
       if (repData.success) {
         setKommoReport(repData.data || null);
@@ -165,7 +168,7 @@ export default function AgentAgencyView({
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [API_BASE_URL, getAuthHeaders]);
+  }, [API_BASE_URL, getAuthHeaders, runsLimit]);
 
   useEffect(() => {
     loadData(false);
@@ -422,7 +425,7 @@ export default function AgentAgencyView({
               : isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          Histórico de Execuções ({runs.length})
+          Histórico de Execuções ({totalRuns || runs.length})
         </button>
         <button
           type="button"
@@ -655,6 +658,17 @@ export default function AgentAgencyView({
             onPageChange={setRunsPage}
             isDark={isDark}
           />
+          {totalRuns > runs.length && runsLimit < 500 && (
+            <div className="p-3 border-t border-slate-800/40 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setRunsLimit((l) => Math.min(500, l + 100))}
+                className="px-4 py-1.5 rounded-xl bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 text-xs font-bold cursor-pointer"
+              >
+                Carregar mais execuções ({runs.length} de {totalRuns})
+              </button>
+            </div>
+          )}
           </div>
         </div>
       )}

@@ -327,7 +327,7 @@ async function listAgentRuns(agentId = null, limit = 40) {
     params.push(agentId);
     where = 'WHERE r.agent_id = $1';
   }
-  params.push(Math.min(Number(limit) || 40, 200));
+  params.push(Math.min(Number(limit) || 40, 500));
   const { rows } = await crmPool.query(
     `SELECT r.*, a.name AS agent_name
      FROM crm_agent_runs r
@@ -338,6 +338,17 @@ async function listAgentRuns(agentId = null, limit = 40) {
     params
   );
   return rows;
+}
+
+async function countAgentRuns(agentId = null) {
+  const params = [];
+  let where = '';
+  if (agentId) {
+    params.push(agentId);
+    where = 'WHERE agent_id = $1';
+  }
+  const { rows } = await crmPool.query(`SELECT COUNT(*)::int AS total FROM crm_agent_runs ${where}`, params);
+  return rows[0]?.total || 0;
 }
 
 async function logAgentRun({ agentId, triggerType = 'manual', targetRef = null, status = 'success', modelUsed = null, tokensUsed = 0, summary = '', payload = {} }) {
@@ -1439,6 +1450,7 @@ module.exports = {
   updateAgent,
   deleteAgent,
   listAgentRuns,
+  countAgentRuns,
   runAgent,
   startAgencyScheduler,
   getKommoConsolidatedReport,

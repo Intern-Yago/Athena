@@ -921,8 +921,11 @@ router.delete('/agents/:id', async (req, res) => {
 
 router.get('/agent-runs', async (req, res) => {
   try {
-    const runs = await agentAgencyService.listAgentRuns(req.query.agentId || null, req.query.limit || 40);
-    res.json({ success: true, data: runs });
+    const [runs, total] = await Promise.all([
+      agentAgencyService.listAgentRuns(req.query.agentId || null, req.query.limit || 40),
+      agentAgencyService.countAgentRuns(req.query.agentId || null),
+    ]);
+    res.json({ success: true, data: runs, total });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
