@@ -1645,13 +1645,23 @@ async function updateAppointment(id, data) {
     const query = `UPDATE crm_appointments SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${params.length} RETURNING *`;
     const res = await crmPool.query(query, params);
     if (res.rows.length === 0) throw new Error('Agendamento não encontrado.');
-    return res.rows[0];
+    const updated = res.rows[0];
+    // Sincronização bidirecional com Visitas Técnicas de Assinaturas
+    try {
+      const subSvc = require('./subscriptionService');
+      await subSvc.syncFromAppointmentUpdate(id, updated);
+    } catch (_) {}
+    return updated;
   }
   return null;
 }
 
 async function deleteAppointment(id) {
   if (crmPool) {
+    try {
+      const subSvc = require('./subscriptionService');
+      await subSvc.syncFromAppointmentDelete(id);
+    } catch (_) {}
     await crmPool.query('DELETE FROM crm_appointments WHERE id = $1', [id]);
     return { success: true, id };
   }

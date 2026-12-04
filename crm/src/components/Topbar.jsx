@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { 
@@ -8,7 +8,10 @@ import {
   Moon, 
   LogOut,
   ChevronLeft,
-  Settings
+  Settings,
+  Bell,
+  X,
+  Wrench
 } from 'lucide-react';
 
 export default function Topbar({ 
@@ -16,10 +19,25 @@ export default function Topbar({
   currentRoute = '/', 
   onBack,
   pageTitle = '',
-  onOpenAccountSettings
+  onOpenAccountSettings,
+  notifications = [],
+  onNavigate,
+  onDismissNotification
 }) {
   const { user, logout } = useAuth();
   const { toggleTheme, isDark } = useTheme();
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   return (
     <header className={`h-16 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0 z-30 select-none border-b transition-colors ${
@@ -73,8 +91,78 @@ export default function Topbar({
         </div>
       </div>
 
-      {/* Right: Theme Toggle + User Info */}
+      {/* Right: Notifications + Theme Toggle + User Info */}
       <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <div className="relative" ref={notifRef}>
+          <button
+            type="button"
+            onClick={() => setNotifOpen((v) => !v)}
+            className={`relative p-2 rounded-xl transition cursor-pointer border flex items-center justify-center ${
+              isDark
+                ? 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+            }`}
+            title="Alertas de Visitas Técnicas"
+          >
+            <Bell className={`w-4 h-4 ${notifications.length > 0 ? 'text-amber-400' : ''}`} />
+            {notifications.length > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-amber-500 text-slate-950 font-black text-[9px] flex items-center justify-center">
+                {notifications.length > 9 ? '9+' : notifications.length}
+              </span>
+            )}
+          </button>
+
+          {notifOpen && (
+            <div className={`absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border shadow-2xl z-50 overflow-hidden ${
+              isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
+            }`}>
+              <div className={`px-4 py-3 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+                <span className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                  <Wrench className="w-3.5 h-3.5 text-amber-400" />
+                  Alertas de Visitas ({notifications.length})
+                </span>
+                <button type="button" onClick={() => setNotifOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-800/40">
+                {notifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    Nenhum alerta de visita técnica pendente.
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <div key={n.id} className="p-3 text-xs flex items-start justify-between gap-2 hover:bg-amber-500/5">
+                      <div
+                        className="flex-1 cursor-pointer"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          if (n.subscription_id && onNavigate) onNavigate(`/assinaturas/${n.subscription_id}`);
+                        }}
+                      >
+                        <div className={`font-bold ${n.alert_level === 'overdue' ? 'text-red-400' : 'text-amber-400'}`}>
+                          {n.title}
+                        </div>
+                        <div className="text-[11px] opacity-80 mt-0.5">{n.message}</div>
+                      </div>
+                      {onDismissNotification && (
+                        <button
+                          type="button"
+                          onClick={() => onDismissNotification(n.id)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                          title="Dispensar alerta"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={toggleTheme}

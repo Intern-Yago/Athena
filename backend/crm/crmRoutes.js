@@ -10,6 +10,7 @@ const { requireCrmAuth, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
+const subscriptionRoutes = require('./subscriptionRoutes');
 
 agentAgencyService.startAgencyScheduler();
 
@@ -315,7 +316,7 @@ router.post('/team', async (req, res) => {
       return res.status(400).json({ success: false, error: 'A senha inicial deve possuir no mínimo 6 caracteres.' });
     }
 
-    const cleanRole = ['admin', 'vendedor', 'staff', 'operacoes'].includes(role) ? role : 'vendedor';
+    const cleanRole = ['admin', 'vendedor', 'comercial', 'administrativo', 'financeiro', 'tecnico', 'staff', 'operacoes'].includes(role) ? role : 'vendedor';
     const cleanName = name.trim();
     const userId = `user_${Date.now()}`;
     const passwordHash = bcrypt.hashSync(password, 10);
@@ -384,7 +385,7 @@ router.put('/team/:id', async (req, res) => {
       updates.push(`name = $${pIdx++}`);
       values.push(name.trim());
     }
-    if (role && ['admin', 'vendedor', 'staff', 'operacoes'].includes(role)) {
+    if (role && ['admin', 'vendedor', 'comercial', 'administrativo', 'financeiro', 'tecnico', 'staff', 'operacoes'].includes(role)) {
       updates.push(`role = $${pIdx++}`);
       values.push(role);
     }
@@ -880,5 +881,8 @@ router.post('/agents/:id/run', async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
+
+// Módulo de Assinaturas e Gestão de Manutenção
+router.use('/subscriptions', subscriptionRoutes);
 
 module.exports = router;

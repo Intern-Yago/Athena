@@ -367,6 +367,9 @@ export default function TeamManagementView({ onOpenCreateModal }) {
             <option value="all">Todos os Cargos</option>
             <option value="admin">Administrador</option>
             <option value="vendedor">Vendedor Comercial</option>
+            <option value="administrativo">Administrativo / Financeiro</option>
+            <option value="financeiro">Financeiro</option>
+            <option value="tecnico">Técnico de Campo</option>
             <option value="staff">Operações / Staff</option>
           </select>
         </div>
@@ -400,8 +403,12 @@ export default function TeamManagementView({ onOpenCreateModal }) {
 
                   const roleBadge = member.role === 'admin'
                     ? { label: 'Administrador', bg: 'bg-amber-500/15 text-amber-400 border-amber-500/30' }
-                    : member.role === 'vendedor'
-                    ? { label: 'Vendedor Comercial', bg: 'bg-sky-500/15 text-sky-400 border-sky-500/30' }
+                    : member.role === 'vendedor' || member.role === 'comercial'
+                    ? { label: 'Comercial', bg: 'bg-sky-500/15 text-sky-400 border-sky-500/30' }
+                    : member.role === 'administrativo' || member.role === 'financeiro'
+                    ? { label: member.role === 'financeiro' ? 'Financeiro' : 'Administrativo', bg: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' }
+                    : member.role === 'tecnico'
+                    ? { label: 'Técnico', bg: 'bg-orange-500/15 text-orange-400 border-orange-500/30' }
                     : { label: 'Operações & Staff', bg: 'bg-purple-500/15 text-purple-400 border-purple-500/30' };
 
                   return (
@@ -628,6 +635,9 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                   }`}
                 >
                   <option value="vendedor">Vendedor Comercial</option>
+                  <option value="administrativo">Administrativo / Financeiro (Sem Técnico)</option>
+                  <option value="financeiro">Financeiro (Sem Técnico)</option>
+                  <option value="tecnico">Técnico de Campo (Sem Financeiro)</option>
                   <option value="admin">Administrador</option>
                   <option value="staff">Operações / Staff</option>
                 </select>

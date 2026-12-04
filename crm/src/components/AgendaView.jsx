@@ -26,7 +26,8 @@ import {
   Sparkles,
   Share2,
   Key,
-  Loader2
+  Loader2,
+  Wrench
 } from 'lucide-react';
 
 function buildGoogleCalendarUrl(apt) {
@@ -1034,6 +1035,9 @@ export default function AgendaView({ onNavigate }) {
                         let badgeColor = 'bg-amber-500 text-slate-950 border-amber-400 shadow-amber-500/10';
                         if (apt.type === 'treinamento') badgeColor = 'bg-blue-600 text-white border-blue-500 shadow-blue-500/10';
                         if (apt.type === 'reuniao') badgeColor = 'bg-purple-600 text-white border-purple-500 shadow-purple-500/10';
+                        if (apt.type === 'visita_tecnica' || apt.source === 'subscription') {
+                          badgeColor = 'bg-orange-500 text-slate-950 border-orange-400 shadow-orange-500/10';
+                        }
 
                         return (
                           <div
@@ -1052,7 +1056,10 @@ export default function AgendaView({ onNavigate }) {
                                 {apt.start_time.slice(11, 16)}
                               </span>
                               <div className="flex items-center gap-1">
-                                <span className="capitalize text-[9px] uppercase tracking-wider font-extrabold">{apt.type}</span>
+                                {(apt.type === 'visita_tecnica' || apt.source === 'subscription') && <Wrench className="w-2.5 h-2.5" />}
+                                <span className="capitalize text-[9px] uppercase tracking-wider font-extrabold">
+                                  {apt.type === 'visita_tecnica' ? 'Visita Técnica' : apt.type}
+                                </span>
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1267,8 +1274,21 @@ export default function AgendaView({ onNavigate }) {
                       </button>
                     )}
                   </h3>
-                  <span className="text-[10px] uppercase font-extrabold tracking-wider opacity-75">
-                    {selectedAppointment.type || 'Visita'}
+                  <span className="text-[10px] uppercase font-extrabold tracking-wider opacity-75 flex items-center gap-2">
+                    <span>{selectedAppointment.type === 'visita_tecnica' ? 'Visita Técnica' : (selectedAppointment.type || 'Visita')}</span>
+                    {selectedAppointment.subscription_id && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const subId = selectedAppointment.subscription_id;
+                          setSelectedAppointment(null);
+                          onNavigate(`/assinaturas/${subId}`);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-400 border border-orange-500/30 hover:bg-orange-500/30 cursor-pointer"
+                      >
+                        Abrir Assinatura ↗
+                      </button>
+                    )}
                   </span>
                 </div>
               </div>

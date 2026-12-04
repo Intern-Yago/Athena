@@ -19,10 +19,32 @@ const ALLOWED_CRM_ROLES = new Set([
   'admin',
   'staff',
   'vendedor',
+  'comercial',
+  'administrativo',
+  'financeiro',
+  'tecnico',
   'operacoes',
   'edicao',
   'editor'
 ]);
+
+function getSubscriptionPermissions(role) {
+  const r = String(role || '').toLowerCase();
+  const isAdmin = r === 'admin' || r === 'staff' || r === 'operacoes';
+  const isAdminFin = r === 'administrativo' || r === 'financeiro';
+  const isTech = r === 'tecnico';
+  const isCommercial = r === 'vendedor' || r === 'comercial';
+
+  return {
+    role: r,
+    canManageContracts: isAdmin || isAdminFin || isCommercial,
+    canManagePlans: isAdmin || isAdminFin || isCommercial,
+    canAccessFinancial: isAdmin || isAdminFin || isCommercial,
+    canManageFinancial: isAdmin || isAdminFin,
+    canAccessTechnical: isAdmin || isTech,
+    canScheduleVisits: isAdmin || isTech || isCommercial,
+  };
+}
 
 function verifyCrmToken(token) {
   if (!token || typeof token !== 'string') return null;
@@ -128,8 +150,22 @@ function rateLimitLookup(req, res, next) {
   next();
 }
 
+function requireSubscriptionRole(allowedRoles) {
+  const allowedSet = new Set(allowedRoles.map((r) => String(r).toLowerCase()));
+  return (req, res, next) => {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    if (role === 'admin' || allowedSet.has(role)) return next();
+    return res.status(403).json({
+      success: false,
+      error: `Permissão insuficiente (${role || 'sem perfil'}) para esta operação.`
+    });
+  };
+}
+
 module.exports = {
   requireCrmAuth,
+  requireSubscriptionRole,
+  getSubscriptionPermissions,
   rateLimitLookup,
   verifyCrmToken
 };

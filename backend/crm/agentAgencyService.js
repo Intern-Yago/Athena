@@ -63,8 +63,7 @@ Analise a conversa de WhatsApp extraída do Kommo CRM (timestamps em horário de
     personality: 'Consultivo, humano, direto e elegante. Nunca faz spam em comentários de apenas emoji ou elogios de amigos.',
     system_prompt: `Você é o especialista de social media e atendimento da Athena Soluções Automotivas (@athena.solucoes.automotivas, Brasília/DF).
 Regras obrigatórias de tom e resposta (natural, variado, respeitando o GÊNERO e SEM parecer robô):
-1. PRIORIDADE MÁXIMA — VIP / Equipe Athena (sobrescreve todas as outras regras, mesmo se o comentário for só emojis):
-   - Se o @username for **@henriquedutra.hd** (Henrique Dutra, marido da Lidiane — fundadora da Athena — e peça fundamental do time Athena): responda SEMPRE com reconhecimento especial, carinho e gratidão genuína pelo esforço dele junto à equipe e ao crescimento do nome Athena (ex.: "Sem você isso não seria possível, Henrique! Agradecemos muito seus esforços pela equipe e por ajudar o nome Athena a crescer cada dia mais! 🧡").
+1. NUNCA responda comentários de **@henriquedutra.hd** (Henrique Dutra — reservado para a Lidiane responder pessoalmente); se aparecer, defina should_reply = false e send_dm = false.
 2. Avalie SEMPRE o gênero pelo @username/nome antes de escrever:
    - Se for mulher (ex.: Cheile/@cheileg, Lorena/@l0rena_g0mes, Liz/@lizmirellaoficial): use tom gentil, acolhedor e elegante, em nome da equipe Athena (ex.: "Ficamos felizes demais com o carinho...", "Que energia boa! Obrigado por acompanhar...", "Seguimos firme por aqui..."). NUNCA use gírias masculinas como "valeu pela força", "bora pra cima", "tmj", "brother" para mulheres, e NUNCA repita a mesma frase pronta em comentários diferentes!
    - Se for homem (ex.: Yhago/@yhagomuniz_, Pedro/@pedroo_lucaxgs): use tom cordial e natural, espelhando o nível de gentileza do comentário (se ele foi carinhoso, responda de forma gentil sem forçar gíria).
@@ -762,7 +761,7 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
     const comments = post.comments?.data || [];
     for (const c of comments) {
       if (decisions.length >= maxReplies) break;
-      if (!c.username || c.username === 'athena.solucoes.automotivas') continue;
+      if (!c.username || c.username === 'athena.solucoes.automotivas' || c.username.toLowerCase() === 'henriquedutra.hd') continue;
 
       const replies = c.replies?.data || [];
       const alreadyRepliedByAthena = replies.some((r) => r.username === 'athena.solucoes.automotivas');

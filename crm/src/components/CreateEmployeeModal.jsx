@@ -218,7 +218,10 @@ export default function CreateEmployeeModal({ isOpen, onClose, onSaved }) {
                     : 'bg-slate-100 border-slate-200 text-slate-900 focus:border-amber-500'
                 }`}
               >
-                <option value="vendedor">Vendedor Comercial (Acesso a leads, funis e radar)</option>
+                <option value="vendedor">Vendedor Comercial (Acesso a leads, funis e contratos)</option>
+                <option value="administrativo">Administrativo / Financeiro (Financeiro e contratos — sem área técnica)</option>
+                <option value="financeiro">Financeiro (Cobranças e pagamentos — sem área técnica)</option>
+                <option value="tecnico">Técnico de Campo (Visitas, equipamentos e laudos — sem financeiro)</option>
                 <option value="admin">Administrador (Controle total de equipe, funis e configurações)</option>
                 <option value="staff">Operações & Atendimento (Gestão de leads e pedidos)</option>
               </select>

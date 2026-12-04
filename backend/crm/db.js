@@ -331,12 +331,217 @@ async function initCrmSchema() {
       );
     `);
 
+    // 12. Expansão da Agenda Central para suportar Visitas Técnicas de Assinaturas (Fonte Única)
+    await client.query(`
+      ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS source VARCHAR(40) DEFAULT 'manual';
+      ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS subscription_id VARCHAR(64);
+      ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS technician_id VARCHAR(64);
+      ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS technician_name VARCHAR(150);
+      CREATE INDEX IF NOT EXISTS idx_crm_appointments_source ON crm_appointments(source, subscription_id);
+      CREATE INDEX IF NOT EXISTS idx_crm_appointments_tech ON crm_appointments(technician_id, start_time);
+    `);
+
+    // 13. Módulo de Assinaturas e Gestão de Manutenção Recorrente
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS subscription_plans (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        description TEXT,
+        suggested_price NUMERIC(12,2) NOT NULL DEFAULT 0,
+        billing_cycle VARCHAR(32) NOT NULL DEFAULT 'mensal',
+        visit_frequency_days INT NOT NULL DEFAULT 30,
+        max_equipments INT,
+        included_services JSONB NOT NULL DEFAULT '[]'::jsonb,
+        excluded_services JSONB NOT NULL DEFAULT '[]'::jsonb,
+        special_conditions TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS subscriptions (
+        id VARCHAR(64) PRIMARY KEY,
+        contract_code VARCHAR(40) UNIQUE,
+        customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id) ON DELETE RESTRICT,
+        plan_id VARCHAR(64) REFERENCES subscription_plans(id) ON DELETE SET NULL,
+        status VARCHAR(32) NOT NULL DEFAULT 'active',
+        monthly_value NUMERIC(12,2) NOT NULL DEFAULT 0,
+        billing_cycle VARCHAR(32) NOT NULL DEFAULT 'mensal',
+        visit_frequency_days INT NOT NULL DEFAULT 30,
+        due_day INT NOT NULL DEFAULT 5,
+        payment_method VARCHAR(60) DEFAULT 'boleto',
+        payment_status VARCHAR(32) DEFAULT 'em_dia',
+        auto_renew BOOLEAN NOT NULL DEFAULT true,
+        start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        end_date DATE,
+        next_billing_date DATE,
+        special_conditions TEXT,
+        notes TEXT,
+        deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+        created_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_subscriptions_customer ON subscriptions(customer_id);
+      CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status) WHERE deleted_at IS NULL;
+
+      CREATE TABLE IF NOT EXISTS subscription_equipment (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        equipment_id VARCHAR(64) REFERENCES crm_equipments(id) ON DELETE SET NULL,
+        customer_id VARCHAR(64) REFERENCES crm_customers(id) ON DELETE SET NULL,
+        equipment_type VARCHAR(100) DEFAULT 'Elevador automotivo',
+        model VARCHAR(180) NOT NULL,
+        serial_number VARCHAR(120),
+        location_label VARCHAR(180),
+        installation_date DATE,
+        warranty_until DATE,
+        conservation_state VARCHAR(60) DEFAULT 'Bom',
+        operational_status VARCHAR(60) DEFAULT 'Operacional',
+        next_maintenance_date DATE,
+        notes TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_sub_equipment_sub ON subscription_equipment(subscription_id);
+      CREATE INDEX IF NOT EXISTS idx_sub_equipment_eq ON subscription_equipment(equipment_id);
+
+      CREATE TABLE IF NOT EXISTS subscription_billing (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        competence VARCHAR(20),
+        amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+        due_date DATE NOT NULL,
+        paid_at DATE,
+        payment_method VARCHAR(60),
+        receipt_url TEXT,
+        status VARCHAR(32) NOT NULL DEFAULT 'pendente',
+        notes TEXT,
+        created_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_sub_billing_sub ON subscription_billing(subscription_id, due_date DESC);
+
+      CREATE TABLE IF NOT EXISTS maintenance_visits (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        appointment_id VARCHAR(64) REFERENCES crm_appointments(id) ON DELETE SET NULL,
+        customer_id VARCHAR(64) REFERENCES crm_customers(id) ON DELETE SET NULL,
+        technician_id VARCHAR(64),
+        technician_name VARCHAR(150),
+        maintenance_type VARCHAR(40) NOT NULL DEFAULT 'preventiva',
+        scheduled_start TIMESTAMP WITH TIME ZONE NOT NULL,
+        scheduled_end TIMESTAMP WITH TIME ZONE NOT NULL,
+        equipment_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+        equipment_summary TEXT,
+        status VARCHAR(32) NOT NULL DEFAULT 'agendada',
+        notes TEXT,
+        created_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_maint_visits_sub ON maintenance_visits(subscription_id, scheduled_start DESC);
+      CREATE INDEX IF NOT EXISTS idx_maint_visits_apt ON maintenance_visits(appointment_id);
+
+      CREATE TABLE IF NOT EXISTS maintenance_records (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        visit_id VARCHAR(64) REFERENCES maintenance_visits(id) ON DELETE SET NULL,
+        subscription_equipment_id VARCHAR(64) REFERENCES subscription_equipment(id) ON DELETE SET NULL,
+        technician_id VARCHAR(64),
+        technician_name VARCHAR(150),
+        maintenance_type VARCHAR(40) NOT NULL DEFAULT 'preventiva',
+        performed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        description TEXT NOT NULL,
+        diagnosis TEXT,
+        parts_used TEXT,
+        services_performed TEXT,
+        photos_before JSONB NOT NULL DEFAULT '[]'::jsonb,
+        photos_after JSONB NOT NULL DEFAULT '[]'::jsonb,
+        client_confirmation VARCHAR(180),
+        report_url TEXT,
+        notes TEXT,
+        status VARCHAR(32) NOT NULL DEFAULT 'concluida',
+        created_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_maint_records_sub ON maintenance_records(subscription_id, performed_at DESC);
+
+      CREATE TABLE IF NOT EXISTS subscription_notes (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        title VARCHAR(180) NOT NULL,
+        content TEXT NOT NULL,
+        author_name VARCHAR(120),
+        author_id VARCHAR(64),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS subscription_documents (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        customer_id VARCHAR(64) REFERENCES crm_customers(id) ON DELETE SET NULL,
+        subscription_equipment_id VARCHAR(64) REFERENCES subscription_equipment(id) ON DELETE SET NULL,
+        doc_type VARCHAR(50) NOT NULL DEFAULT 'contrato',
+        title VARCHAR(180) NOT NULL,
+        file_url TEXT NOT NULL,
+        mime_type VARCHAR(100),
+        uploaded_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS subscription_notifications (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) REFERENCES subscriptions(id) ON DELETE CASCADE,
+        visit_id VARCHAR(64) REFERENCES maintenance_visits(id) ON DELETE CASCADE,
+        user_id VARCHAR(64) NOT NULL DEFAULT 'all',
+        alert_level VARCHAR(40) NOT NULL,
+        dedupe_key VARCHAR(160) NOT NULL,
+        title VARCHAR(180) NOT NULL,
+        message TEXT NOT NULL,
+        is_read BOOLEAN NOT NULL DEFAULT false,
+        is_dismissed BOOLEAN NOT NULL DEFAULT false,
+        scheduled_for TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        UNIQUE(dedupe_key, user_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS subscription_audit_logs (
+        id VARCHAR(64) PRIMARY KEY,
+        subscription_id VARCHAR(64) REFERENCES subscriptions(id) ON DELETE CASCADE,
+        action VARCHAR(80) NOT NULL,
+        actor_id VARCHAR(64),
+        actor_name VARCHAR(120),
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+    `);
+
+    // Semente inicial de planos padrão configuráveis (sem criar clientes fictícios em produção)
+    const plansCount = await client.query('SELECT COUNT(*) FROM subscription_plans');
+    if (parseInt(plansCount.rows[0].count, 10) === 0) {
+      await client.query(`
+        INSERT INTO subscription_plans (id, name, description, suggested_price, billing_cycle, visit_frequency_days, max_equipments, included_services, excluded_services, special_conditions, is_active)
+        VALUES
+          ('plan_essencial', 'Essencial', 'Plano base de manutenção preventiva periódica conforme condições definidas em contrato.', 950.00, 'mensal', 60, 2, '["Manutenção preventiva periódica", "Inspeção de cabos, travas e lubrificação", "Relatório técnico digital"]'::jsonb, '["Peças de reposição fora de garantia", "Atendimento emergencial fora de horário comercial"]'::jsonb, 'Cobertura e limites configuráveis por contrato.', true),
+          ('plan_premium', 'Premium', 'Plano completo com visitas mensais, prioridade técnica e acompanhamento contínuo dos equipamentos.', 1800.00, 'mensal', 30, 5, '["Manutenção preventiva mensal", "Prioridade de atendimento técnico", "Acompanhamento de estado operacional", "Relatórios técnicos antes/depois"]'::jsonb, '["Reforma estrutural ou troca completa de motor sem orçamento"]'::jsonb, 'Condições comerciais específicas definidas na contratação.', true)
+        ON CONFLICT (id) DO NOTHING;
+      `);
+    }
+
     // Ativação mandatória de Row Level Security (RLS) nas tabelas do CRM (Segurança Supabase)
     const rlsTables = [
       'crm_funnels', 'crm_stages', 'crm_leads', 'crm_activities',
       'crm_equipments', 'crm_customers', 'crm_customer_branches',
       'crm_customer_history', 'crm_appointments', 'crm_customer_equipment_options',
-      'crm_agents', 'crm_agent_runs', 'crm_kommo_analyzed_talks'
+      'crm_agents', 'crm_agent_runs', 'crm_kommo_analyzed_talks',
+      'subscription_plans', 'subscriptions', 'subscription_equipment',
+      'subscription_billing', 'maintenance_visits', 'maintenance_records',
+      'subscription_notes', 'subscription_documents', 'subscription_notifications',
+      'subscription_audit_logs'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');

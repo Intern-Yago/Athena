@@ -18,7 +18,8 @@ import {
   Calendar,
   Package,
   UserCheck,
-  Bot
+  Bot,
+  Crown
 } from 'lucide-react';
 
 export default function SidebarDrawer({ 
@@ -176,6 +177,23 @@ export default function SidebarDrawer({
               <div className="flex items-center gap-3">
                 <Package className="w-4 h-4 text-amber-500" />
                 <span>Equipamentos & Valores</span>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+            </button>
+
+            {/* Assinaturas & Gestão de Manutenção */}
+            <button
+              type="button"
+              onClick={() => handleNav('/assinaturas')}
+              className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition cursor-pointer ${
+                currentRoute.startsWith('/assinaturas')
+                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                  : isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Crown className="w-4 h-4 text-amber-400" />
+                <span>Assinaturas</span>
               </div>
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>

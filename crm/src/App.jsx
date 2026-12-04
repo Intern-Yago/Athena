@@ -16,6 +16,7 @@ import FunnelModal from './components/FunnelModal';
 import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
 import AgentAgencyView from './components/AgentAgencyView';
+import SubscriptionsView from './components/SubscriptionsView';
 import CreateEmployeeModal from './components/CreateEmployeeModal';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import ForceChangePasswordModal from './components/ForceChangePasswordModal';
@@ -57,6 +58,39 @@ function CRMContent() {
   const [agentJobsRunning, setAgentJobsRunning] = useState([]);
   const [agentToast, setAgentToast] = useState(null);
   const [pendingAgentResult, setPendingAgentResult] = useState(null);
+
+  // Notificações globais de visitas técnicas (Assinaturas)
+  const [subNotifications, setSubNotifications] = useState([]);
+
+  const loadSubscriptionNotifications = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/subscriptions/notifications?_t=${Date.now()}`, {
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setSubNotifications(data.data);
+      }
+    } catch (_) {}
+  }, [user, API_BASE_URL, getAuthHeaders]);
+
+  useEffect(() => {
+    if (!user) return;
+    loadSubscriptionNotifications();
+    const timer = setInterval(loadSubscriptionNotifications, 60000);
+    return () => clearInterval(timer);
+  }, [user, loadSubscriptionNotifications]);
+
+  const handleDismissSubNotification = async (notifId) => {
+    setSubNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    try {
+      await fetch(`${API_BASE_URL}/crm/subscriptions/notifications/${notifId}/dismiss`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+    } catch (_) {}
+  };
 
   const runAgentInBackground = async (agent, body) => {
     const jobId = `job_${Date.now()}`;
@@ -568,6 +602,7 @@ function CRMContent() {
     if (currentPath === '/radar') return 'Radar de Expansão DF';
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
     if (currentPath === '/agentes') return 'Agência de Agentes IA';
+    if (currentPath.startsWith('/assinaturas')) return 'Assinaturas & Manutenção';
     if (currentPath === '/configuracoes') return 'Minha Conta & Segurança';
     if (currentPath.startsWith('/funil') && activeFunnel) return activeFunnel.name;
     if (currentPath.startsWith('/funil')) return 'Funis de Vendas';
@@ -596,6 +631,9 @@ function CRMContent() {
         currentRoute={currentPath}
         pageTitle={getHeaderTitle()}
         onOpenAccountSettings={() => setIsAccountSettingsOpen(true)}
+        notifications={subNotifications}
+        onNavigate={navigateTo}
+        onDismissNotification={handleDismissSubNotification}
         onBack={
           currentPath.startsWith('/funil') && activeFunnelId
             ? () => navigateTo('/funil')
@@ -630,6 +668,12 @@ function CRMContent() {
           <CustomersView />
         ) : currentPath === '/equipamentos' ? (
           <EquipmentsView />
+        ) : currentPath.startsWith('/assinaturas') ? (
+          <SubscriptionsView
+            currentPath={currentPath}
+            onNavigate={navigateTo}
+            onNotificationsChanged={loadSubscriptionNotifications}
+          />
         ) : currentPath === '/agenda' ? (
           <AgendaView onNavigate={navigateTo} />
         ) : currentPath === '/equipe' ? (
