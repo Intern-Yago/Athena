@@ -20,14 +20,20 @@ export default function CategoryPage({
   onDeleteProduct, 
   onNavigate,
   comparisonList,
-  onToggleComparison
+  onToggleComparison,
+  initialPriorityQuery = ''
 }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(12);
   const [sortBy, setSortBy] = useState('featured');
   const [searchTerm, setSearchTerm] = useState('');
+  const [priorityQuery, setPriorityQuery] = useState(initialPriorityQuery || '');
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
   const [shuffleSeed, setShuffleSeed] = useState(() => Math.floor(Math.random() * 1000000));
+
+  useEffect(() => {
+    setPriorityQuery(initialPriorityQuery || '');
+  }, [initialPriorityQuery, categoryId]);
 
   const category = (categories || []).find((c) => c.id === categoryId || c.slug === categoryId);
 
@@ -120,13 +126,28 @@ export default function CategoryPage({
     return matched;
   }, [rawCategoryProducts, searchTerm, categories, brands, relationsMap]);
 
-  // Sort products (Diversifies brands when sortBy === 'featured', or relevance when searching)
+  // Sort products (Diversifies brands when sortBy === 'featured', or relevance when searching / prioritizing MegaMenu search)
   const sortedProducts = useMemo(() => {
     if (searchTerm.trim() && sortBy === 'featured') {
       return filteredProducts;
     }
-    return sortProducts(filteredProducts, sortBy, shuffleSeed);
-  }, [filteredProducts, sortBy, shuffleSeed, searchTerm]);
+    const baseSorted = sortProducts(filteredProducts, sortBy, shuffleSeed);
+    const pq = priorityQuery.trim();
+    if (!pq || sortBy !== 'featured') return baseSorted;
+
+    const prioritized = [];
+    const rest = [];
+    for (const prod of baseSorted) {
+      const res = matchProductWithRelations(prod, pq, relationsMap, categories, brands);
+      if (res.matches) {
+        prioritized.push({ prod, score: res.score || 0, isDirect: res.isDirectMatch ? 1 : 0 });
+      } else {
+        rest.push(prod);
+      }
+    }
+    prioritized.sort((a, b) => (b.isDirect - a.isDirect) || (b.score - a.score));
+    return [...prioritized.map((x) => x.prod), ...rest];
+  }, [filteredProducts, sortBy, shuffleSeed, searchTerm, priorityQuery, relationsMap, categories, brands]);
 
   // Pagination calculation
   const totalPages = Math.ceil(sortedProducts.length / itemsPerPage);

@@ -311,7 +311,11 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                     <div
                       key={cat.id}
                       onClick={() => {
-                        onNavigate(`categoria/${cat.slug || cat.id}`);
+                        const q = searchTerm.trim();
+                        const dest = q && matchedList.length > 0
+                          ? `categoria/${cat.slug || cat.id}?q=${encodeURIComponent(q)}`
+                          : `categoria/${cat.slug || cat.id}`;
+                        onNavigate(dest);
                         onClose();
                       }}
                       className="p-3 rounded-xl border border-slate-200 hover:border-amber-400 bg-slate-50/70 hover:bg-amber-50/50 cursor-pointer transition-all flex items-center justify-between group shadow-2xs"

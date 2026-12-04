@@ -1624,7 +1624,11 @@ export default function App() {
     }
 
     if (currentRoute.startsWith('categoria/') || currentRoute.startsWith('category:')) {
-      const catSlugOrId = currentRoute.includes('/') ? currentRoute.split('/')[1] : currentRoute.split(':')[1];
+      const rawTail = currentRoute.includes('/') ? currentRoute.split('/')[1] : currentRoute.split(':')[1];
+      const [catSlugOrId, qsPart] = (rawTail || '').split('?');
+      const urlSearch = qsPart
+        ? new URLSearchParams(qsPart).get('q') || ''
+        : (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('q') || '' : '');
       const targetCat = categories.find(c => c.slug === catSlugOrId || c.id === catSlugOrId) || categories[0];
       return (
         <CategoryPage
@@ -1632,6 +1636,7 @@ export default function App() {
           categories={categories}
           products={publicProducts}
           brands={brands}
+          initialPriorityQuery={urlSearch}
           onSelectProduct={(p) => navigateTo(`produto/${p.slug || p.id}`)}
           isAdmin={isAdminView}
           onEditProduct={handleEditProductFromCatalog}
