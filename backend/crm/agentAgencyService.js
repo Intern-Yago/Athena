@@ -633,11 +633,9 @@ IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um des
 - "suporte_assistencia": assistência técnica, garantia, manutenção. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
 - "parceria_outros": outros contatos não comerciais.
 
-Inclua também o campo "attendance_status" com exatamente um destes valores:
-- "venda": venda fechada / pagamento confirmado
-- "follow_up": atendimento concluído com interesse futuro / agendamento ou contato futuro (ex.: curso previsto para 2027, orçamento para retorno futuro)
-- "finalizado": atendimento já encerrado/resolvido sem venda pendente
-- "em_aberto": conversa ativa ou aguardando resposta imediata
+Inclua também:
+- "attendance_status": exatamente um de "venda" (venda fechada), "follow_up" (atendimento concluído com interesse futuro / retorno pendente — inclusive quem pediu PDF/comparativo de scanners Thinktool Lite x EAATA 90 e já recebeu material/atendimento), "finalizado" (encerrado sem venda pendente) ou "em_aberto" (conversa ativa ou aguardando resposta imediata).
+- "traffic_source": origem do lead identificada na conversa/canal (ex.: "Catálogo Comparativo Scanners", "Google Orgânico", "Google Ads", "Meta Ads / Instagram", "Black Friday", "Indicação", "WhatsApp Direto" ou "Não identificado"). Se veio pelo comparativo de scanners, registre claramente nas notas "Interesse no comparativo de scanners (Thinktool Lite x EAATA 90)".
 
 TRANSCRIÇÃO:
 ${transcript}`,
@@ -703,7 +701,7 @@ ${transcript}`,
         const stateVal = cityParts[1]?.trim()?.slice(0, 2) || 'DF';
         const cnpjVal = cleanDoc.length === 14 ? cleanDoc : null;
         const cpfVal = cleanDoc.length === 11 ? cleanDoc : null;
-        const initNotes = `Origem: Kommo Talk #${tk.talk_id}\n${parsed.omie_note || parsed.crm_detailed_note || ''}`.trim();
+        const initNotes = `Origem: Kommo Talk #${tk.talk_id}${parsed.traffic_source ? ` | Tráfego: ${parsed.traffic_source}` : ''}\n${parsed.omie_note || parsed.crm_detailed_note || ''}`.trim();
         await crmPool.query(
           `INSERT INTO crm_customers (id, name, cpf, cnpj, phone, city, state, pipeline_stage, notes, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())`,
@@ -740,6 +738,7 @@ ${transcript}`,
             omie_note: parsed.omie_note,
             converted: Boolean(parsed.converted),
             attendance_status: parsed.attendance_status,
+            traffic_source: parsed.traffic_source || null,
             estimated_total: parsed.estimated_total ?? null,
           }),
         ]
@@ -1180,6 +1179,7 @@ async function getKommoConsolidatedReport() {
       contactPhone: a.contactPhone || null,
       category,
       attendance_status: a.attendance_status || (a.converted ? 'venda' : 'em_aberto'),
+      traffic_source: a.traffic_source || null,
       kommoTagApplied: a.kommoTagApplied || null,
       converted: Boolean(a.converted),
       first_response_seconds: a.first_response_seconds ?? null,

@@ -801,9 +801,14 @@ export default function AgentAgencyView({
                             title="Clique para abrir a análise detalhada"
                           >
                             <td className="p-3">
-                              <div className="font-bold">
-                                {item.contactName ? `${item.contactName} ` : ''}
+                              <div className="font-bold flex flex-wrap items-center gap-1.5">
+                                <span>{item.contactName ? `${item.contactName} ` : ''}</span>
                                 <span className="text-amber-400">#{item.talk_id}</span>
+                                {item.traffic_source && item.traffic_source !== 'Não identificado' && (
+                                  <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-sky-500/15 text-sky-400">
+                                    {item.traffic_source}
+                                  </span>
+                                )}
                               </div>
                               {item.parsed?.resumo_crm && (
                                 <div className={`text-[11px] max-w-md truncate ${mutedText}`}>
