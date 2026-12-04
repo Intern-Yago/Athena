@@ -12,15 +12,53 @@ export function getGoogleToken() {
   }
 }
 
+export function getGoogleSyncScope() {
+  try {
+    return localStorage.getItem('athena_google_sync_scope') || 'mine';
+  } catch (_) {
+    return 'mine';
+  }
+}
+
+export function shouldAutoSyncAppointment(appointment, { user = null, hasAssinaturasPerm = true, scope = null } = {}) {
+  if (!appointment) return false;
+  const isMaintenance = appointment.type === 'manutencao' || Boolean(appointment.subscription_id);
+  if (isMaintenance && !hasAssinaturasPerm) {
+    return false;
+  }
+
+  const effectiveScope = scope || getGoogleSyncScope();
+  if (effectiveScope === 'all' || !user) return true;
+
+  const userId = user.id ? String(user.id) : '';
+  const userName = String(user.name || '').trim().toLowerCase();
+  const techId = appointment.technician_id ? String(appointment.technician_id) : '';
+  const techName = String(appointment.technician_name || '').trim().toLowerCase();
+  const consultantId = appointment.consultant_id ? String(appointment.consultant_id) : '';
+  const ownerId = appointment.user_id ? String(appointment.user_id) : '';
+
+  if (techId) return techId === userId;
+  if (techName && userName) return techName === userName || techName.includes(userName) || userName.includes(techName);
+  if (consultantId) return consultantId === userId;
+  if (ownerId) return ownerId === userId;
+  return true;
+}
+
 /**
  * Cria ou atualiza automaticamente o evento no Google Agenda do usuário conectado
  * @param {Object} appointment Objeto do agendamento
+ * @param {Object} options Opções de permissão e filtro ({ user, hasAssinaturasPerm, scope })
  * @returns {Promise<Object>} Agendamento enriquecido com google_event_id
  */
-export async function autoSyncEventToGoogle(appointment) {
+export async function autoSyncEventToGoogle(appointment, options = {}) {
   if (!appointment) return appointment;
   const token = getGoogleToken();
   if (!token) return appointment; // Usuário ainda não conectou a conta Google
+  if (options && (options.user || options.hasAssinaturasPerm !== undefined || options.scope)) {
+    if (!shouldAutoSyncAppointment(appointment, options)) {
+      return appointment;
+    }
+  }
 
   try {
     const sDate = new Date(appointment.start_time);

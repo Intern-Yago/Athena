@@ -19,7 +19,7 @@ const STATUS_MAP = {
 };
 
 export default function SubscriptionDetailView({ subscriptionId, initialEditMode = false, plans = [], onBack, onChanged }) {
-  const { API_BASE_URL, getAuthHeaders, user } = useAuth();
+  const { API_BASE_URL, getAuthHeaders, user, hasPermission } = useAuth();
   const { isDark } = useTheme();
   const userRole = String(user?.role || '').toLowerCase();
   const isTechOnly = userRole === 'tecnico';
@@ -193,7 +193,10 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
       }
       if (!data.success) throw new Error(data.error || 'Erro ao salvar visita');
       if (data.data?.appointment) {
-        autoSyncEventToGoogle(data.data.appointment).catch(() => {});
+        autoSyncEventToGoogle(data.data.appointment, {
+          user,
+          hasAssinaturasPerm: hasPermission('assinaturas'),
+        }).catch(() => {});
       }
       setVisitModal(null);
       showMsg(visitModal.mode === 'edit' ? 'Visita atualizada e sincronizada na Agenda!' : 'Visita agendada na Agenda Comercial!');

@@ -15,7 +15,7 @@ const STEPS = [
 ];
 
 export default function SubscriptionWizardModal({ plans = [], onClose, onCreated }) {
-  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  const { API_BASE_URL, getAuthHeaders, user, hasPermission } = useAuth();
   const { isDark } = useTheme();
 
   const [step, setStep] = useState(0);
@@ -247,7 +247,10 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
       if (!res.ok || !data.success) throw new Error(data.error || 'Erro ao criar assinatura');
 
       if (data.data?.initial_visit_created?.appointment) {
-        autoSyncEventToGoogle(data.data.initial_visit_created.appointment).catch(() => {});
+        autoSyncEventToGoogle(data.data.initial_visit_created.appointment, {
+          user,
+          hasAssinaturasPerm: hasPermission('assinaturas'),
+        }).catch(() => {});
       }
       if (onCreated) onCreated(data.data);
     } catch (err) {

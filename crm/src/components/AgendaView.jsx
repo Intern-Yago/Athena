@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { crmApiFetch } from '../utils/api';
-import { autoSyncEventToGoogle, autoRemoveEventFromGoogle } from '../utils/googleCalendarSync';
+import { autoSyncEventToGoogle, autoRemoveEventFromGoogle, shouldAutoSyncAppointment } from '../utils/googleCalendarSync';
 import CustomerProfilePage from './CustomerProfilePage';
 import { 
   Calendar as CalendarIcon, 
@@ -126,7 +126,9 @@ function getBirthdaysForDate(date, members) {
 
 export default function AgendaView({ onNavigate }) {
   const { isDark } = useTheme();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canUseAgendaSync = hasPermission('agenda');
+  const canAccessAssinaturas = hasPermission('assinaturas');
   const [viewMode, setViewMode] = useState('semanal'); // 'mensal' | 'semanal' | 'diario'
   const [currentDate, setCurrentDate] = useState(new Date());
   const [appointments, setAppointments] = useState([]);
@@ -292,6 +294,9 @@ export default function AgendaView({ onNavigate }) {
   });
   const [googleAccessToken, setGoogleAccessToken] = useState(() => {
     return localStorage.getItem('athena_google_token') || null;
+  });
+  const [googleSyncScope, setGoogleSyncScope] = useState(() => {
+    return localStorage.getItem('athena_google_sync_scope') || 'mine';
   });
 
   useEffect(() => {
@@ -476,37 +481,33 @@ export default function AgendaView({ onNavigate }) {
     setShowEventModal(true);
   };
 
-  // Sincronizar com Google Agenda Diretamente (Zero Popups)
+  // Sincronizar com Google Agenda Diretamente (respeitando permissões e filtro Minhas vs Equipe)
   const handleSyncGoogle = async () => {
+    if (!canUseAgendaSync) return;
     setSyncingGoogle(true);
     try {
       if (googleAccessToken && appointments && appointments.length > 0) {
-        // Envia os compromissos diretamente para a Google Calendar API
-        for (const apt of appointments.slice(0, 15)) {
-          try {
-            const sDate = new Date(apt.start_time);
-            const eDate = apt.end_time ? new Date(apt.end_time) : new Date(sDate.getTime() + 60 * 60 * 1000);
-            await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${googleAccessToken}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                summary: apt.title || 'Visita Comercial Athena',
-                description: apt.description || 'Agendamento sincronizado via Athena CRM',
-                location: apt.location || 'Brasília - DF',
-                start: { dateTime: sDate.toISOString() },
-                end: { dateTime: eDate.toISOString() },
-                reminders: {
-                  useDefault: false,
-                  overrides: [
-                    { method: 'popup', minutes: 60 }
-                  ]
-                }
-              })
-            }).catch(() => {});
-          } catch (_) {}
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const eligible = appointments
+          .filter((apt) => {
+            if (!apt?.start_time || apt.status === 'cancelado') return false;
+            if (new Date(apt.start_time) < startOfToday) return false;
+            return shouldAutoSyncAppointment(apt, {
+              user,
+              hasAssinaturasPerm: canAccessAssinaturas,
+              scope: googleSyncScope,
+            });
+          })
+          .sort((a, b) => new Date(a.start_time) - new Date(b.start_time))
+          .slice(0, 25);
+
+        for (const apt of eligible) {
+          await autoSyncEventToGoogle(apt, {
+            user,
+            hasAssinaturasPerm: canAccessAssinaturas,
+            scope: googleSyncScope,
+          });
         }
       }
 
@@ -827,11 +828,31 @@ export default function AgendaView({ onNavigate }) {
 
         {/* Direita: Botão Google Sync, Seletor de Visão e Novo Evento */}
         <div className="flex items-center gap-2.5">
-          {/* BOTÃO PARA CONEXÃO/STATUS DO GOOGLE AGENDA PESSOAL */}
-          <button
-            type="button"
-            onClick={handleDirectGoogleSync}
-            disabled={syncingGoogle}
+          {/* BOTÃO PARA CONEXÃO/STATUS DO GOOGLE AGENDA PESSOAL (apenas usuários com permissão de Agenda) */}
+          {canUseAgendaSync && (
+            <div className="flex items-center gap-1.5">
+              {googleAccessToken && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = googleSyncScope === 'mine' ? 'all' : 'mine';
+                    setGoogleSyncScope(next);
+                    localStorage.setItem('athena_google_sync_scope', next);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                    googleSyncScope === 'mine'
+                      ? (isDark ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-800 border-amber-200')
+                      : (isDark ? 'bg-slate-900 text-slate-300 border-slate-700' : 'bg-white text-slate-700 border-slate-300')
+                  }`}
+                  title="Define se a sincronização puxa apenas suas visitas ou de toda a equipe"
+                >
+                  {googleSyncScope === 'mine' ? 'Só minhas visitas' : 'Toda equipe'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDirectGoogleSync}
+                disabled={syncingGoogle}
             className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition cursor-pointer shadow-xs ${
               googleSyncSuccess
                 ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
@@ -868,6 +889,8 @@ export default function AgendaView({ onNavigate }) {
                     : (googleAccessToken ? 'Google Agenda Conectado (Auto-Sync)' : 'Conectar Google Agenda'))}
             </span>
           </button>
+            </div>
+          )}
 
           {/* Seletor Mensal / Semanal / Diário */}
           <div className={`flex items-center p-0.5 rounded-xl border ${
