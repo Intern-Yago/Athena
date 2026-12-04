@@ -757,17 +757,6 @@ ${transcript}`,
       matchedCustomerId = matchedCustomer?.id || null;
     }
 
-    // Match Omie client
-    const omieClient = await findOmieClientByPhoneOrDoc(contactPhone, cleanDoc);
-    let omieNoteStatus = null;
-    if (cfg.auto_write_omie_notes !== false && omieClient?.codigo_cliente_omie && parsed.omie_note) {
-      try {
-        omieNoteStatus = await appendOmieClientNote(omieClient.codigo_cliente_omie, tk.talk_id, parsed.omie_note);
-      } catch (e) {
-        omieNoteStatus = { written: false, error: e.message };
-      }
-    }
-
     // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
     const category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
     parsed.conversation_category = category;
@@ -775,6 +764,18 @@ ${transcript}`,
     parsed.attendance_status = validOutcomes.has(parsed.attendance_status)
       ? parsed.attendance_status
       : (parsed.converted ? 'venda' : 'em_aberto');
+
+    // Match Omie client (apenas grava observação automática no Omie para Lead Comercial ou Assistência real)
+    const omieClient = await findOmieClientByPhoneOrDoc(contactPhone, cleanDoc);
+    let omieNoteStatus = null;
+    const allowOmieAutoNote = category === 'lead_comercial' || category === 'suporte_assistencia';
+    if (allowOmieAutoNote && cfg.auto_write_omie_notes !== false && omieClient?.codigo_cliente_omie && parsed.omie_note) {
+      try {
+        omieNoteStatus = await appendOmieClientNote(omieClient.codigo_cliente_omie, tk.talk_id, parsed.omie_note);
+      } catch (e) {
+        omieNoteStatus = { written: false, error: e.message };
+      }
+    }
 
     const dddLoc = inferLocationFromPhone(contactPhone);
     const cityParts = String(parsed.extracted_city || '').split('/');
