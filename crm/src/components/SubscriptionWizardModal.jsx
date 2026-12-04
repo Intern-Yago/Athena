@@ -786,9 +786,11 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
                       className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
                     >
                       <option value="">Selecionar técnico...</option>
-                      {teamMembers.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
-                      ))}
+                      {teamMembers
+                        .filter((m) => ['tecnico', 'admin', 'operacoes'].includes(String(m.role || '').toLowerCase()) || m.permissions?.tecnico || m.permissions?.canAccessTechnical)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+                        ))}
                     </select>
                   </div>
                   <div>

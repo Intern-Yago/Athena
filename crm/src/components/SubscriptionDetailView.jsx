@@ -940,7 +940,9 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                   className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
                 >
                   <option value="">Selecionar...</option>
-                  {teamMembers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  {teamMembers
+                    .filter((m) => ['tecnico', 'admin', 'operacoes'].includes(String(m.role || '').toLowerCase()) || m.permissions?.tecnico || m.permissions?.canAccessTechnical)
+                    .map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
               </div>
               <div>
