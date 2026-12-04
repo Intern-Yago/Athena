@@ -39,11 +39,18 @@ Analise a conversa de WhatsApp extraída do Kommo CRM (timestamps em horário de
   "extracted_company": "nome da oficina/empresa ou null",
   "extracted_city": "cidade/UF ou null",
   "strengths": ["pontos fortes do atendimento"],
-  "improvements": ["falhas operacionais: áudio sem texto, demora, falta de atualização de prazo, card sem valor"],
+  "improvements": ["falhas reais de atendimento: demora na resposta, falta de envio de preço/condições, falta de follow-up, card sem valor"],
   "omie_note": "anotação objetiva de até 240 caracteres para gravar no cadastro do cliente no Omie/CRM",
   "crm_detailed_note": "relatório completo em português (máx 1200 caracteres) para o histórico do CRM"
 }`,
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: true,
     interval_minutes: 15,
@@ -91,7 +98,14 @@ Retorne APENAS um JSON válido:
   "reply_text": "texto exato do comentário público ou string vazia se should_reply=false",
   "dm_text": "texto exato da DM privada (Private Reply) ou string vazia se send_dm=false"
 }`,
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 30,
@@ -111,7 +125,14 @@ Retorne APENAS um JSON válido:
     modality: 'text',
     personality: 'Inteligente, organizada, objetiva, confiável e resolutiva.',
     system_prompt: readHermesSoul('iris', 'Você é Íris, Secretária Executiva e Coordenadora da Athena Consultoria Automotiva.'),
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 60,
@@ -126,7 +147,14 @@ Retorne APENAS um JSON válido:
     modality: 'text',
     personality: 'Consultivo, persuasivo, respeitoso e focado em qualificação de oficinas.',
     system_prompt: readHermesSoul('apolo', 'Você é Apolo, especialista em Prospecção Comercial da Athena Consultoria Automotiva.'),
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 60,
@@ -141,7 +169,14 @@ Retorne APENAS um JSON válido:
     modality: 'text',
     personality: 'Acolhedora, atenciosa, transparente com prazos e foco em satisfação.',
     system_prompt: readHermesSoul('helena', 'Você é Helena, especialista em Relacionamento e Pós-venda da Athena Consultoria Automotiva.'),
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 60,
@@ -156,7 +191,14 @@ Retorne APENAS um JSON válido:
     modality: 'analysis',
     personality: 'Estratégica, orientada a dados, tendências e posicionamento competitivo.',
     system_prompt: readHermesSoul('dafne', 'Você é Dafne, Estrategista e Inteligência de Mercado da Athena Consultoria Automotiva.'),
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 60,
@@ -171,7 +213,14 @@ Retorne APENAS um JSON válido:
     modality: 'analysis',
     personality: 'Precisa, rigorosa com custos CMC, margens >= 40% e notas fiscais.',
     system_prompt: readHermesSoul('demeter', 'Você é Deméter, especialista Financeiro e Fiscal da Athena Consultoria Automotiva.'),
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 60,
@@ -186,7 +235,14 @@ Retorne APENAS um JSON válido:
     modality: 'automation',
     personality: 'Metódico, prático, técnico e disciplinado em integrações Omie/APIs.',
     system_prompt: readHermesSoul('icaro', 'Você é Ícaro, especialista em Tecnologia e Operações da Athena Consultoria Automotiva.'),
-    model_chain: DEFAULT_MODEL_CHAIN,
+    model_chain: [
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+    ],
     is_active: true,
     auto_run: false,
     interval_minutes: 60,
@@ -679,6 +735,19 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       } catch (_) {}
     }
 
+    let leadData = null;
+    if (tk.entity_id) {
+      try {
+        leadData = await kommoFetch(tokens, `/leads/${tk.entity_id}`);
+      } catch (_) {}
+    }
+    const leadTags = (leadData?._embedded?.tags || []).map((t) => t.name).filter(Boolean);
+    const leadStatusId = leadData?.status_id ? Number(leadData.status_id) : null;
+    const leadPrice = Number(leadData?.price || 0);
+    const kommoStageHint = leadData
+      ? `\nContexto oficial do Lead no Kommo: Status ID ${leadStatusId || 'N/A'}${leadStatusId === 142 ? ' (VENDA GANHA NO KOMMO)' : leadStatusId === 143 ? ' (PERDIDO NO KOMMO)' : ' (EM ANDAMENTO NO FUNIL)'} | Valor no card: R$ ${leadPrice} | Tags atuais: [${leadTags.join(', ') || 'nenhuma'}]. Se o Status ID for 143 (Perdido), NÃO marque converted=true. Se o contato já tiver tag manual de Fornecedor, Contratação / RH, Logística ou Parceria / Outros, mantenha essa classificação a menos que haja compra explícita de cliente final.`
+      : '';
+
     const mediaParts = [];
     const transcriptLines = [];
     const mediaMsgs = msgs.filter((m) => m.attachment?.link && ['voice', 'audio', 'picture', 'video'].includes(m.attachment.type || m.message_type));
@@ -739,7 +808,7 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}${mediaHint}${statusReplyHint}
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${mediaHint}${statusReplyHint}
 
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
@@ -817,6 +886,26 @@ ${transcript}`,
         if (computedFirstRespSec !== null && computedFirstRespSec <= 600 && /demora.*primeira resposta|mais de \d+ min.*primeira resposta/.test(s)) return false;
         return true;
       });
+    }
+
+    // Respeita status oficial do Kommo (142 = Ganho, 143 = Perdido) e trava tags manuais não-comerciais
+    if (leadStatusId === 143) {
+      parsed.converted = false;
+    } else if (leadStatusId === 142 && category === 'lead_comercial') {
+      parsed.converted = true;
+      parsed.attendance_status = 'venda';
+    }
+    const hasManualNonCommTag = leadTags.some((t) => /^(parceria|n[aã]o comercial|fornecedor|contrata[cç][aã]o \/ rh|log[ií]stica)$/i.test(t));
+    if (hasManualNonCommTag && category === 'lead_comercial' && leadStatusId !== 142) {
+      const tagLower = leadTags.find((t) => /^(parceria|n[aã]o comercial|fornecedor|contrata[cç][aã]o \/ rh|log[ií]stica)$/i.test(t)).toLowerCase();
+      category = tagLower.includes('fornecedor') ? 'fornecedor'
+        : tagLower.includes('rh') ? 'contratacao_rh'
+        : tagLower.includes('log') ? 'logistica_entrega'
+        : 'parceria_outros';
+      parsed.conversation_category = category;
+      parsed.converted = false;
+      parsed.products_negotiated = [];
+      parsed.improvements = [];
     }
 
     const validOutcomes = new Set(['venda', 'follow_up', 'finalizado', 'em_aberto']);
