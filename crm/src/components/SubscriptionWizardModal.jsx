@@ -57,6 +57,16 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
     serial_number: '',
     installation_date: '',
     operational_status: 'Operacional',
+    notes: '',
+  });
+  const [showNewCustomerForm, setShowNewCustomerForm] = useState(false);
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const [newCustomer, setNewCustomer] = useState({
+    name: '',
+    doc: '',
+    phone: '',
+    city: 'Brasília',
+    state: 'DF',
   });
 
   useEffect(() => {
@@ -119,6 +129,7 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
           model: eq.name,
           serial_number: eq.sku || '',
           operational_status: 'Operacional',
+          notes: '',
         },
       ],
     }));
@@ -128,9 +139,55 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
     if (!customEq.model.trim()) return;
     setForm((prev) => ({
       ...prev,
-      equipments: [...prev.equipments, { ...customEq, model: customEq.model.trim() }],
+      equipments: [...prev.equipments, { ...customEq, model: customEq.model.trim(), notes: customEq.notes.trim() }],
     }));
-    setCustomEq({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', installation_date: '', operational_status: 'Operacional' });
+    setCustomEq({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', installation_date: '', operational_status: 'Operacional', notes: '' });
+  };
+
+  const updateLinkedEquipment = (idx, field, value) => {
+    setForm((prev) => ({
+      ...prev,
+      equipments: prev.equipments.map((item, i) => (i === idx ? { ...item, [field]: value } : item)),
+    }));
+  };
+
+  const handleQuickCreateCustomer = async (e) => {
+    e.preventDefault();
+    if (!newCustomer.name.trim()) {
+      setError('Informe o nome do cliente para cadastrar.');
+      return;
+    }
+    const cleanDoc = newCustomer.doc.replace(/\D/g, '');
+    setCreatingCustomer(true);
+    setError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/customers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          name: newCustomer.name.trim(),
+          cpf: cleanDoc.length === 11 ? cleanDoc : '',
+          cnpj: cleanDoc.length === 14 ? cleanDoc : '',
+          phone: newCustomer.phone.trim(),
+          city: newCustomer.city.trim() || 'Brasília',
+          state: newCustomer.state.trim().slice(0, 2).toUpperCase() || 'DF',
+          pipeline_stage: 'cliente_ativo',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.data) {
+        throw new Error(data.error || 'Erro ao cadastrar cliente');
+      }
+      const created = data.data;
+      setCustomers((prev) => [created, ...prev]);
+      setForm((prev) => ({ ...prev, customer: created }));
+      setShowNewCustomerForm(false);
+      setNewCustomer({ name: '', doc: '', phone: '', city: 'Brasília', state: 'DF' });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCreatingCustomer(false);
+    }
   };
 
   const submitSubscription = async (statusMode = 'active', forceConflict = false) => {
@@ -199,7 +256,14 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
   const filteredCustomers = customers.filter((c) => {
     if (!custSearch.trim()) return true;
     const q = custSearch.toLowerCase();
-    return `${c.name || ''} ${c.fantasy_name || ''} ${c.cnpj || ''} ${c.cpf || ''}`.toLowerCase().includes(q);
+    const qDigits = q.replace(/\D/g, '');
+    const textMatch = `${c.name || ''} ${c.fantasy_name || ''} ${c.cnpj || ''} ${c.cpf || ''} ${c.phone || ''}`.toLowerCase().includes(q);
+    if (textMatch) return true;
+    if (qDigits) {
+      const docDigits = `${c.cnpj || ''} ${c.cpf || ''} ${c.phone || ''}`.replace(/\D/g, '');
+      return docDigits.includes(qDigits);
+    }
+    return false;
   }).slice(0, 20);
 
   const filteredCatalog = catalogEquipments.filter((e) => {
@@ -254,38 +318,139 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
 
           {step === 0 && (
             <div className="space-y-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-[#A0A7C0] absolute left-3 top-2.5" />
-                <input
-                  value={custSearch}
-                  onChange={(e) => setCustSearch(e.target.value)}
-                  placeholder="Buscar cliente por nome, fantasia, CNPJ ou CPF..."
-                  className={`w-full pl-9 pr-3 py-2 rounded-xl border ${inputBg}`}
-                />
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-[#A0A7C0] absolute left-3 top-2.5" />
+                  <input
+                    value={custSearch}
+                    onChange={(e) => setCustSearch(e.target.value)}
+                    placeholder="Buscar cliente por nome, fantasia, CNPJ, CPF ou telefone..."
+                    className={`w-full pl-9 pr-3 py-2 rounded-xl border ${inputBg}`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const digits = custSearch.replace(/\D/g, '');
+                    setNewCustomer((prev) => ({
+                      ...prev,
+                      name: !digits && custSearch.trim() ? custSearch.trim() : prev.name,
+                      doc: digits ? digits : prev.doc,
+                    }));
+                    setShowNewCustomerForm((v) => !v);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-[#00D69A]/15 text-[#00D69A] font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer hover:bg-[#00D69A]/25"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Novo Cliente
+                </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto">
-                {filteredCustomers.map((c) => {
-                  const selected = form.customer?.id === c.id;
-                  return (
+
+              {showNewCustomerForm && (
+                <form onSubmit={handleQuickCreateCustomer} className="p-3.5 rounded-xl border border-[#00D69A]/40 bg-[#00D69A]/5 space-y-2.5">
+                  <div className="font-bold text-[#00D69A]">Cadastro Rápido de Cliente no CRM</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      value={newCustomer.name}
+                      onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
+                      placeholder="Nome / Razão Social *"
+                      className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+                    />
+                    <input
+                      value={newCustomer.doc}
+                      onChange={(e) => setNewCustomer({ ...newCustomer, doc: e.target.value })}
+                      placeholder="CPF ou CNPJ (só números)"
+                      className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+                    />
+                    <input
+                      value={newCustomer.phone}
+                      onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
+                      placeholder="WhatsApp / Telefone"
+                      className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+                    />
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        value={newCustomer.city}
+                        onChange={(e) => setNewCustomer({ ...newCustomer, city: e.target.value })}
+                        placeholder="Cidade"
+                        className={`col-span-2 px-3 py-2 rounded-xl border ${inputBg}`}
+                      />
+                      <input
+                        value={newCustomer.state}
+                        onChange={(e) => setNewCustomer({ ...newCustomer, state: e.target.value })}
+                        placeholder="UF"
+                        maxLength={2}
+                        className={`px-3 py-2 rounded-xl border ${inputBg}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
                     <button
-                      key={c.id}
                       type="button"
-                      onClick={() => setForm({ ...form, customer: c })}
-                      className={`p-3 rounded-xl border text-left cursor-pointer transition ${
-                        selected ? 'border-[#FFB900] bg-[#FFB900]/10' : 'border-[#292D49]/60 bg-[#1B1F39]/60 hover:border-[#168BFF]'
-                      }`}
+                      onClick={() => setShowNewCustomerForm(false)}
+                      className="px-3 py-1.5 rounded-lg bg-[#1B1F39] text-[#A0A7C0] font-bold cursor-pointer"
                     >
-                      <div className="font-bold flex items-center justify-between">
-                        <span>{c.fantasy_name || c.name}</span>
-                        {selected && <CheckCircle2 className="w-4 h-4 text-[#FFB900]" />}
-                      </div>
-                      <div className="text-[11px] text-[#A0A7C0] mt-0.5">
-                        {c.cnpj || c.cpf || 'Sem documento'} · {c.city || 'Brasília'}/{c.state || 'DF'}
-                      </div>
+                      Cancelar
                     </button>
-                  );
-                })}
-              </div>
+                    <button
+                      type="submit"
+                      disabled={creatingCustomer}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#00D69A] text-[#080914] font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {creatingCustomer ? 'Salvando...' : 'Salvar e Selecionar'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {filteredCustomers.length === 0 ? (
+                <div className="p-4 rounded-xl border border-dashed border-[#292D49] text-center text-[#A0A7C0] space-y-2">
+                  <div>Nenhum cliente encontrado no CRM para "{custSearch}".</div>
+                  {!showNewCustomerForm && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const digits = custSearch.replace(/\D/g, '');
+                        setNewCustomer((prev) => ({
+                          ...prev,
+                          name: !digits && custSearch.trim() ? custSearch.trim() : prev.name,
+                          doc: digits ? digits : prev.doc,
+                        }));
+                        setShowNewCustomerForm(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#00D69A]/15 text-[#00D69A] font-bold cursor-pointer"
+                    >
+                      + Cadastrar "{custSearch.trim() || 'Novo Cliente'}" agora
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto">
+                  {filteredCustomers.map((c) => {
+                    const selected = form.customer?.id === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setForm({ ...form, customer: c });
+                          setError('');
+                        }}
+                        className={`p-3 rounded-xl border text-left cursor-pointer transition ${
+                          selected ? 'border-[#FFB900] bg-[#FFB900]/10' : 'border-[#292D49]/60 bg-[#1B1F39]/60 hover:border-[#168BFF]'
+                        }`}
+                      >
+                        <div className="font-bold flex items-center justify-between">
+                          <span>{c.fantasy_name || c.name}</span>
+                          {selected && <CheckCircle2 className="w-4 h-4 text-[#FFB900]" />}
+                        </div>
+                        <div className="text-[11px] text-[#A0A7C0] mt-0.5">
+                          {c.cnpj || c.cpf || 'Sem documento'} · {c.city || 'Brasília'}/{c.state || 'DF'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -410,6 +575,12 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
                       className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
                     />
                   </div>
+                  <input
+                    value={customEq.notes}
+                    onChange={(e) => setCustomEq({ ...customEq, notes: e.target.value })}
+                    placeholder="Observação deste equipamento (ex: Box 2, cabo gasto...)"
+                    className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+                  />
                   <button
                     type="button"
                     onClick={addCustomEquipment}
@@ -425,20 +596,36 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
                 {form.equipments.length === 0 ? (
                   <div className="text-[#A0A7C0] text-[11px]">Nenhum equipamento vinculado ainda.</div>
                 ) : (
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     {form.equipments.map((eq, idx) => (
-                      <div key={idx} className="p-2.5 rounded-xl border border-[#292D49] flex items-center justify-between gap-2">
-                        <div>
-                          <span className="font-bold">{eq.model}</span>
-                          <span className="text-[#A0A7C0] ml-2">Série: {eq.serial_number || 'N/I'}</span>
+                      <div key={idx} className="p-2.5 rounded-xl border border-[#292D49] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold">{eq.model}</span>
+                            <span className="text-[#A0A7C0] ml-2">({eq.equipment_type || 'Equipamento'})</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setForm((p) => ({ ...p, equipments: p.equipments.filter((_, i) => i !== idx) }))}
+                            className="p-1 text-[#F04455] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setForm((p) => ({ ...p, equipments: p.equipments.filter((_, i) => i !== idx) }))}
-                          className="p-1 text-[#F04455] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            value={eq.serial_number || ''}
+                            onChange={(e) => updateLinkedEquipment(idx, 'serial_number', e.target.value)}
+                            placeholder="Nº de Série"
+                            className={`w-full px-2.5 py-1.5 rounded-lg border text-[11px] ${inputBg}`}
+                          />
+                          <input
+                            value={eq.notes || ''}
+                            onChange={(e) => updateLinkedEquipment(idx, 'notes', e.target.value)}
+                            placeholder="Observação específica deste equipamento..."
+                            className={`sm:col-span-2 w-full px-2.5 py-1.5 rounded-lg border text-[11px] ${inputBg}`}
+                          />
+                        </div>
                       </div>
                     ))}
                   </div>

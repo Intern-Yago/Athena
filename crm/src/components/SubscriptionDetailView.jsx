@@ -36,7 +36,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
   const [visitConflict, setVisitConflict] = useState(null);
   const [maintModal, setMaintModal] = useState(null);
   const [eqModal, setEqModal] = useState(false);
-  const [eqForm, setEqForm] = useState({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional' });
+  const [eqForm, setEqForm] = useState({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional', notes: '' });
   const [billingModal, setBillingModal] = useState(false);
   const [newBill, setNewBill] = useState({ amount: '', due_date: new Date().toISOString().slice(0, 10), payment_method: 'boleto', notes: '' });
   const [noteForm, setNoteForm] = useState({ title: '', content: '' });
@@ -528,6 +528,11 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                           <div className="text-[11px] text-[#A0A7C0] mt-1">
                             Tipo: {eq.equipment_type} · Série: {eq.serial_number || 'N/I'} · Próx. revisão: {eq.next_maintenance_date ? String(eq.next_maintenance_date).slice(0, 10) : '-'}
                           </div>
+                          {eq.notes && (
+                            <div className="text-[11px] text-[#FFB900]/90 mt-1">
+                              Obs.: {eq.notes}
+                            </div>
+                          )}
                         </div>
                         {!isTechOnly && (
                           <button type="button" onClick={() => handleUnlinkEquipment(eq.id)} className="p-1.5 rounded-lg text-[#F04455] hover:bg-[#F04455]/10 cursor-pointer" title="Remover vínculo">
@@ -812,6 +817,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
             <input required value={eqForm.model} onChange={(e) => setEqForm({ ...eqForm, model: e.target.value })} placeholder="Modelo (ex: MAH 1006) *" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
             <input value={eqForm.equipment_type} onChange={(e) => setEqForm({ ...eqForm, equipment_type: e.target.value })} placeholder="Tipo (ex: Elevador automotivo)" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
             <input value={eqForm.serial_number} onChange={(e) => setEqForm({ ...eqForm, serial_number: e.target.value })} placeholder="Número de Série" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <textarea rows={2} value={eqForm.notes || ''} onChange={(e) => setEqForm({ ...eqForm, notes: e.target.value })} placeholder="Observação deste equipamento (ex: Box 2, cabo gasto...)" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEqModal(false)} className="px-4 py-2 rounded-xl border border-[#292D49] cursor-pointer">Cancelar</button>
               <button type="submit" className="px-5 py-2 rounded-xl font-black bg-[#FFB900] text-[#080914] cursor-pointer">Vincular</button>
