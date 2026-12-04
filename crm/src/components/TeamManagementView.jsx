@@ -401,7 +401,8 @@ export default function TeamManagementView({ onOpenCreateModal }) {
               <tbody className={`divide-y ${isDark ? 'divide-slate-800/60' : 'divide-slate-100'}`}>
                 {filteredTeam.map(member => {
                   const isLocked = Boolean(member.isLocked);
-                  const isPending = member.status === 'pendente' || (!member.firstLoginAt && !member.lastLoginAt && member.role !== 'admin');
+                  const isPending = member.status === 'pendente' || Boolean(member.mustChangePassword || member.must_change_password);
+                  const overrideCount = Object.keys(member.permissions || {}).length;
                   const isCurrent = member.id === currentUser?.id;
                   const isDeleting = deleteConfirmId === member.id;
 
@@ -460,10 +461,17 @@ export default function TeamManagementView({ onOpenCreateModal }) {
 
                       {/* Cargo */}
                       <td className="py-3.5 px-4">
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border ${roleBadge.bg}`}>
-                          <ShieldCheck className="w-3 h-3" />
-                          <span>{roleBadge.label}</span>
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border ${roleBadge.bg}`}>
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>{roleBadge.label}</span>
+                          </span>
+                          {overrideCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                              +{overrideCount} {overrideCount === 1 ? 'exceção' : 'exceções'}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Aniversário */}
@@ -501,6 +509,17 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                       {/* Ações */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Botão explícito de Cargo & Acessos */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditUser(member)}
+                            className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25 flex items-center gap-1 transition cursor-pointer"
+                            title="Alterar cargo e liberar/bloquear acessos por sistema"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Acessos</span>
+                          </button>
+
                           {/* Editar Dados e Aniversário */}
                           <button
                             type="button"
