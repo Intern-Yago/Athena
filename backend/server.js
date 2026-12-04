@@ -1078,7 +1078,18 @@ app.use('/api/customer/orders-v2', authenticateToken, customerOrderRoutes);
 // ATHENA CRM & FUNIS (MÓDULO COMERCIAL DEDICADO)
 // -------------------------------------------------------------
 const crmRoutes = require('./crm/crmRoutes');
+const { handleKommoWebhook } = require('./crm/agentAgencyService');
 app.use('/api/crm', crmRoutes);
+
+// Webhook em tempo real do Kommo (message[add], talk[update], leads[add/status]) com debounce
+app.post('/api/webhooks/kommo', (req, res) => {
+  const secret = process.env.KOMMO_WEBHOOK_SECRET;
+  if (secret && req.query?.token !== secret && req.headers['x-webhook-secret'] !== secret) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  }
+  const result = handleKommoWebhook(req.body || {});
+  return res.status(200).json({ ok: true, ...result });
+});
 
 // -------------------------------------------------------------
 // ATHENA BLOG MODULE (MÓDULO DE CONTEÚDO, SEO & COMENTÁRIOS)

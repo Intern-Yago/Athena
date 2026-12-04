@@ -460,6 +460,88 @@ function phoneSuffix(p) {
   return String(p).replace(/\D/g, '').slice(-8);
 }
 
+const DDD_LOCATION_MAP = {
+  '11': { city: 'Grande São Paulo', state: 'SP' },
+  '12': { city: 'Vale do Paraíba / S. J. Campos', state: 'SP' },
+  '13': { city: 'Baixada Santista', state: 'SP' },
+  '14': { city: 'Bauru / Região', state: 'SP' },
+  '15': { city: 'Sorocaba / Região', state: 'SP' },
+  '16': { city: 'Ribeirão Preto / Região', state: 'SP' },
+  '17': { city: 'S. J. do Rio Preto / Região', state: 'SP' },
+  '18': { city: 'Presidente Prudente / Região', state: 'SP' },
+  '19': { city: 'Campinas / Região', state: 'SP' },
+  '21': { city: 'Grande Rio de Janeiro', state: 'RJ' },
+  '22': { city: 'Campos / Região dos Lagos', state: 'RJ' },
+  '24': { city: 'Volta Redonda / Petrópolis', state: 'RJ' },
+  '27': { city: 'Grande Vitória', state: 'ES' },
+  '28': { city: 'Cachoeiro de Itapemirim / Sul ES', state: 'ES' },
+  '31': { city: 'Grande Belo Horizonte', state: 'MG' },
+  '32': { city: 'Juiz de Fora / Zona da Mata', state: 'MG' },
+  '33': { city: 'Governador Valadares / Leste MG', state: 'MG' },
+  '34': { city: 'Uberlândia / Triângulo Mineiro', state: 'MG' },
+  '35': { city: 'Poços de Caldas / Sul MG', state: 'MG' },
+  '37': { city: 'Divinópolis / Centro-Oeste MG', state: 'MG' },
+  '38': { city: 'Montes Claros / Norte MG', state: 'MG' },
+  '41': { city: 'Grande Curitiba', state: 'PR' },
+  '42': { city: 'Ponta Grossa / Centro-Sul PR', state: 'PR' },
+  '43': { city: 'Londrina / Norte PR', state: 'PR' },
+  '44': { city: 'Maringá / Noroeste PR', state: 'PR' },
+  '45': { city: 'Cascavel / Foz do Iguaçu', state: 'PR' },
+  '46': { city: 'Francisco Beltrão / Sudoeste PR', state: 'PR' },
+  '47': { city: 'Joinville / Blumenau / Itajaí', state: 'SC' },
+  '48': { city: 'Grande Florianópolis / Criciúma', state: 'SC' },
+  '49': { city: 'Chapecó / Oeste SC', state: 'SC' },
+  '51': { city: 'Grande Porto Alegre', state: 'RS' },
+  '53': { city: 'Pelotas / Rio Grande', state: 'RS' },
+  '54': { city: 'Caxias do Sul / Passo Fundo', state: 'RS' },
+  '55': { city: 'Santa Maria / Fronteira RS', state: 'RS' },
+  '61': { city: 'Brasília / Entorno', state: 'DF' },
+  '62': { city: 'Goiânia / Anápolis / Região', state: 'GO' },
+  '63': { city: 'Palmas / Tocantins', state: 'TO' },
+  '64': { city: 'Rio Verde / Sul GO', state: 'GO' },
+  '65': { city: 'Grande Cuiabá', state: 'MT' },
+  '66': { city: 'Rondonópolis / Sinop / Norte MT', state: 'MT' },
+  '67': { city: 'Campo Grande / Mato Grosso do Sul', state: 'MS' },
+  '68': { city: 'Rio Branco / Acre', state: 'AC' },
+  '69': { city: 'Porto Velho / Rondônia', state: 'RO' },
+  '71': { city: 'Grande Salvador', state: 'BA' },
+  '73': { city: 'Ilhéus / Itabuna / Sul BA', state: 'BA' },
+  '74': { city: 'Juazeiro / Irecê / Norte BA', state: 'BA' },
+  '75': { city: 'Feira de Santana / Região', state: 'BA' },
+  '77': { city: 'Vitória da Conquista / Oeste BA', state: 'BA' },
+  '79': { city: 'Aracaju / Sergipe', state: 'SE' },
+  '81': { city: 'Grande Recife', state: 'PE' },
+  '82': { city: 'Maceió / Alagoas', state: 'AL' },
+  '83': { city: 'João Pessoa / Paraíba', state: 'PB' },
+  '84': { city: 'Natal / Rio Grande do Norte', state: 'RN' },
+  '85': { city: 'Grande Fortaleza', state: 'CE' },
+  '86': { city: 'Teresina / Norte PI', state: 'PI' },
+  '87': { city: 'Petrolina / Sertão PE', state: 'PE' },
+  '88': { city: 'Juazeiro do Norte / Sobral', state: 'CE' },
+  '89': { city: 'Picos / Sul PI', state: 'PI' },
+  '91': { city: 'Grande Belém', state: 'PA' },
+  '92': { city: 'Manaus / Região', state: 'AM' },
+  '93': { city: 'Santarém / Oeste PA', state: 'PA' },
+  '94': { city: 'Marabá / Carajás', state: 'PA' },
+  '95': { city: 'Boa Vista / Roraima', state: 'RR' },
+  '96': { city: 'Macapá / Amapá', state: 'AP' },
+  '97': { city: 'Interior do Amazonas', state: 'AM' },
+  '98': { city: 'Grande São Luís', state: 'MA' },
+  '99': { city: 'Imperatriz / Sul MA', state: 'MA' },
+};
+
+function inferLocationFromPhone(phone) {
+  if (!phone) return null;
+  let digits = String(phone).replace(/\D/g, '');
+  if (digits.startsWith('55') && digits.length >= 12 && digits.length <= 13) {
+    digits = digits.slice(2);
+  }
+  if (digits.length < 10 || digits.length > 11) return null;
+  const ddd = digits.slice(0, 2);
+  const entry = DDD_LOCATION_MAP[ddd];
+  return entry ? { ddd, ...entry } : null;
+}
+
 async function findOmieClientByPhoneOrDoc(phone, cnpjCpf) {
   if (!process.env.OMIE_APP_KEY) return null;
   try {
@@ -653,12 +735,13 @@ ${transcript}`,
     }
 
     // Match CRM customer by phone or extracted CNPJ/CPF
+    let matchedCustomer = null;
     let matchedCustomerId = null;
     const suffix = phoneSuffix(contactPhone);
     const cleanDoc = parsed.extracted_cnpj_cpf ? String(parsed.extracted_cnpj_cpf).replace(/\D/g, '') : '';
     if (suffix || cleanDoc) {
       const custRes = await crmPool.query(
-        `SELECT id FROM crm_customers
+        `SELECT id, name, city, state FROM crm_customers
          WHERE ($1 <> '' AND (
                   REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1
                   OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
@@ -670,7 +753,8 @@ ${transcript}`,
          LIMIT 1`,
         [cleanDoc, suffix]
       );
-      matchedCustomerId = custRes.rows[0]?.id || null;
+      matchedCustomer = custRes.rows[0] || null;
+      matchedCustomerId = matchedCustomer?.id || null;
     }
 
     // Match Omie client
@@ -692,13 +776,53 @@ ${transcript}`,
       ? parsed.attendance_status
       : (parsed.converted ? 'venda' : 'em_aberto');
 
+    const dddLoc = inferLocationFromPhone(contactPhone);
+    const cityParts = String(parsed.extracted_city || '').split('/');
+    const extractedCityClean = cityParts[0]?.trim() || '';
+    const extractedStateClean = cityParts[1]?.trim()?.slice(0, 2).toUpperCase() || '';
+    const cityVal = extractedCityClean || (dddLoc ? `${dddLoc.city} (est. DDD ${dddLoc.ddd})` : null);
+    const stateVal = extractedStateClean || dddLoc?.state || null;
+    if (dddLoc && !extractedCityClean) {
+      parsed.estimated_location = `${dddLoc.city}/${dddLoc.state} (DDD ${dddLoc.ddd})`;
+    }
+
+    // Se o cliente já existe no CRM (criado via Kommo ou com nome genérico/telefone), sincroniza nome alterado no Kommo e localização estimada
+    if (matchedCustomer) {
+      try {
+        const cleanContactName = String(contactName || '').trim();
+        const isGenericExistingName = !matchedCustomer.name || /^[\d\s()+-]+$/.test(matchedCustomer.name) || matchedCustomer.name === contactPhone;
+        const isValidNewName = cleanContactName && cleanContactName !== 'Desconhecido' && !/^[\d\s()+-]+$/.test(cleanContactName);
+        const shouldUpdateName = isValidNewName && cleanContactName !== matchedCustomer.name && (matchedCustomer.id.startsWith('cust_kommo_') || isGenericExistingName);
+
+        const shouldUpdateLoc = matchedCustomer.id.startsWith('cust_kommo_') && cityVal && (
+          extractedCityClean
+          || !matchedCustomer.city
+          || (matchedCustomer.city === 'Brasília' && matchedCustomer.state === 'DF' && dddLoc && dddLoc.ddd !== '61')
+        );
+
+        if (shouldUpdateName || shouldUpdateLoc) {
+          await crmPool.query(
+            `UPDATE crm_customers
+             SET name = COALESCE($2, name),
+                 city = COALESCE($3, city),
+                 state = COALESCE($4, state),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [
+              matchedCustomer.id,
+              shouldUpdateName ? cleanContactName : null,
+              shouldUpdateLoc ? cityVal : null,
+              shouldUpdateLoc ? stateVal : null,
+            ]
+          );
+        }
+      } catch (_) {}
+    }
+
     // Se for Lead Comercial e ainda não existir no CRM interno, cria automaticamente salvando telefone e notas
     if (!matchedCustomerId && category === 'lead_comercial' && (contactName || contactPhone)) {
       try {
         const newCustId = `cust_kommo_${crypto.randomBytes(5).toString('hex')}`;
-        const cityParts = String(parsed.extracted_city || '').split('/');
-        const cityVal = cityParts[0]?.trim() || 'Brasília';
-        const stateVal = cityParts[1]?.trim()?.slice(0, 2) || 'DF';
         const cnpjVal = cleanDoc.length === 14 ? cleanDoc : null;
         const cpfVal = cleanDoc.length === 11 ? cleanDoc : null;
         const initNotes = `Origem: Kommo Talk #${tk.talk_id}${parsed.traffic_source ? ` | Tráfego: ${parsed.traffic_source}` : ''}\n${parsed.omie_note || parsed.crm_detailed_note || ''}`.trim();
@@ -1214,6 +1338,99 @@ async function getKommoConsolidatedReport() {
   };
 }
 
+const kommoWebhookTimers = new Map();
+const KOMMO_WEBHOOK_DEBOUNCE_MS = Math.max(10_000, Number(process.env.KOMMO_WEBHOOK_DEBOUNCE_MS) || 5 * 60 * 1000);
+
+async function resolveTalkIdsFromLead(leadId) {
+  try {
+    const tokens = await getKommoTokens();
+    const res = await kommoFetch(tokens, `/talks?limit=10`);
+    const talks = res?._embedded?.talks || [];
+    return talks
+      .filter((t) => String(t.entity_id) === String(leadId))
+      .map((t) => Number(t.talk_id))
+      .filter(Boolean);
+  } catch (err) {
+    console.warn(`[Kommo Webhook] Falha ao buscar talks do lead #${leadId}:`, err.message);
+    return [];
+  }
+}
+
+function scheduleKommoTalkAnalysis(talkId, delayMs, reason) {
+  const key = `talk:${talkId}`;
+  if (kommoWebhookTimers.has(key)) {
+    clearTimeout(kommoWebhookTimers.get(key));
+  }
+  const timer = setTimeout(async () => {
+    kommoWebhookTimers.delete(key);
+    try {
+      console.log(`[Kommo Webhook] Executando kommo_analyzer para Talk #${talkId} (${reason})...`);
+      await runAgent('kommo_analyzer', { triggerType: 'webhook', targetTalkId: Number(talkId), force: false });
+    } catch (err) {
+      console.error(`[Kommo Webhook] Erro ao analisar Talk #${talkId}:`, err.message);
+    }
+  }, delayMs);
+  kommoWebhookTimers.set(key, timer);
+}
+
+function handleKommoWebhook(payload = {}) {
+  const talkTargets = new Map(); // talkId -> { delayMs, reason }
+  const leadTargets = new Set();
+
+  const asArr = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
+
+  for (const ev of [...asArr(payload?.talk?.add), ...asArr(payload?.talk?.update)]) {
+    const tid = Number(ev?.talk_id || ev?.id);
+    if (!tid) continue;
+    const isClosed = String(ev?.status || '').toLowerCase() === 'closed' || Boolean(ev?.is_closed);
+    talkTargets.set(tid, {
+      delayMs: isClosed ? 10_000 : KOMMO_WEBHOOK_DEBOUNCE_MS,
+      reason: isClosed ? 'talk_closed' : 'talk_update',
+    });
+  }
+
+  for (const ev of asArr(payload?.message?.add)) {
+    const tid = Number(ev?.talk_id);
+    const lid = Number(ev?.entity_id || ev?.element_id);
+    if (tid) {
+      if (!talkTargets.has(tid)) {
+        talkTargets.set(tid, { delayMs: KOMMO_WEBHOOK_DEBOUNCE_MS, reason: 'message_add' });
+      }
+    } else if (lid) {
+      leadTargets.add(lid);
+    }
+  }
+
+  for (const ev of [...asArr(payload?.leads?.add), ...asArr(payload?.leads?.status), ...asArr(payload?.leads?.update)]) {
+    const lid = Number(ev?.id);
+    if (lid) leadTargets.add(lid);
+  }
+
+  const queuedTalks = [];
+  for (const [tid, info] of talkTargets.entries()) {
+    scheduleKommoTalkAnalysis(tid, info.delayMs, info.reason);
+    queuedTalks.push({ talkId: tid, delayMs: info.delayMs, reason: info.reason });
+  }
+
+  const queuedLeads = [...leadTargets];
+  if (queuedLeads.length > 0) {
+    for (const lid of queuedLeads) {
+      const key = `lead:${lid}`;
+      if (kommoWebhookTimers.has(key)) clearTimeout(kommoWebhookTimers.get(key));
+      const timer = setTimeout(async () => {
+        kommoWebhookTimers.delete(key);
+        const tids = await resolveTalkIdsFromLead(lid);
+        for (const tid of tids) {
+          scheduleKommoTalkAnalysis(tid, 1000, `lead_${lid}`);
+        }
+      }, KOMMO_WEBHOOK_DEBOUNCE_MS);
+      kommoWebhookTimers.set(key, timer);
+    }
+  }
+
+  return { queuedTalks, queuedLeads, debounceMs: KOMMO_WEBHOOK_DEBOUNCE_MS };
+}
+
 module.exports = {
   listAgents,
   getAgent,
@@ -1224,4 +1441,5 @@ module.exports = {
   runAgent,
   startAgencyScheduler,
   getKommoConsolidatedReport,
+  handleKommoWebhook,
 };
