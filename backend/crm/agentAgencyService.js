@@ -619,9 +619,11 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       ? `\n\nATENÇÃO MULTIMODAL: ${mediaParts.length} mídia(s) (áudio/imagem/vídeo) foram anexadas na mesma ordem dos marcadores [ÁUDIO #N]/[IMAGEM #N]/[VÍDEO #N]. Ouça os áudios e analise as imagens/vídeos para extrair o equipamento discutido, dúvidas e resumo real da conversa.`
       : '';
 
+    const statusReplyHint = `\nREGRA DE STATUS DO WHATSAPP: Se o cliente mandar do nada uma pergunta curta e isolada de preço/disponibilidade (ex.: "tá quanto", "quanto custa", "qual valor", "ainda tem?") após horas/dias sem conversa e sem citar o produto, NÃO assuma que é sobre o equipamento antigo — sinalize no crm_detailed_note (e opcionalmente em improvements) que "a mensagem possivelmente veio de resposta a Status do WhatsApp (requer conferência direta no WhatsApp)".`;
+
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}${mediaHint}
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}${mediaHint}${statusReplyHint}
 
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
