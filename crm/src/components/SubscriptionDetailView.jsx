@@ -39,6 +39,8 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
   const [eqModal, setEqModal] = useState(false);
   const [editingEqId, setEditingEqId] = useState(null);
   const [equipmentTypes, setEquipmentTypes] = useState(['Elevador automotivo', 'Rampa', 'Balanceador']);
+  const [eqSuggestions, setEqSuggestions] = useState([]);
+  const [showEqSuggestions, setShowEqSuggestions] = useState(false);
   const [eqForm, setEqForm] = useState({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional', notes: '' });
   const [billingModal, setBillingModal] = useState(false);
   const [newBill, setNewBill] = useState({ amount: '', due_date: new Date().toISOString().slice(0, 10), payment_method: 'boleto', notes: '' });
@@ -237,6 +239,24 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
       showMsg(err.message, 'error');
     }
   };
+
+  useEffect(() => {
+    if (!eqModal || !showEqSuggestions) return;
+    const q = String(eqForm.model || '').trim();
+    if (q.length < 2) {
+      setEqSuggestions([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      fetch(`${API_BASE_URL}/crm/equipments?search=${encodeURIComponent(q)}&limit=8`, { headers: getAuthHeaders() })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success) setEqSuggestions(d.equipments || d.data || []);
+        })
+        .catch(() => {});
+    }, 200);
+    return () => clearTimeout(t);
+  }, [eqForm.model, eqModal, showEqSuggestions, API_BASE_URL, getAuthHeaders]);
 
   const openEditEquipmentModal = (eq) => {
     setEditingEqId(eq.id);
@@ -935,7 +955,43 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
               <h3 className="font-black text-base">{editingEqId ? 'Editar Equipamento & Observação' : 'Vincular Equipamento'}</h3>
               <button type="button" onClick={() => { setEqModal(false); setEditingEqId(null); }} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <input required value={eqForm.model} onChange={(e) => setEqForm({ ...eqForm, model: e.target.value })} placeholder="Modelo (ex: MAH 1006) *" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <div className="relative">
+              <input
+                required
+                value={eqForm.model}
+                onChange={(e) => {
+                  setEqForm({ ...eqForm, model: e.target.value, equipment_id: undefined });
+                  setShowEqSuggestions(true);
+                }}
+                onFocus={() => setShowEqSuggestions(true)}
+                placeholder="Modelo (digite para buscar no Catálogo Athena, ex: MAH 1006) *"
+                className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+              />
+              {showEqSuggestions && eqSuggestions.length > 0 && (
+                <div className={`absolute left-0 right-0 top-full mt-1 z-20 max-h-48 overflow-y-auto rounded-xl border shadow-xl ${cardBg}`}>
+                  {eqSuggestions.map((sug) => (
+                    <button
+                      key={sug.id}
+                      type="button"
+                      onClick={() => {
+                        setEqForm((prev) => ({
+                          ...prev,
+                          equipment_id: sug.id,
+                          model: sug.name,
+                          serial_number: prev.serial_number || sug.sku || '',
+                        }));
+                        setShowEqSuggestions(false);
+                        setEqSuggestions([]);
+                      }}
+                      className="w-full px-3 py-2 text-left hover:bg-[#168BFF]/15 border-b border-[#292D49]/40 last:border-b-0 cursor-pointer"
+                    >
+                      <div className="font-bold text-[11px] truncate">{sug.name}</div>
+                      <div className="text-[10px] text-[#A0A7C0]">SKU: {sug.sku || '-'}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <EquipmentTypeSelect
               value={eqForm.equipment_type}
               onChange={(val) => setEqForm({ ...eqForm, equipment_type: val })}
