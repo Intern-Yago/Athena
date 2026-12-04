@@ -1083,6 +1083,7 @@ const { handleKommoWebhook } = require('./crm/agentAgencyService');
 app.use('/api/crm', crmRoutes);
 
 // Webhook em tempo real do Kommo (message[add], talk[update], leads[add/status]) com debounce
+app.get('/api/webhooks/kommo', (req, res) => res.status(200).json({ ok: true, status: 'kommo-webhook-ready' }));
 app.post('/api/webhooks/kommo', (req, res) => {
   const secret = process.env.KOMMO_WEBHOOK_SECRET;
   if (secret && req.query?.token !== secret && req.headers['x-webhook-secret'] !== secret) {
