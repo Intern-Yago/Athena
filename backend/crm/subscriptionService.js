@@ -465,6 +465,13 @@ async function createSubscription(data = {}, actor = {}) {
           ]
         );
         addedEquipments.push(eqRows[0]);
+        if (eq.notes && eq.notes.trim()) {
+          await client.query(
+            `INSERT INTO subscription_notes (id, subscription_id, subscription_equipment_id, title, content, author_name, author_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [genId('snote'), subId, eqRows[0].id, 'Observação inicial', eq.notes.trim(), actor.name || 'Equipe Athena', actor.id || null]
+          );
+        }
       }
     }
 
@@ -593,6 +600,13 @@ async function addSubscriptionEquipment(subscriptionId, data = {}, actor = {}) {
   );
   await logAudit(crmPool, subscriptionId, 'equipamento_vinculado', actor, { model: data.model, serial_number: data.serial_number });
   if (data.equipment_type) ensureEquipmentType(data.equipment_type).catch(() => {});
+  if (data.notes && data.notes.trim() && rows[0]?.id) {
+    await crmPool.query(
+      `INSERT INTO subscription_notes (id, subscription_id, subscription_equipment_id, title, content, author_name, author_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [genId('snote'), subscriptionId, rows[0].id, 'Observação inicial', data.notes.trim(), actor.name || 'Equipe Athena', actor.id || null]
+    ).catch(() => {});
+  }
   return rows[0];
 }
 
@@ -1019,11 +1033,21 @@ async function updateBilling(billingId, data = {}, actor = {}) {
 // ==========================================
 
 async function createNote(subscriptionId, data = {}, actor = {}) {
-  if (!data.title?.trim() || !data.content?.trim()) throw new Error('Título e conteúdo são obrigatórios.');
+  const content = String(data.content || '').trim();
+  const title = String(data.title || (data.subscription_equipment_id ? 'Observação do Equipamento' : '')).trim();
+  if (!title || !content) throw new Error('Título e conteúdo são obrigatórios.');
   const { rows } = await crmPool.query(
-    `INSERT INTO subscription_notes (id, subscription_id, title, content, author_name, author_id)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [genId('snote'), subscriptionId, data.title.trim(), data.content.trim(), actor.name || 'Equipe Athena', actor.id || null]
+    `INSERT INTO subscription_notes (id, subscription_id, subscription_equipment_id, title, content, author_name, author_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [
+      genId('snote'),
+      subscriptionId,
+      data.subscription_equipment_id || null,
+      title,
+      content,
+      actor.name || 'Equipe Athena',
+      actor.id || null,
+    ]
   );
   return rows[0];
 }

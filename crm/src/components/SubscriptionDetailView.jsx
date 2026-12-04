@@ -43,6 +43,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
   const [billingModal, setBillingModal] = useState(false);
   const [newBill, setNewBill] = useState({ amount: '', due_date: new Date().toISOString().slice(0, 10), payment_method: 'boleto', notes: '' });
   const [noteForm, setNoteForm] = useState({ title: '', content: '' });
+  const [eqNoteDrafts, setEqNoteDrafts] = useState({});
   const [docForm, setDocForm] = useState({ doc_type: 'contrato', title: '', file_url: '' });
   const [uploadingDoc, setUploadingDoc] = useState(false);
 
@@ -320,6 +321,37 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
     await loadDetail();
   };
 
+  const handleAddEquipmentNote = async (eqId) => {
+    const content = String(eqNoteDrafts[eqId] || '').trim();
+    if (!content) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/subscriptions/${subscriptionId}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          subscription_equipment_id: eqId,
+          title: 'Observação do Equipamento',
+          content,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Erro ao adicionar observação');
+      setEqNoteDrafts((prev) => ({ ...prev, [eqId]: '' }));
+      showMsg('Observação adicionada ao histórico do equipamento!');
+      await loadDetail();
+    } catch (err) {
+      showMsg(err.message, 'error');
+    }
+  };
+
+  const handleDeleteEquipmentNote = async (noteId) => {
+    await fetch(`${API_BASE_URL}/crm/subscriptions/notes/${noteId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    await loadDetail();
+  };
+
   const handleUploadDocFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -547,38 +579,89 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                 {(detail.equipments || []).length === 0 ? (
                   <div className="text-[#A0A7C0] py-6 text-center">Nenhum equipamento vinculado.</div>
                 ) : (
-                  <div className="space-y-2">
-                    {detail.equipments.map((eq) => (
-                      <div key={eq.id} className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${subCardBg}`}>
-                        <div>
-                          <div className="font-black text-sm flex items-center gap-2">
-                            <Cpu className="w-3.5 h-3.5 text-[#FFB900]" />
-                            <span>{eq.model}</span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#00D69A]/15 text-[#00D69A]">{eq.operational_status}</span>
-                          </div>
-                          <div className="text-[11px] text-[#A0A7C0] mt-1">
-                            Tipo: {eq.equipment_type} · Série: {eq.serial_number || 'N/I'} · Próx. revisão: {eq.next_maintenance_date ? String(eq.next_maintenance_date).slice(0, 10) : '-'}
-                          </div>
-                          {eq.notes && (
-                            <div className="text-[11px] text-[#FFB900]/90 mt-1">
-                              Obs.: {eq.notes}
+                  <div className="space-y-3">
+                    {detail.equipments.map((eq) => {
+                      const eqHistoryNotes = (detail.notes || []).filter((n) => n.subscription_equipment_id === eq.id);
+                      return (
+                        <div key={eq.id} className={`p-3.5 rounded-xl border space-y-2.5 ${subCardBg}`}>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                              <div className="font-black text-sm flex items-center gap-2">
+                                <Cpu className="w-3.5 h-3.5 text-[#FFB900]" />
+                                <span>{eq.model}</span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#00D69A]/15 text-[#00D69A]">{eq.operational_status}</span>
+                              </div>
+                              <div className="text-[11px] text-[#A0A7C0] mt-1">
+                                Tipo: {eq.equipment_type} · Série: {eq.serial_number || 'N/I'} · Próx. revisão: {eq.next_maintenance_date ? String(eq.next_maintenance_date).slice(0, 10) : '-'}
+                              </div>
                             </div>
-                          )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {perms.canAccessTechnical && (
+                                <button type="button" onClick={() => openEditEquipmentModal(eq)} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#168BFF]/15 text-[#168BFF] hover:bg-[#168BFF]/25 flex items-center gap-1 cursor-pointer" title="Editar dados do equipamento">
+                                  <Edit2 className="w-3 h-3" /> Editar
+                                </button>
+                              )}
+                              {!isTechOnly && (
+                                <button type="button" onClick={() => handleUnlinkEquipment(eq.id)} className="p-1.5 rounded-lg text-[#F04455] hover:bg-[#F04455]/10 cursor-pointer" title="Remover vínculo">
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Histórico de Observações do Equipamento */}
+                          <div className="pt-2 border-t border-[#292D49]/50 space-y-1.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-[#A0A7C0]">
+                              Histórico de Observações ({eqHistoryNotes.length + (eq.notes && !eqHistoryNotes.some((n) => n.content === eq.notes) ? 1 : 0)})
+                            </div>
+                            {eq.notes && !eqHistoryNotes.some((n) => n.content === eq.notes) && (
+                              <div className="p-2 rounded-lg bg-[#080914]/50 border border-[#292D49]/50 text-[11px]">
+                                <span className="text-[#FFB900] font-bold">Obs. inicial: </span>
+                                <span>{eq.notes}</span>
+                              </div>
+                            )}
+                            {eqHistoryNotes.map((n) => (
+                              <div key={n.id} className="p-2 rounded-lg bg-[#080914]/50 border border-[#292D49]/50 flex items-start justify-between gap-2 text-[11px]">
+                                <div>
+                                  <div className="text-[10px] text-[#A0A7C0]">
+                                    {n.created_at ? new Date(n.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''} · <span className="font-bold text-[#FFB900]">{n.author_name || 'Equipe Athena'}</span>
+                                  </div>
+                                  <div className="mt-0.5">{n.content}</div>
+                                </div>
+                                {!isTechOnly && (
+                                  <button type="button" onClick={() => handleDeleteEquipmentNote(n.id)} className="p-1 text-[#F04455]/80 hover:text-[#F04455] cursor-pointer" title="Excluir observação">
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            {perms.canAccessTechnical && (
+                              <div className="flex gap-1.5 pt-1">
+                                <input
+                                  value={eqNoteDrafts[eq.id] || ''}
+                                  onChange={(e) => setEqNoteDrafts((prev) => ({ ...prev, [eq.id]: e.target.value }))}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleAddEquipmentNote(eq.id);
+                                    }
+                                  }}
+                                  placeholder="Adicionar nova observação ao histórico deste equipamento..."
+                                  className={`flex-1 px-2.5 py-1.5 rounded-lg border text-[11px] ${inputBg}`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddEquipmentNote(eq.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-[#FFB900] text-[#080914] font-black text-[11px] shrink-0 cursor-pointer"
+                                >
+                                  + Obs.
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {perms.canAccessTechnical && (
-                            <button type="button" onClick={() => openEditEquipmentModal(eq)} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#168BFF]/15 text-[#168BFF] hover:bg-[#168BFF]/25 flex items-center gap-1 cursor-pointer" title="Editar equipamento e observação">
-                              <Edit2 className="w-3 h-3" /> Editar / Obs.
-                            </button>
-                          )}
-                          {!isTechOnly && (
-                            <button type="button" onClick={() => handleUnlinkEquipment(eq.id)} className="p-1.5 rounded-lg text-[#F04455] hover:bg-[#F04455]/10 cursor-pointer" title="Remover vínculo">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

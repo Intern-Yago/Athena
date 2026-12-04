@@ -472,6 +472,7 @@ async function initCrmSchema() {
       CREATE TABLE IF NOT EXISTS subscription_notes (
         id VARCHAR(64) PRIMARY KEY,
         subscription_id VARCHAR(64) NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+        subscription_equipment_id VARCHAR(64) REFERENCES subscription_equipment(id) ON DELETE CASCADE,
         title VARCHAR(180) NOT NULL,
         content TEXT NOT NULL,
         author_name VARCHAR(120),
@@ -479,6 +480,7 @@ async function initCrmSchema() {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+      ALTER TABLE subscription_notes ADD COLUMN IF NOT EXISTS subscription_equipment_id VARCHAR(64) REFERENCES subscription_equipment(id) ON DELETE CASCADE;
 
       CREATE TABLE IF NOT EXISTS subscription_documents (
         id VARCHAR(64) PRIMARY KEY,
