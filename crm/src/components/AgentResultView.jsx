@@ -103,13 +103,21 @@ export default function AgentResultView({ agentType, output, isDark }) {
                       }[p.conversation_category] || p.conversation_category)}
                     </span>
                   )}
-                  <span className={`px-2 py-0.5 rounded-full border ${
-                    p.converted
-                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                      : 'bg-slate-500/15 text-slate-400 border-slate-500/30'
-                  }`}>
-                    {p.converted ? 'Convertido / Venda' : 'Em aberto'}
-                  </span>
+                  {(() => {
+                    const out = p.attendance_status || (p.converted ? 'venda' : 'em_aberto');
+                    const outMeta = out === 'venda'
+                      ? { label: 'Convertido / Venda', cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' }
+                      : out === 'follow_up'
+                        ? { label: 'Follow-up Futuro', cls: 'bg-purple-500/15 text-purple-400 border-purple-500/30' }
+                        : out === 'finalizado'
+                          ? { label: 'Atendimento Finalizado', cls: 'bg-slate-500/20 text-slate-300 border-slate-500/30' }
+                          : { label: 'Em aberto', cls: 'bg-amber-500/15 text-amber-400 border-amber-500/30' };
+                    return (
+                      <span className={`px-2 py-0.5 rounded-full border ${outMeta.cls}`}>
+                        {outMeta.label}
+                      </span>
+                    );
+                  })()}
                   {item.modelUsed && (
                     <span className="px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/30 flex items-center gap-1">
                       <Cpu className="w-2.5 h-2.5" />

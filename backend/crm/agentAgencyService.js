@@ -633,6 +633,12 @@ IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um des
 - "suporte_assistencia": assistência técnica, garantia, manutenção. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
 - "parceria_outros": outros contatos não comerciais.
 
+Inclua também o campo "attendance_status" com exatamente um destes valores:
+- "venda": venda fechada / pagamento confirmado
+- "follow_up": atendimento concluído com interesse futuro / agendamento ou contato futuro (ex.: curso previsto para 2027, orçamento para retorno futuro)
+- "finalizado": atendimento já encerrado/resolvido sem venda pendente
+- "em_aberto": conversa ativa ou aguardando resposta imediata
+
 TRANSCRIÇÃO:
 ${transcript}`,
       modelChain: agent.model_chain,
@@ -680,7 +686,44 @@ ${transcript}`,
       }
     }
 
-    // Write CRM customer history note if matched
+    // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
+    const category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
+    parsed.conversation_category = category;
+    const validOutcomes = new Set(['venda', 'follow_up', 'finalizado', 'em_aberto']);
+    parsed.attendance_status = validOutcomes.has(parsed.attendance_status)
+      ? parsed.attendance_status
+      : (parsed.converted ? 'venda' : 'em_aberto');
+
+    // Se for Lead Comercial e ainda não existir no CRM interno, cria automaticamente salvando telefone e notas
+    if (!matchedCustomerId && category === 'lead_comercial' && (contactName || contactPhone)) {
+      try {
+        const newCustId = `cust_kommo_${crypto.randomBytes(5).toString('hex')}`;
+        const cityParts = String(parsed.extracted_city || '').split('/');
+        const cityVal = cityParts[0]?.trim() || 'Brasília';
+        const stateVal = cityParts[1]?.trim()?.slice(0, 2) || 'DF';
+        const cnpjVal = cleanDoc.length === 14 ? cleanDoc : null;
+        const cpfVal = cleanDoc.length === 11 ? cleanDoc : null;
+        const initNotes = `Origem: Kommo Talk #${tk.talk_id}\n${parsed.omie_note || parsed.crm_detailed_note || ''}`.trim();
+        await crmPool.query(
+          `INSERT INTO crm_customers (id, name, cpf, cnpj, phone, city, state, pipeline_stage, notes, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())`,
+          [
+            newCustId,
+            contactName || contactPhone,
+            cpfVal,
+            cnpjVal,
+            contactPhone || null,
+            cityVal,
+            stateVal,
+            parsed.converted ? 'cliente_ativo' : 'lead',
+            initNotes,
+          ]
+        );
+        matchedCustomerId = newCustId;
+      } catch (_) {}
+    }
+
+    // Write CRM customer history note if matched (or newly created)
     if (cfg.auto_write_crm_notes !== false && matchedCustomerId && parsed.crm_detailed_note) {
       const histId = `hist_kommo_${tk.talk_id}_${lastMsgTs}`;
       await crmPool.query(
@@ -696,15 +739,12 @@ ${transcript}`,
             summary: parsed.crm_detailed_note,
             omie_note: parsed.omie_note,
             converted: Boolean(parsed.converted),
+            attendance_status: parsed.attendance_status,
             estimated_total: parsed.estimated_total ?? null,
           }),
         ]
       );
     }
-
-    // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
-    const category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
-    parsed.conversation_category = category;
     let kommoTagApplied = null;
     if (cfg.auto_tag_kommo_leads !== false && tk.entity_id) {
       try {
@@ -1139,6 +1179,7 @@ async function getKommoConsolidatedReport() {
       contactName: a.contactName || `Talk #${r.talk_id}`,
       contactPhone: a.contactPhone || null,
       category,
+      attendance_status: a.attendance_status || (a.converted ? 'venda' : 'em_aberto'),
       kommoTagApplied: a.kommoTagApplied || null,
       converted: Boolean(a.converted),
       first_response_seconds: a.first_response_seconds ?? null,

@@ -820,17 +820,21 @@ export default function AgentAgencyView({
                                 >
                                   {(CATEGORY_BADGES[item.category] || CATEGORY_BADGES.lead_comercial).label}
                                 </span>
-                                {item.category === 'lead_comercial' && (
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                      item.converted
-                                        ? 'bg-emerald-500/15 text-emerald-400'
-                                        : 'bg-amber-500/15 text-amber-400'
-                                    }`}
-                                  >
-                                    {item.converted ? 'Venda' : 'Em aberto'}
-                                  </span>
-                                )}
+                                {item.category === 'lead_comercial' && (() => {
+                                  const out = item.attendance_status || (item.converted ? 'venda' : 'em_aberto');
+                                  const outMeta = out === 'venda'
+                                    ? { label: 'Venda', cls: 'bg-emerald-500/15 text-emerald-400' }
+                                    : out === 'follow_up'
+                                      ? { label: 'Follow-up', cls: 'bg-purple-500/15 text-purple-400' }
+                                      : out === 'finalizado'
+                                        ? { label: 'Finalizado', cls: 'bg-slate-500/20 text-slate-300' }
+                                        : { label: 'Em aberto', cls: 'bg-amber-500/15 text-amber-400' };
+                                  return (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${outMeta.cls}`}>
+                                      {outMeta.label}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                             </td>
                             <td className="p-3 font-mono">{fmtDur(item.first_response_seconds)}</td>
