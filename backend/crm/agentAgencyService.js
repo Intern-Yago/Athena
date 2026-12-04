@@ -793,7 +793,7 @@ ${transcript}`,
     }
 
     // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
-    const isExplicitSupplierContact = /\b(promotor|representante|fornecedor)\b/i.test(contactName || '') || /katy\s+mahovi/i.test(contactName || '');
+    const isExplicitSupplierContact = /\b(promotor|representante|fornecedor)\b/i.test(contactName || '') || /katy\s+mahovi|ana\s+paula\s+arruda|ana\s+mahovi/i.test(contactName || '');
     let category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
     if (isExplicitSupplierContact) {
       category = 'fornecedor';
