@@ -470,7 +470,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                 { id: 'assinatura', label: 'Assinatura' },
                 { id: 'equipamentos', label: `Equipamentos (${detail.equipments?.length || 0})` },
                 ...(perms.canAccessTechnical ? [{ id: 'historico', label: `Histórico Técnico (${detail.maintenance_records?.length || 0})` }] : []),
-                { id: 'anotacoes', label: `Anotações (${detail.notes?.length || 0})` },
+                { id: 'anotacoes', label: `Anotações (${(detail.notes || []).filter((n) => !n.subscription_equipment_id).length})` },
                 { id: 'documentos', label: `Documentos (${detail.documents?.length || 0})` },
               ].map((t) => (
                 <button
@@ -601,7 +601,27 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                 ) : (
                   <div className="space-y-3">
                     {detail.equipments.map((eq) => {
-                      const eqHistoryNotes = (detail.notes || []).filter((n) => n.subscription_equipment_id === eq.id);
+                      const eqNotes = (detail.notes || []).filter((n) => n.subscription_equipment_id === eq.id);
+                      const eqMaints = (detail.maintenance_records || []).filter((r) => r.subscription_equipment_id === eq.id);
+                      const timeline = [
+                        ...eqNotes.map((n) => ({
+                          kind: 'note',
+                          id: n.id,
+                          date: n.created_at,
+                          author: n.author_name || 'Equipe Athena',
+                          content: n.content,
+                        })),
+                        ...eqMaints.map((r) => ({
+                          kind: 'maint',
+                          id: r.id,
+                          date: r.performed_at,
+                          author: r.technician_name || 'Técnico',
+                          maintType: r.maintenance_type,
+                          content: r.description,
+                          parts: r.parts_used,
+                        })),
+                      ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
                       return (
                         <div key={eq.id} className={`p-3.5 rounded-xl border space-y-2.5 ${subCardBg}`}>
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -617,9 +637,19 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                               {perms.canAccessTechnical && (
-                                <button type="button" onClick={() => openEditEquipmentModal(eq)} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#168BFF]/15 text-[#168BFF] hover:bg-[#168BFF]/25 flex items-center gap-1 cursor-pointer" title="Editar dados do equipamento">
-                                  <Edit2 className="w-3 h-3" /> Editar
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMaintModal({ maintenance_type: 'preventiva', description: '', diagnosis: '', parts_used: '', services_performed: '', subscription_equipment_id: eq.id })}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#00D69A]/15 text-[#00D69A] hover:bg-[#00D69A]/25 flex items-center gap-1 cursor-pointer"
+                                    title="Registrar manutenção neste equipamento"
+                                  >
+                                    <Wrench className="w-3 h-3" /> + Manutenção
+                                  </button>
+                                  <button type="button" onClick={() => openEditEquipmentModal(eq)} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#168BFF]/15 text-[#168BFF] hover:bg-[#168BFF]/25 flex items-center gap-1 cursor-pointer" title="Editar dados do equipamento">
+                                    <Edit2 className="w-3 h-3" /> Editar
+                                  </button>
+                                </>
                               )}
                               {!isTechOnly && (
                                 <button type="button" onClick={() => handleUnlinkEquipment(eq.id)} className="p-1.5 rounded-lg text-[#F04455] hover:bg-[#F04455]/10 cursor-pointer" title="Remover vínculo">
@@ -629,27 +659,32 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                             </div>
                           </div>
 
-                          {/* Histórico de Observações do Equipamento */}
+                          {/* Histórico Unificado do Equipamento (Observações + Manutenções) */}
                           <div className="pt-2 border-t border-[#292D49]/50 space-y-1.5">
                             <div className="text-[10px] font-bold uppercase tracking-wide text-[#A0A7C0]">
-                              Histórico de Observações ({eqHistoryNotes.length + (eq.notes && !eqHistoryNotes.some((n) => n.content === eq.notes) ? 1 : 0)})
+                              Histórico do Equipamento ({timeline.length + (eq.notes && !eqNotes.some((n) => n.content === eq.notes) ? 1 : 0)})
                             </div>
-                            {eq.notes && !eqHistoryNotes.some((n) => n.content === eq.notes) && (
+                            {eq.notes && !eqNotes.some((n) => n.content === eq.notes) && (
                               <div className="p-2 rounded-lg bg-[#080914]/50 border border-[#292D49]/50 text-[11px]">
                                 <span className="text-[#FFB900] font-bold">Obs. inicial: </span>
                                 <span>{eq.notes}</span>
                               </div>
                             )}
-                            {eqHistoryNotes.map((n) => (
-                              <div key={n.id} className="p-2 rounded-lg bg-[#080914]/50 border border-[#292D49]/50 flex items-start justify-between gap-2 text-[11px]">
+                            {timeline.map((item) => (
+                              <div key={`${item.kind}-${item.id}`} className="p-2 rounded-lg bg-[#080914]/50 border border-[#292D49]/50 flex items-start justify-between gap-2 text-[11px]">
                                 <div>
-                                  <div className="text-[10px] text-[#A0A7C0]">
-                                    {n.created_at ? new Date(n.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''} · <span className="font-bold text-[#FFB900]">{n.author_name || 'Equipe Athena'}</span>
+                                  <div className="text-[10px] text-[#A0A7C0] flex items-center gap-1.5 flex-wrap">
+                                    <span className={`px-1.5 py-0.5 rounded font-bold uppercase text-[9px] ${item.kind === 'maint' ? 'bg-[#00D69A]/15 text-[#00D69A]' : 'bg-[#FFB900]/15 text-[#FFB900]'}`}>
+                                      {item.kind === 'maint' ? `Manutenção · ${item.maintType || ''}` : 'Observação'}
+                                    </span>
+                                    <span>{item.date ? new Date(item.date).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''}</span>
+                                    <span>· <strong className="text-white">{item.author}</strong></span>
                                   </div>
-                                  <div className="mt-0.5">{n.content}</div>
+                                  <div className="mt-0.5">{item.content}</div>
+                                  {item.parts && <div className="text-[10px] text-[#A0A7C0] mt-0.5">Peças: {item.parts}</div>}
                                 </div>
-                                {!isTechOnly && (
-                                  <button type="button" onClick={() => handleDeleteEquipmentNote(n.id)} className="p-1 text-[#F04455]/80 hover:text-[#F04455] cursor-pointer" title="Excluir observação">
+                                {item.kind === 'note' && !isTechOnly && (
+                                  <button type="button" onClick={() => handleDeleteEquipmentNote(item.id)} className="p-1 text-[#F04455]/80 hover:text-[#F04455] cursor-pointer" title="Excluir observação">
                                     <Trash2 className="w-3 h-3" />
                                   </button>
                                 )}
@@ -729,7 +764,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                   <button type="submit" className="px-4 py-2 rounded-xl font-black bg-[#FFB900] text-[#080914] cursor-pointer">Adicionar Anotação</button>
                 </form>
                 <div className="space-y-2">
-                  {(detail.notes || []).map((n) => (
+                  {(detail.notes || []).filter((n) => !n.subscription_equipment_id).map((n) => (
                     <div key={n.id} className={`p-3 rounded-xl border ${subCardBg}`}>
                       <div className="flex items-center justify-between font-bold">
                         <span className="flex items-center gap-1.5"><StickyNote className="w-3.5 h-3.5 text-[#FFB900]" /> {n.title}</span>
