@@ -3,6 +3,7 @@ import { X, Search, CheckCircle2, ChevronRight, ChevronLeft, Plus, Trash2, Alert
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { autoSyncEventToGoogle } from '../utils/googleCalendarSync';
+import EquipmentTypeSelect from './EquipmentTypeSelect';
 
 const STEPS = [
   '1. Cliente',
@@ -21,6 +22,7 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
   const [customers, setCustomers] = useState([]);
   const [custSearch, setCustSearch] = useState('');
   const [catalogEquipments, setCatalogEquipments] = useState([]);
+  const [equipmentTypes, setEquipmentTypes] = useState(['Elevador automotivo', 'Rampa', 'Balanceador']);
   const [eqSearch, setEqSearch] = useState('');
   const [teamMembers, setTeamMembers] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -74,10 +76,12 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
       fetch(`${API_BASE_URL}/crm/customers?limit=100`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
       fetch(`${API_BASE_URL}/crm/equipments?limit=100`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
       fetch(`${API_BASE_URL}/crm/team`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
-    ]).then(([cData, eData, tData]) => {
+      fetch(`${API_BASE_URL}/crm/subscriptions/equipment-types`, { headers: getAuthHeaders() }).then((r) => r.json()).catch(() => ({})),
+    ]).then(([cData, eData, tData, etData]) => {
       if (cData?.success) setCustomers(cData.customers || cData.data || []);
       if (eData?.success) setCatalogEquipments(eData.equipments || eData.data || []);
       if (tData?.success) setTeamMembers(tData.data || []);
+      if (etData?.success && Array.isArray(etData.data)) setEquipmentTypes(etData.data);
     });
   }, [API_BASE_URL, getAuthHeaders]);
 
@@ -562,10 +566,13 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
                     className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
                   />
                   <div className="grid grid-cols-2 gap-2">
-                    <input
+                    <EquipmentTypeSelect
                       value={customEq.equipment_type}
-                      onChange={(e) => setCustomEq({ ...customEq, equipment_type: e.target.value })}
-                      placeholder="Tipo"
+                      onChange={(val) => setCustomEq({ ...customEq, equipment_type: val })}
+                      options={equipmentTypes}
+                      onNewTypeSaved={setEquipmentTypes}
+                      API_BASE_URL={API_BASE_URL}
+                      getAuthHeaders={getAuthHeaders}
                       className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
                     />
                     <input
@@ -612,7 +619,16 @@ export default function SubscriptionWizardModal({ plans = [], onClose, onCreated
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <EquipmentTypeSelect
+                            value={eq.equipment_type || 'Elevador automotivo'}
+                            onChange={(val) => updateLinkedEquipment(idx, 'equipment_type', val)}
+                            options={equipmentTypes}
+                            onNewTypeSaved={setEquipmentTypes}
+                            API_BASE_URL={API_BASE_URL}
+                            getAuthHeaders={getAuthHeaders}
+                            className={`w-full px-2.5 py-1.5 rounded-lg border text-[11px] ${inputBg}`}
+                          />
                           <input
                             value={eq.serial_number || ''}
                             onChange={(e) => updateLinkedEquipment(idx, 'serial_number', e.target.value)}

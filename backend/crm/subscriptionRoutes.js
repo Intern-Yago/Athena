@@ -32,6 +32,25 @@ router.put('/plans/:id', requirePermission('canManagePlans'), async (req, res) =
   }
 });
 
+// Tipos de Equipamento (dinâmicos com persistência automática)
+router.get('/equipment-types', async (req, res) => {
+  try {
+    const types = await subscriptionService.listEquipmentTypes();
+    res.json({ success: true, data: types });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/equipment-types', async (req, res) => {
+  try {
+    const types = await subscriptionService.ensureEquipmentType(req.body?.type);
+    res.json({ success: true, data: types });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 // Notificações & Alertas de Visitas
 router.get('/notifications', async (req, res) => {
   try {

@@ -7,6 +7,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { autoSyncEventToGoogle } from '../utils/googleCalendarSync';
+import EquipmentTypeSelect from './EquipmentTypeSelect';
 
 const STATUS_MAP = {
   active: { label: 'Ativa', cls: 'bg-[#00D69A]/15 text-[#00D69A] border-[#00D69A]/30' },
@@ -37,6 +38,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
   const [maintModal, setMaintModal] = useState(null);
   const [eqModal, setEqModal] = useState(false);
   const [editingEqId, setEditingEqId] = useState(null);
+  const [equipmentTypes, setEquipmentTypes] = useState(['Elevador automotivo', 'Rampa', 'Balanceador']);
   const [eqForm, setEqForm] = useState({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional', notes: '' });
   const [billingModal, setBillingModal] = useState(false);
   const [newBill, setNewBill] = useState({ amount: '', due_date: new Date().toISOString().slice(0, 10), payment_method: 'boleto', notes: '' });
@@ -52,12 +54,15 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
   const loadDetail = useCallback(async () => {
     setLoading(true);
     try {
-      const [dRes, tRes] = await Promise.all([
+      const [dRes, tRes, etRes] = await Promise.all([
         fetch(`${API_BASE_URL}/crm/subscriptions/${subscriptionId}?_t=${Date.now()}`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE_URL}/crm/team`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/crm/subscriptions/equipment-types`, { headers: getAuthHeaders() }),
       ]);
       const dData = await dRes.json();
       const tData = await tRes.json();
+      const etData = await etRes.json().catch(() => ({}));
+      if (etData?.success && Array.isArray(etData.data)) setEquipmentTypes(etData.data);
       if (dData.success) {
         setDetail(dData.data);
         setContractForm({
@@ -848,7 +853,15 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
               <button type="button" onClick={() => { setEqModal(false); setEditingEqId(null); }} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <input required value={eqForm.model} onChange={(e) => setEqForm({ ...eqForm, model: e.target.value })} placeholder="Modelo (ex: MAH 1006) *" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
-            <input value={eqForm.equipment_type} onChange={(e) => setEqForm({ ...eqForm, equipment_type: e.target.value })} placeholder="Tipo (ex: Elevador automotivo)" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <EquipmentTypeSelect
+              value={eqForm.equipment_type}
+              onChange={(val) => setEqForm({ ...eqForm, equipment_type: val })}
+              options={equipmentTypes}
+              onNewTypeSaved={setEquipmentTypes}
+              API_BASE_URL={API_BASE_URL}
+              getAuthHeaders={getAuthHeaders}
+              className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+            />
             <div className="grid grid-cols-2 gap-2">
               <input value={eqForm.serial_number} onChange={(e) => setEqForm({ ...eqForm, serial_number: e.target.value })} placeholder="Número de Série" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
               <select value={eqForm.operational_status || 'Operacional'} onChange={(e) => setEqForm({ ...eqForm, operational_status: e.target.value })} className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}>

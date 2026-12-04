@@ -433,7 +433,8 @@ async function createSubscription(data = {}, actor = {}) {
     const addedEquipments = [];
     if (Array.isArray(data.equipments)) {
       for (const eq of data.equipments) {
-        if (!eq.model?.trim()) continue;
+        if (!eq?.model?.trim()) continue;
+        if (eq.equipment_type) ensureEquipmentType(eq.equipment_type).catch(() => {});
         const seId = genId('subeq');
         const nextMaint = eq.next_maintenance_date || computeNextMaintenanceDate(startDate, createdSub.visit_frequency_days);
         let validEqId = null;
@@ -591,6 +592,7 @@ async function addSubscriptionEquipment(subscriptionId, data = {}, actor = {}) {
     ]
   );
   await logAudit(crmPool, subscriptionId, 'equipamento_vinculado', actor, { model: data.model, serial_number: data.serial_number });
+  if (data.equipment_type) ensureEquipmentType(data.equipment_type).catch(() => {});
   return rows[0];
 }
 
@@ -612,6 +614,7 @@ async function updateSubscriptionEquipment(eqId, data = {}, actor = {}) {
   );
   if (!rows[0]) throw new Error('Equipamento da assinatura não encontrado.');
   await logAudit(crmPool, rows[0].subscription_id, 'equipamento_atualizado', actor, { eqId });
+  if (data.equipment_type) ensureEquipmentType(data.equipment_type).catch(() => {});
   return rows[0];
 }
 
@@ -1128,6 +1131,46 @@ async function markNotificationRead(notifId) {
   return { success: true };
 }
 
+const DEFAULT_EQUIPMENT_TYPES = ['Elevador automotivo', 'Rampa', 'Balanceador'];
+
+async function listEquipmentTypes() {
+  const seen = new Map();
+  const addType = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) seen.set(key, clean);
+  };
+  DEFAULT_EQUIPMENT_TYPES.forEach(addType);
+  try {
+    const { rows } = await crmPool.query("SELECT value FROM system_settings WHERE key = 'crm_equipment_types'");
+    if (rows[0]?.value) {
+      const parsed = typeof rows[0].value === 'string' ? JSON.parse(rows[0].value) : rows[0].value;
+      if (Array.isArray(parsed)) parsed.forEach(addType);
+    }
+  } catch (_) {}
+  try {
+    const { rows } = await crmPool.query("SELECT DISTINCT equipment_type FROM subscription_equipment WHERE equipment_type IS NOT NULL AND TRIM(equipment_type) <> ''");
+    rows.forEach((r) => addType(r.equipment_type));
+  } catch (_) {}
+  return [...seen.values()];
+}
+
+async function ensureEquipmentType(typeName) {
+  const clean = String(typeName || '').trim();
+  if (!clean) return listEquipmentTypes();
+  const current = await listEquipmentTypes();
+  if (!current.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+    current.push(clean);
+    await crmPool.query(
+      `INSERT INTO system_settings (key, value) VALUES ('crm_equipment_types', $1)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [JSON.stringify(current)]
+    );
+  }
+  return current;
+}
+
 module.exports = {
   computeNextBillingDate,
   computeNextMaintenanceDate,
@@ -1146,6 +1189,8 @@ module.exports = {
   addSubscriptionEquipment,
   updateSubscriptionEquipment,
   removeSubscriptionEquipment,
+  listEquipmentTypes,
+  ensureEquipmentType,
   checkVisitConflicts,
   scheduleVisit,
   updateVisit,
