@@ -418,7 +418,7 @@ function requireStaff(req, res, next) {
     });
     return res.status(403).json({ error: 'Acesso negado. Sessões de Link Emergencial não possuem autorização para executar ações de equipe.' });
   }
-  if (!req.user || !['admin', 'vendedor', 'editor', 'edicao'].includes(req.user.role)) {
+  if (!req.user || !['admin', 'vendedor', 'comercial', 'administrativo', 'financeiro', 'tecnico', 'staff', 'operacoes', 'editor', 'edicao'].includes(String(req.user.role || '').toLowerCase())) {
     return res.status(403).json({ error: 'Permissão negada. Acesso restrito à equipe interna.' });
   }
   next();

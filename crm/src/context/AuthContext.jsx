@@ -69,9 +69,9 @@ export function AuthProvider({ children }) {
       const receivedToken = data.token;
       const decoded = parseJwt(receivedToken);
 
-      // Verificação de segurança: apenas admin, vendedor, staff ou operacoes podem entrar no CRM
+      // Verificação de segurança: apenas papéis da equipe interna podem entrar no CRM
       const role = (decoded?.role || data.user?.role || '').toLowerCase();
-      const isAllowed = ['admin', 'vendedor', 'staff', 'operacoes', 'edicao', 'editor'].includes(role);
+      const isAllowed = ['admin', 'vendedor', 'comercial', 'administrativo', 'financeiro', 'tecnico', 'staff', 'operacoes', 'edicao', 'editor'].includes(role);
 
       if (!isAllowed) {
         throw new Error('Acesso negado. Apenas membros da equipe comercial ou administradores podem acessar o CRM.');
