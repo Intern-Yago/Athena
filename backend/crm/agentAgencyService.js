@@ -567,21 +567,61 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       } catch (_) {}
     }
 
-    const transcript = msgs
-      .map((m) => {
-        const dt = new Date(m.created_at * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-        const who = m.type === 'incoming' ? `CLIENTE (${m.author?.name || contactName || 'Cliente'})` : `ATHENA (${m.author?.name || 'Atendente'})`;
-        return `[${dt}] ${who}: ${m.text || `[${m.message_type || 'mídia'}]`}`;
-      })
-      .join('\n');
+    const mediaParts = [];
+    const transcriptLines = [];
+    const mediaMsgs = msgs.filter((m) => m.attachment?.link && ['voice', 'audio', 'picture', 'video'].includes(m.attachment.type || m.message_type));
+    const selectedMediaIds = new Set(mediaMsgs.slice(-4).map((m) => m.id));
+
+    const inferMimeType = (m) => {
+      const fname = String(m.attachment?.file_name || m.attachment?.link || '').toLowerCase();
+      const t = m.attachment?.type || m.message_type;
+      if (fname.endsWith('.ogg') || fname.endsWith('.oga')) return 'audio/ogg';
+      if (fname.endsWith('.mp3')) return 'audio/mpeg';
+      if (fname.endsWith('.m4a') || t === 'voice' || t === 'audio') return 'audio/mp4';
+      if (fname.endsWith('.png')) return 'image/png';
+      if (fname.endsWith('.webp')) return 'image/webp';
+      if (t === 'picture') return 'image/jpeg';
+      if (t === 'video') return 'video/mp4';
+      return null;
+    };
+
+    for (const m of msgs) {
+      const dt = new Date(m.created_at * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      const who = m.type === 'incoming' ? `CLIENTE (${m.author?.name || contactName || 'Cliente'})` : `ATHENA (${m.author?.name || 'Atendente'})`;
+      let contentText = m.text || `[${m.message_type || 'mídia'}]`;
+
+      if (selectedMediaIds.has(m.id) && m.attachment?.link) {
+        const mimeType = inferMimeType(m);
+        if (mimeType) {
+          try {
+            const mediaRes = await fetch(m.attachment.link, { signal: AbortSignal.timeout(10000) });
+            if (mediaRes.ok) {
+              const buf = Buffer.from(await mediaRes.arrayBuffer());
+              if (buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
+                mediaParts.push({ inlineData: { mimeType, data: buf.toString('base64') } });
+                const label = mimeType.startsWith('audio/') ? 'ÁUDIO' : mimeType.startsWith('video/') ? 'VÍDEO' : 'IMAGEM';
+                contentText = `${m.text ? `${m.text} ` : ''}[${label} #${mediaParts.length} anexado para análise — ouça/veja o conteúdo]`;
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      transcriptLines.push(`[${dt}] ${who}: ${contentText}`);
+    }
+    const transcript = transcriptLines.join('\n');
 
     const waitingHint = waitingSec > 0
       ? `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente aguardando retorno' : 'NENHUMA resposta da Athena ainda!'} | Tempo aguardando até agora (${nowBR}): ${waitingSec}s (${Math.round(waitingSec / 60)} min). Se a Athena ainda não respondeu, preencha first_response_seconds e avg_response_seconds com o tempo de espera até agora (${waitingSec}) e registre o atraso em improvements.`
       : '';
 
+    const mediaHint = mediaParts.length > 0
+      ? `\n\nATENÇÃO MULTIMODAL: ${mediaParts.length} mídia(s) (áudio/imagem/vídeo) foram anexadas na mesma ordem dos marcadores [ÁUDIO #N]/[IMAGEM #N]/[VÍDEO #N]. Ouça os áudios e analise as imagens/vídeos para extrair o equipamento discutido, dúvidas e resumo real da conversa.`
+      : '';
+
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${waitingHint}${mediaHint}
 
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
@@ -596,6 +636,7 @@ ${transcript}`,
       modelChain: agent.model_chain,
       jsonMode: true,
       temperature: 0.2,
+      mediaParts,
     });
 
     let parsed;

@@ -11,12 +11,13 @@ function isRetryableStatus(status) {
   return status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || status === 404;
 }
 
-async function callGeminiModel(model, systemPrompt, userPrompt, { jsonMode = false, temperature = 0.25 } = {}) {
+async function callGeminiModel(model, systemPrompt, userPrompt, { jsonMode = false, temperature = 0.25, mediaParts = [] } = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY não configurada no backend/.env');
 
+  const parts = [{ text: userPrompt }, ...(Array.isArray(mediaParts) ? mediaParts : [])];
   const body = {
-    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       temperature,
       ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
@@ -35,7 +36,7 @@ async function callGeminiModel(model, systemPrompt, userPrompt, { jsonMode = fal
         'X-goog-api-key': apiKey,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(parts.length > 1 ? 45000 : 20000),
     }
   );
 
@@ -121,6 +122,7 @@ async function runWithModelFallback({
   modelChain = DEFAULT_MODEL_CHAIN,
   jsonMode = false,
   temperature = 0.25,
+  mediaParts = [],
 }) {
   const chain = Array.isArray(modelChain) && modelChain.length ? modelChain : DEFAULT_MODEL_CHAIN;
   const attempts = [];
@@ -131,7 +133,7 @@ async function runWithModelFallback({
     try {
       const result = model.startsWith('openrouter:')
         ? await callOpenRouterModel(model.slice('openrouter:'.length), systemPrompt, userPrompt, { jsonMode, temperature })
-        : await callGeminiModel(model, systemPrompt, userPrompt, { jsonMode, temperature });
+        : await callGeminiModel(model, systemPrompt, userPrompt, { jsonMode, temperature, mediaParts });
       return { ...result, attempts: [...attempts, { model, ok: true }] };
     } catch (err) {
       const status = err.status || 500;
