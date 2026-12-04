@@ -36,6 +36,7 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
   const [visitConflict, setVisitConflict] = useState(null);
   const [maintModal, setMaintModal] = useState(null);
   const [eqModal, setEqModal] = useState(false);
+  const [editingEqId, setEditingEqId] = useState(null);
   const [eqForm, setEqForm] = useState({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional', notes: '' });
   const [billingModal, setBillingModal] = useState(false);
   const [newBill, setNewBill] = useState({ amount: '', due_date: new Date().toISOString().slice(0, 10), payment_method: 'boleto', notes: '' });
@@ -231,19 +232,36 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
     }
   };
 
-  const handleAddEquipment = async (e) => {
+  const openEditEquipmentModal = (eq) => {
+    setEditingEqId(eq.id);
+    setEqForm({
+      equipment_type: eq.equipment_type || 'Elevador automotivo',
+      model: eq.model || '',
+      serial_number: eq.serial_number || '',
+      operational_status: eq.operational_status || 'Operacional',
+      notes: eq.notes || '',
+    });
+    setEqModal(true);
+  };
+
+  const handleSaveEquipment = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch(`${API_BASE_URL}/crm/subscriptions/${subscriptionId}/equipments`, {
-        method: 'POST',
+      const url = editingEqId
+        ? `${API_BASE_URL}/crm/subscriptions/equipments/${editingEqId}`
+        : `${API_BASE_URL}/crm/subscriptions/${subscriptionId}/equipments`;
+      const method = editingEqId ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(eqForm),
       });
       const data = await res.json();
-      if (!data.success) throw new Error(data.error || 'Erro ao vincular equipamento');
+      if (!data.success) throw new Error(data.error || 'Erro ao salvar equipamento');
       setEqModal(false);
-      setEqForm({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional' });
-      showMsg('Equipamento vinculado!');
+      setEditingEqId(null);
+      setEqForm({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional', notes: '' });
+      showMsg(editingEqId ? 'Equipamento atualizado!' : 'Equipamento vinculado!');
       await loadDetail();
     } catch (err) {
       showMsg(err.message, 'error');
@@ -509,7 +527,15 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
               <div className={`rounded-2xl border p-5 space-y-3 text-xs ${cardBg}`}>
                 <div className="flex items-center justify-between">
                   <div className="font-black text-sm">Equipamentos Cobertos</div>
-                  <button type="button" onClick={() => setEqModal(true)} className="px-3 py-1.5 rounded-xl font-black bg-[#FFB900] text-[#080914] flex items-center gap-1 cursor-pointer">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingEqId(null);
+                      setEqForm({ equipment_type: 'Elevador automotivo', model: '', serial_number: '', operational_status: 'Operacional', notes: '' });
+                      setEqModal(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl font-black bg-[#FFB900] text-[#080914] flex items-center gap-1 cursor-pointer"
+                  >
                     <Plus className="w-3.5 h-3.5" /> Vincular Equipamento
                   </button>
                 </div>
@@ -534,11 +560,18 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
                             </div>
                           )}
                         </div>
-                        {!isTechOnly && (
-                          <button type="button" onClick={() => handleUnlinkEquipment(eq.id)} className="p-1.5 rounded-lg text-[#F04455] hover:bg-[#F04455]/10 cursor-pointer" title="Remover vínculo">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {perms.canAccessTechnical && (
+                            <button type="button" onClick={() => openEditEquipmentModal(eq)} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#168BFF]/15 text-[#168BFF] hover:bg-[#168BFF]/25 flex items-center gap-1 cursor-pointer" title="Editar equipamento e observação">
+                              <Edit2 className="w-3 h-3" /> Editar / Obs.
+                            </button>
+                          )}
+                          {!isTechOnly && (
+                            <button type="button" onClick={() => handleUnlinkEquipment(eq.id)} className="p-1.5 rounded-lg text-[#F04455] hover:bg-[#F04455]/10 cursor-pointer" title="Remover vínculo">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -809,18 +842,26 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
       {/* Modal Vincular Equipamento */}
       {eqModal && (
         <div className="fixed inset-0 z-50 h-screen w-screen bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={handleAddEquipment} className={`w-full max-w-md rounded-2xl border p-6 space-y-3 text-xs ${cardBg}`}>
+          <form onSubmit={handleSaveEquipment} className={`w-full max-w-md rounded-2xl border p-6 space-y-3 text-xs ${cardBg}`}>
             <div className="flex items-center justify-between">
-              <h3 className="font-black text-base">Vincular Equipamento</h3>
-              <button type="button" onClick={() => setEqModal(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+              <h3 className="font-black text-base">{editingEqId ? 'Editar Equipamento & Observação' : 'Vincular Equipamento'}</h3>
+              <button type="button" onClick={() => { setEqModal(false); setEditingEqId(null); }} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <input required value={eqForm.model} onChange={(e) => setEqForm({ ...eqForm, model: e.target.value })} placeholder="Modelo (ex: MAH 1006) *" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
             <input value={eqForm.equipment_type} onChange={(e) => setEqForm({ ...eqForm, equipment_type: e.target.value })} placeholder="Tipo (ex: Elevador automotivo)" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
-            <input value={eqForm.serial_number} onChange={(e) => setEqForm({ ...eqForm, serial_number: e.target.value })} placeholder="Número de Série" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
-            <textarea rows={2} value={eqForm.notes || ''} onChange={(e) => setEqForm({ ...eqForm, notes: e.target.value })} placeholder="Observação deste equipamento (ex: Box 2, cabo gasto...)" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <div className="grid grid-cols-2 gap-2">
+              <input value={eqForm.serial_number} onChange={(e) => setEqForm({ ...eqForm, serial_number: e.target.value })} placeholder="Número de Série" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+              <select value={eqForm.operational_status || 'Operacional'} onChange={(e) => setEqForm({ ...eqForm, operational_status: e.target.value })} className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}>
+                <option value="Operacional">Operacional</option>
+                <option value="Atenção">Atenção</option>
+                <option value="Em manutenção">Em manutenção</option>
+                <option value="Parado">Parado</option>
+              </select>
+            </div>
+            <textarea rows={3} value={eqForm.notes || ''} onChange={(e) => setEqForm({ ...eqForm, notes: e.target.value })} placeholder="Observação deste equipamento (ex: Box 2, cabo gasto...)" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEqModal(false)} className="px-4 py-2 rounded-xl border border-[#292D49] cursor-pointer">Cancelar</button>
-              <button type="submit" className="px-5 py-2 rounded-xl font-black bg-[#FFB900] text-[#080914] cursor-pointer">Vincular</button>
+              <button type="button" onClick={() => { setEqModal(false); setEditingEqId(null); }} className="px-4 py-2 rounded-xl border border-[#292D49] cursor-pointer">Cancelar</button>
+              <button type="submit" className="px-5 py-2 rounded-xl font-black bg-[#FFB900] text-[#080914] cursor-pointer">{editingEqId ? 'Salvar Alterações' : 'Vincular'}</button>
             </div>
           </form>
         </div>
