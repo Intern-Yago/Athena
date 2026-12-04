@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import CustomerProfilePage from './CustomerProfilePage';
 import {
   Bot,
   Plus,
@@ -126,7 +127,26 @@ export default function AgentAgencyView({
   const [reportStatusFilter, setReportStatusFilter] = useState('all');
   const [reportTrafficFilter, setReportTrafficFilter] = useState('all');
   const [reportTalkIdsFilter, setReportTalkIdsFilter] = useState(null);
+  const [activeCustomerProfile, setActiveCustomerProfile] = useState(null);
   const [banner, setBanner] = useState(null);
+
+  const openCrmCustomerProfile = async (customerId) => {
+    if (!customerId) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/customers/${encodeURIComponent(customerId)}`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      const cust = data?.data || data?.customer || (data?.id ? data : null);
+      if (cust) {
+        setTestingAgent(null);
+        setTestOutput(null);
+        setActiveCustomerProfile(cust);
+      } else {
+        showBanner('Ficha do cliente não encontrada no CRM.', 'error');
+      }
+    } catch (err) {
+      showBanner('Erro ao abrir ficha no CRM: ' + err.message, 'error');
+    }
+  };
 
   // Modal Criar / Editar
   const [editingAgent, setEditingAgent] = useState(null);
@@ -350,6 +370,15 @@ export default function AgentAgencyView({
   const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
   const autoActiveAgents = agents.filter((a) => a.is_active && a.auto_run);
   const runningTotalCount = agentJobsRunning.length + autoActiveAgents.length;
+
+  if (activeCustomerProfile) {
+    return (
+      <CustomerProfilePage
+        customer={activeCustomerProfile}
+        onBack={() => setActiveCustomerProfile(null)}
+      />
+    );
+  }
 
   return (
     <>
@@ -760,6 +789,7 @@ export default function AgentAgencyView({
                                       setTestOutput({
                                         talk_id: targetItem.talk_id,
                                         lead_id: targetItem.lead_id,
+                                        customer_id: targetItem.customer_id || null,
                                         contactName: targetItem.contactName,
                                         contactPhone: targetItem.contactPhone,
                                         converted: targetItem.converted,
@@ -920,6 +950,7 @@ export default function AgentAgencyView({
                               setTestOutput({
                                 talk_id: item.talk_id,
                                 lead_id: item.lead_id,
+                                customer_id: item.customer_id || null,
                                 contactName: item.contactName,
                                 contactPhone: item.contactPhone,
                                 converted: item.converted,
@@ -936,7 +967,21 @@ export default function AgentAgencyView({
                           >
                             <td className="p-3">
                               <div className="font-bold flex flex-wrap items-center gap-1.5">
-                                <span>{item.contactName ? `${item.contactName} ` : ''}</span>
+                                {item.customer_id ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openCrmCustomerProfile(item.customer_id);
+                                    }}
+                                    className="text-left text-amber-400 hover:underline cursor-pointer"
+                                    title="Abrir ficha completa no CRM interno"
+                                  >
+                                    {item.contactName}
+                                  </button>
+                                ) : (
+                                  <span>{item.contactName ? `${item.contactName} ` : ''}</span>
+                                )}
                                 <span className="text-amber-400">#{item.talk_id}</span>
                                 {item.traffic_source && item.traffic_source !== 'Não identificado' && (
                                   <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-sky-500/15 text-sky-400">

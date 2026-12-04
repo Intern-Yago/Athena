@@ -721,7 +721,7 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
 - "contratacao_rh": candidato a vaga, currículo, entrevista, contratação. NÃO trate como venda perdida nem critique a equipe comercial por SLA/demora de resposta ou falta de cotação; apenas resuma a vaga/indicação e deixe "improvements": [] (a menos que haja falha grave de respeito).
-- "fornecedor": representante/vendedor oferecendo produtos ou catálogo para a Athena comprar/revender. NÃO critique SLA comercial nem falta de cotação; resuma marca/catálogo/cadastro e deixe "improvements": [].
+- "fornecedor": representante, promotor ou equipe de fábrica/fornecedora parceira da Athena (ex.: Mahovi, Sigma Tools, Delta Pro, EAATA, Topdon, Wolfcar — tanto oferecendo produtos quanto quando a própria Athena está pedindo tabela de preços/comissão, enviando pedido para faturamento da fábrica, cobrando entrega/crédito ou agendando treinamento com promotor da fábrica). NUNCA classifique como "lead_comercial", deixe "converted": false, "products_negotiated": [] e "improvements": [].
 - "logistica_entrega": guincho, transportadora, frete, retirada ou entrega em andamento. Avalie APENAS a coordenação logística, SEM cobrar preços/negociação de venda e deixando "improvements": [] se a logística funcionou.
 - "suporte_assistencia": assistência técnica, garantia ou manutenção de equipamentos automotivos/produtos vendidos pela Athena. Avalie atendimento técnico/pós-venda, sem cobrar cotação de venda.
 - "parceria_outros": outros contatos não comerciais, assuntos pessoais, conversas internas, ou suporte que a própria equipe da Athena (ex.: Lidiane) está recebendo como cliente de terceiros (ex.: Hotmart, Protagon, cursos pessoais, bancos, plataformas externas fora do negócio automotivo da Athena) — NUNCA classifique como "lead_comercial" nem "suporte_assistencia", deixe "products_negotiated": [] e "improvements": [].
@@ -1320,6 +1320,7 @@ async function getKommoConsolidatedReport() {
     return {
       talk_id: Number(r.talk_id),
       lead_id: r.lead_id ? Number(r.lead_id) : null,
+      customer_id: r.customer_id || null,
       contactName: a.contactName || `Talk #${r.talk_id}`,
       contactPhone: a.contactPhone || null,
       category,
