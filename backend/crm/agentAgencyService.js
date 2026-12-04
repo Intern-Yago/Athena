@@ -649,6 +649,25 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     const lastMsg = msgs[msgs.length - 1];
     const hasAthenaReply = msgs.some((m) => m.type !== 'incoming');
     const waitingSec = lastMsg?.type === 'incoming' ? Math.max(0, nowSec - Number(lastMsg.created_at || nowSec)) : 0;
+    const hoursSinceLastMsg = Math.max(0, (nowSec - Number(lastMsgTs || nowSec)) / 3600);
+
+    // Cálculo determinístico de SLA real (evita alucinação de tempo pela IA)
+    let computedFirstRespSec = null;
+    const respGaps = [];
+    let pendingIncomingTs = null;
+    for (const m of msgs) {
+      if (m.type === 'incoming') {
+        if (pendingIncomingTs === null) pendingIncomingTs = Number(m.created_at || 0);
+      } else if (pendingIncomingTs !== null) {
+        const diff = Math.max(0, Number(m.created_at || 0) - pendingIncomingTs);
+        if (computedFirstRespSec === null) computedFirstRespSec = diff;
+        respGaps.push(diff);
+        pendingIncomingTs = null;
+      }
+    }
+    const computedAvgRespSec = respGaps.length > 0
+      ? Math.round(respGaps.reduce((a, b) => a + b, 0) / respGaps.length)
+      : null;
     let contactPhone = '';
     let contactName = '';
     if (tk.contact_id) {
@@ -704,9 +723,13 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     }
     const transcript = transcriptLines.join('\n');
 
-    const waitingHint = waitingSec > 0
-      ? `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente aguardando retorno' : 'NENHUMA resposta da Athena ainda!'} | Tempo aguardando até agora (${nowBR}): ${waitingSec}s (${Math.round(waitingSec / 60)} min). Se a Athena ainda não respondeu, preencha first_response_seconds e avg_response_seconds com o tempo de espera até agora (${waitingSec}) e registre o atraso em improvements.`
+    const slaExactHint = computedFirstRespSec !== null
+      ? `\nSLA REAL CALCULADO PELO SISTEMA (NUNCA invente outros tempos): 1ª resposta = ${computedFirstRespSec}s (${Math.round(computedFirstRespSec / 60)} min) | Média de resposta = ${computedAvgRespSec}s (${Math.round(computedAvgRespSec / 60)} min). NÃO critique demora se a 1ª resposta foi <= 10 min (600s) e a média <= 15 min (900s).`
       : '';
+
+    const waitingHint = waitingSec > 0
+      ? `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente aguardando retorno' : 'NENHUMA resposta da Athena ainda!'} | Tempo aguardando até agora (${nowBR}): ${waitingSec}s (${Math.round(waitingSec / 60)} min). Se a Athena ainda não respondeu, preencha first_response_seconds e avg_response_seconds com o tempo de espera até agora (${waitingSec}) e registre o atraso em improvements.${slaExactHint}`
+      : `\nStatus atual: A ÚLTIMA mensagem da conversa foi DA ATHENA há ${Math.round((nowSec - Number(lastMsgTs || nowSec)) / 60)} min (a bola está com o cliente, NÃO há cliente esperando resposta!). NÃO critique a equipe por falta de resposta. Se a Athena já passou orçamento/valores/atendimento e o cliente ainda não respondeu, classifique "attendance_status" como "follow_up" (não "em_aberto").${slaExactHint}`;
 
     const mediaHint = mediaParts.length > 0
       ? `\n\nATENÇÃO MULTIMODAL: ${mediaParts.length} mídia(s) (áudio/imagem/vídeo) foram anexadas na mesma ordem dos marcadores [ÁUDIO #N]/[IMAGEM #N]/[VÍDEO #N]. Ouça os áudios e analise as imagens/vídeos para extrair o equipamento discutido, dúvidas e resumo real da conversa.`
@@ -770,12 +793,39 @@ ${transcript}`,
     }
 
     // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
-    const category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
+    const isExplicitSupplierContact = /\b(promotor|representante|fornecedor)\b/i.test(contactName || '') || /katy\s+mahovi/i.test(contactName || '');
+    let category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
+    if (isExplicitSupplierContact) {
+      category = 'fornecedor';
+    }
     parsed.conversation_category = category;
+    if (category !== 'lead_comercial' && category !== 'suporte_assistencia') {
+      parsed.converted = false;
+      parsed.products_negotiated = [];
+      parsed.improvements = [];
+    }
+
+    // Sincroniza SLA exato e limpa críticas alucinadas/irrelevantes em improvements
+    if (computedFirstRespSec !== null && (waitingSec === 0 || hasAthenaReply)) {
+      parsed.first_response_seconds = computedFirstRespSec;
+      if (computedAvgRespSec !== null) parsed.avg_response_seconds = computedAvgRespSec;
+    }
+    if (Array.isArray(parsed.improvements)) {
+      parsed.improvements = parsed.improvements.filter((imp) => {
+        const s = String(imp || '').toLowerCase();
+        if (/transcri|grava[cç][aã]o do [aá]udio|[aá]udio sem transcri|resumo textual/.test(s)) return false;
+        if (computedFirstRespSec !== null && computedFirstRespSec <= 600 && /demora.*primeira resposta|mais de \d+ min.*primeira resposta/.test(s)) return false;
+        return true;
+      });
+    }
+
     const validOutcomes = new Set(['venda', 'follow_up', 'finalizado', 'em_aberto']);
     parsed.attendance_status = validOutcomes.has(parsed.attendance_status)
       ? parsed.attendance_status
       : (parsed.converted ? 'venda' : 'em_aberto');
+    if (category === 'lead_comercial' && !parsed.converted && waitingSec === 0 && hoursSinceLastMsg >= 1 && parsed.attendance_status === 'em_aberto') {
+      parsed.attendance_status = 'follow_up';
+    }
 
     // Match Omie client (apenas grava observação automática no Omie para Lead Comercial ou Assistência real)
     const omieClient = await findOmieClientByPhoneOrDoc(contactPhone, cleanDoc);
