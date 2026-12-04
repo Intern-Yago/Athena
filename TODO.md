@@ -793,3 +793,64 @@ flowchart TD
 
 
 
+
+
+---
+
+## 📱 14. [PLANEJADO] Publicação Social (Instagram & Facebook) pelo CRM + Bot Inteligente por Post
+
+### 🎯 Objetivo & Regra Central
+Separar claramente **conteúdo pessoal/bastidores** (postado manualmente no app do celular — **bot NÃO responde**) de **conteúdo comercial/produtos** (publicado pelo **CRM da Athena** — **bot responde comentários com IA + contexto** e envia DM inicial quando houver pedido de preço/orçamento).
+
+```mermaid
+flowchart LR
+  CRM["CRM Athena (SocialPublisher)"] -->|1. Publica Foto/Reels via Graph API| Meta["Instagram / Facebook"]
+  CRM -->|2. Salva post_id + bot_enabled=true + product_id| DB[("PostgreSQL: crm_social_posts")]
+  Hermes["Hermes Bot (Poller / Webhook)"] -->|3. Lê novos comentários + legenda| Meta
+  Hermes -->|4. Checa se post_id está autorizado| DB
+  Hermes -->|5. IA analisa legenda + comentário| AI{"Intenção?"}
+  AI -->|Preço / Orçamento| DM["Responde público + Private Reply DM"]
+  AI -->|Elogio real| Thanks["Agradece naturalmente (sem DM)"]
+  AI -->|Papo paralelo / post manual| Skip["Ignora (100% humano)"]
+```
+
+---
+
+### 🔗 Conexões & Arquitetura a Construir (quando for executar)
+1. **Banco de Dados (`crm_social_posts`):**
+   - Campos: `id`, `platform` (`instagram` | `facebook` | `both`), `ig_media_id`, `fb_post_id`, `caption`, `image_url`, `product_id` (vínculo opcional com o catálogo), `bot_enabled` (`boolean`, default `true`), `bot_prompt_hint`, `published_by`, `created_at`.
+2. **Backend (`backend/crm/crmRoutes.js` + `backend/services/metaPublishService.js`):**
+   - `POST /api/crm/social/publish`: sobe mídia (R2 URL pública) no Instagram (`POST /{ig_id}/media` → `POST /{ig_id}/media_publish`) e/ou Página do Facebook (`POST /{page_id}/photos`), grava em `crm_social_posts`.
+   - `GET /api/crm/social/posts` e `PATCH /api/crm/social/posts/:id/toggle-bot`: listar publicações e ligar/desligar o bot por post (inclusive importar URL de post manual caso queira ativar o bot em um post avulso).
+   - `GET /api/internal/ops/social/bot-enabled-posts` (ou consulta direta no Postgres pelo Hermes): retorna os `ig_media_id` / `fb_post_id` com `bot_enabled = true`.
+3. **CRM Frontend (`crm/src/components/SocialPublisherView.jsx`):**
+   - Rota `/publicacoes` em `crm/src/App.jsx`, item no `SidebarDrawer.jsx` e card no `HomeDashboard.jsx`.
+   - Compositor com preview fiel (aspect 1:1 / 4:5), seletor de produto do catálogo (puxa foto R2 + preço + link), legenda + toggle **"Ativar Bot nos Comentários"**.
+4. **Hermes (`athena-hermes/plugins/messenger/adapter.py`):**
+   - **Classificação por IA + Contexto:** enviar `(caption_do_post + comentario)` para o LLM configurado (após configurar a chave da IA) em vez de palavras-chave soltas (evita falsos positivos como `"tem "` em *"vc tem o toque de midas"*).
+   - **Whitelist de Posts (`META_ONLY_CRM_POSTS=true`):** só responder comentários cujo `media_id` / `post_id` esteja ativo em `crm_social_posts` (ou liberado pelo Telegram).
+
+---
+
+### ⚙️ Variáveis para colocar no Render (`backend/.env` em produção)
+*(Só será necessário quando formos publicar esse módulo no CRM)*:
+- `META_PAGE_ACCESS_TOKEN`: Token Permanente extraído do Usuário do Sistema `Hermes Bot`
+- `META_PAGE_ID`: `247235418477732`
+- `META_INSTAGRAM_ACCOUNT_ID`: `17841455045059366`
+- `META_GRAPH_VERSION`: `v21.0`
+- *(Opcional futuro)* `OPENROUTER_API_KEY` / `GEMINI_API_KEY` no `~/.hermes/.env` para o classificador contextual de comentários.
+
+---
+
+### 🎨 Indicações de Melhoria de Design & Estrutura no CRM (somente diagnóstico — NÃO aplicado ainda)
+Baseado nas skills `frontend-design` / `brand-guidelines` e inspeção de `crm/src/`:
+1. **Identidade & Tokens Visuais (`crm/src/index.css`):**
+   - Centralizar paleta semântica em CSS variables (superfície, bordas sutis, acento âmbar Athena `#d97706` / `#f59e0b`, estados de sucesso/alerta) e garantir contraste AA consistente entre os modos Dark e Light (`.light`), evitando classes Tailwind duplicadas espalhadas em vários componentes.
+   - Padronizar tipografia de títulos (`font-display` ou hierarquia clara de peso/tracking) e números tabulares (`tabular-nums`) nos KPIs financeiros do dashboard e Kanban.
+2. **Modularização de Telas Gigantes (Manutenibilidade):**
+   - Hoje `CustomerProfilePage.jsx` (~95 KB), `AgendaView.jsx` (~77 KB) e `CustomersView.jsx` (~77 KB) concentram estado, chamadas de API e múltiplos modais no mesmo arquivo. Recomendado fatiar em subcomponentes (`CustomerTimeline`, `CustomerBranches`, `AgendaCalendar`, `AgendaVisitCard`) e hooks (`useCrmApi`).
+3. **Dashboard & Navegação (`HomeDashboard.jsx`, `Topbar.jsx`, `SidebarDrawer.jsx`):**
+   - No `HomeDashboard.jsx`, destacar KPIs acionáveis do dia (leads novos do site sem contato, visitas agendadas hoje, follow-ups vencidos) acima dos cards de módulos, em vez de só cartões estáticos de atalho.
+   - Em formulários e modais (`LeadModal.jsx`, `FunnelModal.jsx`), adotar estados de loading explícitos nos botões de salvar e validação inline por campo (sem `alert` ou falha silenciosa).
+4. **Higiene de Segurança / Config:**
+   - Adicionar `crm/.env` ao `.gitignore` caso ainda não esteja ignorado e padronizar `VITE_API_URL` entre o site principal e o CRM.
