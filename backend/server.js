@@ -570,6 +570,7 @@ if (ATHENA_ORIGIN_SECRET) {
       req.path.startsWith('/api/share/') ||
       req.path.startsWith('/api/payments/webhook') ||
       req.path.startsWith('/api/webhooks/omie') ||
+      req.path.startsWith('/api/webhooks/kommo') ||
       req.path.startsWith('/api/telemetry/report-error') ||
       req.path.startsWith('/api/telegram') ||
       req.path.startsWith('/api/feeds/') ||
