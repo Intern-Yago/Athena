@@ -524,6 +524,12 @@ async function initCrmSchema() {
         permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+
+      CREATE TABLE IF NOT EXISTS crm_role_permissions (
+        role VARCHAR(64) PRIMARY KEY,
+        permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
     `);
 
     // Semente inicial de planos padrão configuráveis (sem criar clientes fictícios em produção)
@@ -547,7 +553,7 @@ async function initCrmSchema() {
       'subscription_plans', 'subscriptions', 'subscription_equipment',
       'subscription_billing', 'maintenance_visits', 'maintenance_records',
       'subscription_notes', 'subscription_documents', 'subscription_notifications',
-      'subscription_audit_logs', 'crm_user_permissions'
+      'subscription_audit_logs', 'crm_user_permissions', 'crm_role_permissions'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');

@@ -29,7 +29,7 @@ const ALLOWED_CRM_ROLES = new Set([
   'editor'
 ]);
 
-function getSubscriptionPermissions(role, overrides = {}) {
+function getSubscriptionPermissions(role, overrides = {}, roleDefaults = null) {
   const r = String(role || '').toLowerCase();
   const isAdmin = r === 'admin' || r === 'staff' || r === 'operacoes';
   const isAdminFin = r === 'administrativo' || r === 'financeiro';
@@ -46,6 +46,15 @@ function getSubscriptionPermissions(role, overrides = {}) {
     canScheduleVisits: isAdmin || isTech || isCommercial,
     canAccessAI: r === 'admin',
   };
+
+  if (roleDefaults && typeof roleDefaults === 'object') {
+    for (const key of Object.keys(base)) {
+      if (key === 'role') continue;
+      if (typeof roleDefaults[key] === 'boolean') {
+        base[key] = roleDefaults[key];
+      }
+    }
+  }
 
   if (overrides && typeof overrides === 'object') {
     for (const key of Object.keys(base)) {
@@ -121,18 +130,25 @@ async function requireCrmAuth(req, res, next) {
   }
 
   let overrides = {};
+  let roleDefaults = null;
   if (crmPool && user.id) {
     try {
-      const pRes = await crmPool.query('SELECT permissions FROM crm_user_permissions WHERE user_id = $1', [user.id]);
+      const [pRes, rRes] = await Promise.all([
+        crmPool.query('SELECT permissions FROM crm_user_permissions WHERE user_id = $1', [user.id]),
+        crmPool.query('SELECT permissions FROM crm_role_permissions WHERE role = $1', [userRole]),
+      ]);
       if (pRes.rows[0]?.permissions && typeof pRes.rows[0].permissions === 'object') {
         overrides = pRes.rows[0].permissions;
+      }
+      if (rRes.rows[0]?.permissions && typeof rRes.rows[0].permissions === 'object') {
+        roleDefaults = rRes.rows[0].permissions;
       }
     } catch (_) {}
   }
 
   req.crmUser = user;
   req.user = user;
-  req.crmPermissions = getSubscriptionPermissions(userRole, overrides);
+  req.crmPermissions = getSubscriptionPermissions(userRole, overrides, roleDefaults);
   next();
 }
 

@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../services/db');
 const crmService = require('./crmService');
 const { lookupCustomerByDoc } = require('./customerLookupService');
-const { requireCrmAuth, requireSubscriptionRole, requirePermission, rateLimitLookup } = require('./crmAuthMiddleware');
+const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable, crmPool } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
@@ -69,6 +69,51 @@ router.use(requireCrmAuth);
 // Permissões efetivas em tempo real do usuário autenticado (cargo + exceções individuais)
 router.get('/my-permissions', (req, res) => {
   res.json({ success: true, data: req.crmPermissions || {} });
+});
+
+// Padrões de acesso por cargo (Apenas Administrador)
+const CONFIGURABLE_ROLES = ['vendedor', 'administrativo', 'financeiro', 'tecnico', 'staff', 'operacoes'];
+
+router.get('/role-permissions', requireSubscriptionRole(['admin']), async (req, res) => {
+  try {
+    const dbMap = new Map();
+    if (crmPool) {
+      const r = await crmPool.query('SELECT role, permissions FROM crm_role_permissions');
+      for (const row of r.rows) dbMap.set(row.role, row.permissions || {});
+    }
+    const data = {};
+    for (const roleKey of CONFIGURABLE_ROLES) {
+      data[roleKey] = getSubscriptionPermissions(roleKey, {}, dbMap.get(roleKey) || null);
+    }
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/role-permissions/:role', requireSubscriptionRole(['admin']), async (req, res) => {
+  try {
+    const roleKey = String(req.params.role || '').toLowerCase();
+    if (!CONFIGURABLE_ROLES.includes(roleKey)) {
+      return res.status(400).json({ success: false, error: 'Cargo inválido.' });
+    }
+    const rawPerms = req.body?.permissions || {};
+    const cleanPerms = {};
+    for (const k of ['canManageContracts', 'canManagePlans', 'canAccessFinancial', 'canManageFinancial', 'canAccessTechnical', 'canScheduleVisits', 'canAccessAI']) {
+      if (typeof rawPerms[k] === 'boolean') cleanPerms[k] = rawPerms[k];
+    }
+    if (crmPool) {
+      await crmPool.query(
+        `INSERT INTO crm_role_permissions (role, permissions, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (role) DO UPDATE SET permissions = EXCLUDED.permissions, updated_at = NOW()`,
+        [roleKey, JSON.stringify(cleanPerms)]
+      );
+    }
+    res.json({ success: true, data: getSubscriptionPermissions(roleKey, {}, cleanPerms) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // -------------------------------------------------------------

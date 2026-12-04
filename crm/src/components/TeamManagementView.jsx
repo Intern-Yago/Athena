@@ -38,10 +38,30 @@ function formatBirthday(dateStr) {
   return dateStr;
 }
 
+const PERMISSION_ITEMS = [
+  { key: 'canManageContracts', label: 'Assinaturas — Contratos & Planos' },
+  { key: 'canAccessFinancial', label: 'Assinaturas — Ver Financeiro' },
+  { key: 'canManageFinancial', label: 'Assinaturas — Cobranças & Baixas' },
+  { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
+  { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
+  { key: 'canAccessAI', label: 'Agência de Agentes IA' },
+];
+
+const CONFIGURABLE_ROLES = [
+  { id: 'vendedor', label: 'Vendedor Comercial' },
+  { id: 'administrativo', label: 'Administrativo' },
+  { id: 'financeiro', label: 'Financeiro' },
+  { id: 'tecnico', label: 'Técnico de Campo' },
+  { id: 'staff', label: 'Operações & Staff' },
+];
+
 export default function TeamManagementView({ onOpenCreateModal }) {
   const { user: currentUser, API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
 
+  const [activeSubTab, setActiveSubTab] = useState('members'); // 'members' | 'roles'
+  const [rolePerms, setRolePerms] = useState({});
+  const [savingRole, setSavingRole] = useState(null);
   const [team, setTeam] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -114,6 +134,39 @@ export default function TeamManagementView({ onOpenCreateModal }) {
       setEditLoading(false);
     }
   };
+
+  const loadRolePermissions = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/role-permissions?_t=${Date.now()}`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data.success && data.data) setRolePerms(data.data);
+    } catch (_) {}
+  };
+
+  const handleSaveRolePermissions = async (roleId) => {
+    setSavingRole(roleId);
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/role-permissions/${roleId}`, {
+        method: 'PUT',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ permissions: rolePerms[roleId] || {} }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Falha ao salvar padrão do cargo');
+      setRolePerms((prev) => ({ ...prev, [roleId]: data.data }));
+      setFeedback({ text: `Padrão de acesso do cargo "${roleId}" atualizado!`, type: 'success' });
+      setTimeout(() => setFeedback({ text: '', type: '' }), 3500);
+    } catch (err) {
+      setFeedback({ text: err.message, type: 'error' });
+      setTimeout(() => setFeedback({ text: '', type: '' }), 3500);
+    } finally {
+      setSavingRole(null);
+    }
+  };
+
+  useEffect(() => {
+    loadRolePermissions();
+  }, []);
 
   const loadTeam = async () => {
     setLoading(true);
@@ -339,6 +392,91 @@ export default function TeamManagementView({ onOpenCreateModal }) {
         </div>
       )}
 
+      {/* Sub-abas: Membros da Equipe | Padrões de Acesso por Cargo */}
+      <div className={`px-4 sm:px-6 pt-3 border-b flex items-center gap-2 shrink-0 ${
+        isDark ? 'bg-slate-900/40 border-slate-800' : 'bg-white/80 border-slate-200'
+      }`}>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('members')}
+          className={`px-4 py-2 rounded-t-xl text-xs font-bold cursor-pointer transition border-b-2 ${
+            activeSubTab === 'members'
+              ? 'border-amber-500 text-amber-400 bg-amber-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Membros da Equipe ({team.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('roles')}
+          className={`px-4 py-2 rounded-t-xl text-xs font-bold cursor-pointer transition border-b-2 ${
+            activeSubTab === 'roles'
+              ? 'border-amber-500 text-amber-400 bg-amber-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Padrões de Acesso por Cargo
+        </button>
+      </div>
+
+      {activeSubTab === 'roles' ? (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 min-h-0">
+          <div className="max-w-5xl mx-auto space-y-4">
+            <div className="text-xs text-slate-400">
+              Defina o padrão de acesso automático de cada cargo. Qualquer colaborador com o cargo herda essas permissões (exceto se tiver exceções individuais na ficha).
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {CONFIGURABLE_ROLES.map((r) => {
+                const perms = rolePerms[r.id] || {};
+                return (
+                  <div
+                    key={r.id}
+                    className={`rounded-2xl border p-5 space-y-3 ${
+                      isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="font-black text-sm flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-amber-400" />
+                        <span>{r.label}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingRole === r.id}
+                        onClick={() => handleSaveRolePermissions(r.id)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] cursor-pointer disabled:opacity-50"
+                      >
+                        {savingRole === r.id ? 'Salvando...' : 'Salvar Padrão'}
+                      </button>
+                    </div>
+                    <div className="space-y-2 pt-1">
+                      {PERMISSION_ITEMS.map((item) => (
+                        <label key={item.key} className="flex items-center justify-between gap-2 text-xs cursor-pointer">
+                          <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{item.label}</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(perms[item.key])}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setRolePerms((prev) => ({
+                                ...prev,
+                                [r.id]: { ...(prev[r.id] || {}), [item.key]: checked },
+                              }));
+                            }}
+                            className="w-4 h-4 accent-amber-500 cursor-pointer"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Barra de Filtros */}
       <div className={`px-4 sm:px-6 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
         isDark ? 'bg-slate-900/40 border-slate-800' : 'bg-white/80 border-slate-200'
@@ -509,17 +647,6 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                       {/* Ações */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Botão explícito de Cargo & Acessos */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditUser(member)}
-                            className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25 flex items-center gap-1 transition cursor-pointer"
-                            title="Alterar cargo e liberar/bloquear acessos por sistema"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Acessos</span>
-                          </button>
-
                           {/* Editar Dados e Aniversário */}
                           <button
                             type="button"
@@ -609,134 +736,136 @@ export default function TeamManagementView({ onOpenCreateModal }) {
           </div>
         </div>
       </div>
+      </>
+      )}
 
-      {/* Modal de Editar Funcionário e Aniversário */}
+      {/* Modal de Editar Funcionário e Permissões Laterais */}
       {editModalUser && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 ${
+        <div className="fixed inset-0 z-50 h-screen w-screen bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className={`w-full max-w-3xl rounded-2xl border p-6 shadow-2xl space-y-4 ${
             isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Edit2 className="w-4 h-4 text-amber-500" />
-                <h3 className="font-extrabold text-sm">Editar Funcionário</h3>
+                <h3 className="font-extrabold text-sm">Editar Funcionário & Permissões</h3>
               </div>
               <button 
                 type="button" 
                 onClick={() => setEditModalUser(null)} 
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <p className="text-xs text-slate-400">
-              Atualize as informações de <strong className="text-amber-400">{editModalUser.name}</strong> ({editModalUser.email}):
+              Ficha e exceções de acesso de <strong className="text-amber-400">{editModalUser.name}</strong> ({editModalUser.email}):
             </p>
 
-            <form onSubmit={handleSaveEditUser} className="space-y-3">
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-400">Nome Completo</label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none ${
-                    isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
-                  }`}
-                />
-              </div>
+            <form onSubmit={handleSaveEditUser} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* Coluna Esquerda: Ficha */}
+                <div className="space-y-3">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">Dados do Funcionário</div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-400">Nome Completo</label>
+                    <input
+                      type="text"
+                      required
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none ${
+                        isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
+                      }`}
+                    />
+                  </div>
 
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-400">Cargo / Acesso</label>
-                <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value)}
-                  className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none cursor-pointer ${
-                    isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
-                  }`}
-                >
-                  <option value="vendedor">Vendedor Comercial</option>
-                  <option value="administrativo">Administrativo / Financeiro (Sem Técnico)</option>
-                  <option value="financeiro">Financeiro (Sem Técnico)</option>
-                  <option value="tecnico">Técnico de Campo (Sem Financeiro)</option>
-                  <option value="admin">Administrador</option>
-                  <option value="staff">Operações / Staff</option>
-                </select>
-              </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-400">Cargo / Acesso</label>
+                    <select
+                      value={editRole}
+                      onChange={(e) => setEditRole(e.target.value)}
+                      className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none cursor-pointer ${
+                        isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
+                      }`}
+                    >
+                      <option value="vendedor">Vendedor Comercial</option>
+                      <option value="administrativo">Administrativo</option>
+                      <option value="financeiro">Financeiro</option>
+                      <option value="tecnico">Técnico de Campo</option>
+                      <option value="admin">Administrador</option>
+                      <option value="staff">Operações / Staff</option>
+                    </select>
+                  </div>
 
-              <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-400">
-                  Data de Aniversário <span className="text-amber-400">🎂 (Agenda)</span>
-                </label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="date"
-                    value={editBirthDate}
-                    onChange={(e) => setEditBirthDate(e.target.value)}
-                    className={`w-full rounded-xl pl-9 pr-3 py-2 text-xs border focus:outline-none ${
-                      isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
-                    }`}
-                  />
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-400">
+                      Data de Aniversário <span className="text-amber-400">🎂 (Agenda)</span>
+                    </label>
+                    <div className="relative">
+                      <Calendar className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="date"
+                        value={editBirthDate}
+                        onChange={(e) => setEditBirthDate(e.target.value)}
+                        className={`w-full rounded-xl pl-9 pr-3 py-2 text-xs border focus:outline-none ${
+                          isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Coluna Direita: Permissões Laterais */}
+                <div className={`space-y-2.5 p-4 rounded-xl border ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="text-[11px] font-black uppercase tracking-wider text-amber-400">
+                    Permissões Individuais (Exceções)
+                  </div>
+                  <div className="space-y-2">
+                    {PERMISSION_ITEMS.map((item) => {
+                      const val = editPermissions[item.key] === true ? 'allow' : editPermissions[item.key] === false ? 'deny' : 'default';
+                      return (
+                        <div key={item.key} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{item.label}</span>
+                          <select
+                            value={val}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setEditPermissions((prev) => {
+                                const next = { ...prev };
+                                if (v === 'default') delete next[item.key];
+                                else next[item.key] = v === 'allow';
+                                return next;
+                              });
+                            }}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                              isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                            }`}
+                          >
+                            <option value="default">Padrão do Cargo</option>
+                            <option value="allow">Liberado</option>
+                            <option value="deny">Bloqueado</option>
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-1.5 pt-2 border-t border-slate-800/40">
-                <label className="block text-[11px] font-bold text-amber-400">
-                  Liberações / Bloqueios Individuais (Opcional)
-                </label>
-                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                  {[
-                    { key: 'canManageContracts', label: 'Assinaturas — Contratos & Planos' },
-                    { key: 'canAccessFinancial', label: 'Assinaturas — Ver Financeiro' },
-                    { key: 'canManageFinancial', label: 'Assinaturas — Cobranças & Baixas' },
-                    { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
-                    { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
-                    { key: 'canAccessAI', label: 'Agência de Agentes IA' },
-                  ].map((item) => {
-                    const val = editPermissions[item.key] === true ? 'allow' : editPermissions[item.key] === false ? 'deny' : 'default';
-                    return (
-                      <div key={item.key} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{item.label}</span>
-                        <select
-                          value={val}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            setEditPermissions((prev) => {
-                              const next = { ...prev };
-                              if (v === 'default') delete next[item.key];
-                              else next[item.key] = v === 'allow';
-                              return next;
-                            });
-                          }}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
-                            isDark ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-800'
-                          }`}
-                        >
-                          <option value="default">Padrão do Cargo</option>
-                          <option value="allow">Liberado</option>
-                          <option value="deny">Bloqueado</option>
-                        </select>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800/40">
                 <button
                   type="button"
                   onClick={() => setEditModalUser(null)}
-                  className="px-3 py-1.5 rounded-xl border text-xs"
+                  className="px-4 py-2 rounded-xl border text-xs cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={editLoading}
-                  className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
+                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer"
                 >
                   {editLoading ? 'Salvando...' : 'Salvar Alterações'}
                 </button>
