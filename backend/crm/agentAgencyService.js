@@ -687,12 +687,19 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     let savedOperatorNote = '';
     const prevTalkRes = await crmPool.query(
-      'SELECT last_msg_ts, operator_note FROM crm_kommo_analyzed_talks WHERE talk_id = $1',
+      `SELECT last_msg_ts, operator_note, analyzed_at, analysis->>'attendance_status' AS prev_status
+       FROM crm_kommo_analyzed_talks WHERE talk_id = $1`,
       [tk.talk_id]
     );
     if (prevTalkRes.rows[0]) {
-      savedOperatorNote = prevTalkRes.rows[0].operator_note || '';
-      if (!force && !targetTalkId && !operatorNote && Number(prevTalkRes.rows[0].last_msg_ts) >= Number(tk.updated_at || 0)) {
+      const prevRow = prevTalkRes.rows[0];
+      savedOperatorNote = prevRow.operator_note || '';
+      const isLeadStillOpen = ['em_aberto', 'follow_up'].includes(prevRow.prev_status);
+      const hoursSinceLastCheck = prevRow.analyzed_at
+        ? (Date.now() - new Date(prevRow.analyzed_at).getTime()) / (1000 * 60 * 60)
+        : 999;
+      const shouldReopenForTracking = isLeadStillOpen && hoursSinceLastCheck >= 2;
+      if (!force && !targetTalkId && !operatorNote && !shouldReopenForTracking && Number(prevRow.last_msg_ts) >= Number(tk.updated_at || 0)) {
         continue;
       }
     }
@@ -796,12 +803,16 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     const transcript = transcriptLines.join('\n');
 
     const slaExactHint = computedFirstRespSec !== null
-      ? `\nSLA REAL CALCULADO PELO SISTEMA (NUNCA invente outros tempos): 1ª resposta = ${computedFirstRespSec}s (${Math.round(computedFirstRespSec / 60)} min) | Média de resposta = ${computedAvgRespSec}s (${Math.round(computedAvgRespSec / 60)} min). NÃO critique demora se a 1ª resposta foi <= 10 min (600s) e a média <= 15 min (900s).`
+      ? `\nSLA REAL CALCULADO PELO SISTEMA (NUNCA invente outros tempos): 1ª resposta = ${computedFirstRespSec}s (${Math.round(computedFirstRespSec / 60)} min) | Média de resposta = ${computedAvgRespSec}s (${Math.round(computedAvgRespSec / 60)} min). REGRA DE SLA ATHENA: o prazo aceitável é de até 15 minutos (900s). NUNCA critique demora nem classifique como atraso se o tempo de resposta ou espera for <= 15 min (900s).`
       : '';
 
     const waitingHint = waitingSec > 0
-      ? `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente aguardando retorno' : 'NENHUMA resposta da Athena ainda!'} | Tempo aguardando até agora (${nowBR}): ${waitingSec}s (${Math.round(waitingSec / 60)} min). Se a Athena ainda não respondeu, preencha first_response_seconds e avg_response_seconds com o tempo de espera até agora (${waitingSec}) e registre o atraso em improvements.${slaExactHint}`
+      ? waitingSec <= 900
+        ? `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente' : 'Cliente recém enviou mensagem'} há ${waitingSec}s (${Math.round(waitingSec / 60)} min) — DENTRO DO SLA DE 15 MINUTOS. NÃO critique demora ou atraso de resposta por esses ${Math.round(waitingSec / 60)} minutos.${slaExactHint}`
+        : `\nStatus atual: ${hasAthenaReply ? 'Última mensagem é do cliente aguardando retorno' : 'NENHUMA resposta da Athena ainda!'} | Tempo aguardando até agora (${nowBR}): ${waitingSec}s (${Math.round(waitingSec / 60)} min — ACIMA DO SLA DE 15 MINUTOS). Se a Athena ainda não respondeu, preencha first_response_seconds e avg_response_seconds com o tempo de espera até agora (${waitingSec}) e registre o atraso em improvements.${slaExactHint}`
       : `\nStatus atual: A ÚLTIMA mensagem da conversa foi DA ATHENA há ${Math.round((nowSec - Number(lastMsgTs || nowSec)) / 60)} min (a bola está com o cliente, NÃO há cliente esperando resposta!). NÃO critique a equipe por falta de resposta. Se a Athena já passou orçamento/valores/atendimento e o cliente ainda não respondeu, classifique "attendance_status" como "follow_up" (não "em_aberto").${slaExactHint}`;
+
+    const commitmentHint = `\nREGRA CRÍTICA DE PROMESSAS E ACOMPANHAMENTO ATÉ O FECHAMENTO: Leia atentamente toda a conversa até o horário atual (${nowBR}). Se a equipe da Athena prometeu retornar, ligar, enviar orçamento ou catálogo em um prazo específico (ex.: "te ligo em 20 minutos", "já te mando", "retorno ainda hoje") e o prazo já estourou sem registro de retorno/ligação concluída, classifique isso como ponto de melhoria CRÍTICO em "improvements" (ex.: "CRÍTICO: Promessa de retorno/ligação não cumprida dentro do prazo combinado") e destaque no "crm_detailed_note".`;
 
     const mediaHint = mediaParts.length > 0
       ? `\n\nATENÇÃO MULTIMODAL: ${mediaParts.length} mídia(s) (áudio/imagem/vídeo) foram anexadas na mesma ordem dos marcadores [ÁUDIO #N]/[IMAGEM #N]/[VÍDEO #N]. Ouça os áudios e analise as imagens/vídeos para extrair o equipamento discutido, dúvidas e resumo real da conversa.`
@@ -815,7 +826,7 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${mediaHint}${statusReplyHint}${operatorContextHint}
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${commitmentHint}${mediaHint}${statusReplyHint}${operatorContextHint}
 
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
