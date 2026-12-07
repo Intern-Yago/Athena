@@ -65,15 +65,24 @@ router.get('/heartbeat', async (req, res) => {
 });
 
 // CRM 2.0: job diário autenticado por token próprio (cron externo), antes do guardião de sessão.
-const { createCrm2Router, createCrm2JobHandler } = require('./v2/routes');
+let crm2Mod = null;
+try {
+  crm2Mod = require('./v2/routes');
+} catch (_) {
+  crm2Mod = null;
+}
 const getCrm2Db = () => require('./db').crmPool;
-router.post('/v2/jobs/daily', createCrm2JobHandler(getCrm2Db));
+if (crm2Mod?.createCrm2JobHandler) {
+  router.post('/v2/jobs/daily', crm2Mod.createCrm2JobHandler(getCrm2Db));
+}
 
 // Guardião de Autenticação e Autorização (apenas membros autorizados da equipe)
 router.use(requireCrmAuth);
 
 // CRM 2.0 (Plano Diretor) — só responde com CRM2_ENABLED=1.
-router.use('/v2', createCrm2Router(getCrm2Db));
+if (crm2Mod?.createCrm2Router) {
+  router.use('/v2', crm2Mod.createCrm2Router(getCrm2Db));
+}
 
 // Permissões efetivas em tempo real do usuário autenticado (cargo + exceções individuais)
 router.get('/my-permissions', (req, res) => {

@@ -1095,13 +1095,12 @@ app.post('/api/webhooks/kommo', (req, res) => {
 });
 
 // Webhook Oficial Meta WhatsApp Cloud API + Coexistência (GET verificação + POST eventos)
-const WHATSAPP_WEBHOOK_VERIFY_TOKEN = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'athena_wpp_coexist_2026';
-
 app.get('/api/webhooks/whatsapp', (req, res) => {
+  const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
-  if (mode === 'subscribe' && token === WHATSAPP_WEBHOOK_VERIFY_TOKEN && challenge) {
+  if (verifyToken && mode === 'subscribe' && token === verifyToken && challenge) {
     console.log('[WhatsApp Webhook] Verificação Meta concluída com sucesso.');
     return res.status(200).send(String(challenge));
   }
