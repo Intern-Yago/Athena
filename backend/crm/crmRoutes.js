@@ -10,6 +10,7 @@ const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscript
 const { isCrmDbAvailable, crmPool } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const crmIntelligenceService = require('./crmIntelligenceService');
+const crmOperationsService = require('./crmOperationsService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
 const subscriptionRoutes = require('./subscriptionRoutes');
 
@@ -1055,5 +1056,89 @@ router.post('/agents/:id/run', async (req, res) => {
 
 // Módulo de Assinaturas e Gestão de Manutenção
 router.use('/subscriptions', subscriptionRoutes);
+
+// =========================================================================
+// ATHENA CRM 2.0 — FASE 4 (CENTRAL DE TAREFAS, RÉGUA, RECONECTA, 19 ROTEIROS, HANDOFF)
+// =========================================================================
+router.get('/tasks/summary', async (req, res) => {
+  try {
+    const data = await crmOperationsService.getTaskSummary();
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/tasks', async (req, res) => {
+  try {
+    const { status, priority, category, assignedTo, limit } = req.query;
+    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, limit });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/tasks/:id', async (req, res) => {
+  try {
+    const actor = req.crmUser?.name || req.crmUser?.email || 'Equipe CRM';
+    const data = await crmOperationsService.updateTask(req.params.id, req.body || {}, actor);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/tasks/generate-regua', async (req, res) => {
+  try {
+    const data = await crmOperationsService.generateReguaTasks();
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/tasks/generate-reconecta', async (req, res) => {
+  try {
+    const data = await crmOperationsService.generateReconectaTasks();
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/scripts', async (req, res) => {
+  try {
+    const data = await crmOperationsService.listTemplates({ category: req.query.category });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/handoffs', async (req, res) => {
+  try {
+    const data = await crmOperationsService.listOpportunities({
+      funnelSlug: req.query.funnelSlug,
+      status: req.query.status,
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/handoffs', async (req, res) => {
+  try {
+    const createdBy = req.crmUser?.name || req.crmUser?.email || 'Nathália';
+    const data = await crmOperationsService.createHandoffOpportunity({
+      ...(req.body || {}),
+      created_by: createdBy,
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
 
 module.exports = router;

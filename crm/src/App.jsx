@@ -16,7 +16,9 @@ import FunnelModal from './components/FunnelModal';
 import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
 import AgentAgencyView from './components/AgentAgencyView';
+import TasksCenterView from './components/TasksCenterView';
 import SubscriptionsView from './components/SubscriptionsView';
+import Crm2Hub from './components/crm2/Crm2Hub';
 import CreateEmployeeModal from './components/CreateEmployeeModal';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import ForceChangePasswordModal from './components/ForceChangePasswordModal';
@@ -628,6 +630,7 @@ function CRMContent() {
   // Define título do Header de acordo com a tela
   const getHeaderTitle = () => {
     if (currentPath === '/') return 'Painel de Controle';
+    if (currentPath.startsWith('/crm2')) return 'CRM 2.0 · Pós-vendas & Relacionamento';
     if (currentPath === '/radar') return 'Radar de Expansão DF';
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
     if (currentPath === '/agentes') return 'Agência de Agentes IA';
@@ -696,6 +699,8 @@ function CRMContent() {
           <RadarView
             onConvertWorkshopToLead={handleConvertWorkshopToLead}
           />
+        ) : currentPath.startsWith('/crm2') ? (
+          <Crm2Hub currentPath={currentPath} onNavigate={navigateTo} crmPermissions={crmPermissions} />
         ) : currentPath.startsWith('/clientes') ? (
           <CustomersView />
         ) : currentPath === '/equipamentos' ? (
@@ -708,6 +713,8 @@ function CRMContent() {
           />
         ) : currentPath === '/agenda' ? (
           <AgendaView onNavigate={navigateTo} />
+        ) : currentPath === '/tarefas' ? (
+          <TasksCenterView />
         ) : currentPath === '/equipe' ? (
           <TeamManagementView
             onOpenCreateModal={() => setIsCreateEmployeeOpen(true)}

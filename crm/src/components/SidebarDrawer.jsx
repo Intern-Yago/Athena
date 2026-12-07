@@ -19,7 +19,8 @@ import {
   Package,
   UserCheck,
   Bot,
-  Crown
+  Crown,
+  ListChecks
 } from 'lucide-react';
 
 export default function SidebarDrawer({ 
@@ -122,6 +123,24 @@ export default function SidebarDrawer({
               </div>
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>
+
+            {crmPermissions?.canUseCrm2 !== false && (
+            <button
+              type="button"
+              onClick={() => handleNav('/crm2/tarefas')}
+              className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition cursor-pointer ${
+                currentRoute.startsWith('/crm2')
+                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                  : isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <ListChecks className="w-4 h-4 text-amber-500" />
+                <span>CRM 2.0 · Tarefas & Pós-vendas</span>
+              </div>
+              <span className="text-[9px] px-1.5 py-0.5 rounded-md font-black bg-amber-500/20 text-amber-400">NOVO</span>
+            </button>
+            )}
 
             <button
               type="button"
@@ -251,6 +270,20 @@ export default function SidebarDrawer({
             )}
 
             {/* Agência de Agentes IA (Apenas Administradores ou liberação individual) */}
+            <button
+              type="button"
+              onClick={() => handleNav('/tarefas')}
+              className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition cursor-pointer ${
+                currentRoute === '/tarefas'
+                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                  : isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-4 h-4 flex items-center justify-center">✓</span>
+                <span>Central de Tarefas</span>
+              </div>
+            </button>
             {canSeeAI && (
             <button
               type="button"
