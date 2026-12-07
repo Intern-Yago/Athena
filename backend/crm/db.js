@@ -532,6 +532,151 @@ async function initCrmSchema() {
         permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+
+      -- =========================================================================
+      -- ATHENA CRM 2.0 — MIGRAÇÕES ADITIVAS (PEDIDOS, ABC/RFV, TAREFAS, RÉGUA)
+      -- =========================================================================
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS relationship_type VARCHAR(30) DEFAULT 'prospect';
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS commercial_origin VARCHAR(30);
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS contact_preference VARCHAR(30) DEFAULT 'permitido';
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS document_pending_review BOOLEAN DEFAULT false;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS abc_class VARCHAR(4);
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_r_days INTEGER;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_f_count INTEGER DEFAULT 0;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_v_total NUMERIC(14,2) DEFAULT 0;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_code VARCHAR(10);
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS priority_band VARCHAR(10);
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS metrics_updated_at TIMESTAMP WITH TIME ZONE;
+
+      CREATE TABLE IF NOT EXISTS crm_import_batches (
+        id VARCHAR(64) PRIMARY KEY,
+        source_file VARCHAR(255) NOT NULL,
+        mode VARCHAR(20) NOT NULL DEFAULT 'commit',
+        accepted_count INTEGER NOT NULL DEFAULT 0,
+        skipped_count INTEGER NOT NULL DEFAULT 0,
+        rejected_count INTEGER NOT NULL DEFAULT 0,
+        total_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+        report JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS crm_orders (
+        id VARCHAR(64) PRIMARY KEY,
+        customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id) ON DELETE CASCADE,
+        origin VARCHAR(30) NOT NULL,
+        supplier VARCHAR(80) NOT NULL DEFAULT 'Athena',
+        external_id VARCHAR(120),
+        dedup_key VARCHAR(180) NOT NULL UNIQUE,
+        order_date DATE NOT NULL,
+        delivery_date DATE,
+        installation_date DATE,
+        status VARCHAR(30) NOT NULL DEFAULT 'valido',
+        gross_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+        discount_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+        return_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+        net_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+        commission_amount NUMERIC(14,2),
+        import_batch_id VARCHAR(64) REFERENCES crm_import_batches(id) ON DELETE SET NULL,
+        notes TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_orders_customer ON crm_orders(customer_id, order_date DESC);
+      CREATE INDEX IF NOT EXISTS idx_crm_orders_origin ON crm_orders(origin, status);
+
+      CREATE TABLE IF NOT EXISTS crm_order_items (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL REFERENCES crm_orders(id) ON DELETE CASCADE,
+        product_name VARCHAR(255) NOT NULL,
+        brand VARCHAR(100),
+        model VARCHAR(120),
+        sku VARCHAR(100),
+        quantity NUMERIC(10,2) NOT NULL DEFAULT 1,
+        unit_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+        total_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS crm_opportunities (
+        id VARCHAR(64) PRIMARY KEY,
+        customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id) ON DELETE CASCADE,
+        source_order_id VARCHAR(64) REFERENCES crm_orders(id) ON DELETE SET NULL,
+        funnel_slug VARCHAR(64) NOT NULL DEFAULT 'comercial_athena',
+        stage VARCHAR(64) NOT NULL DEFAULT 'novo_lead',
+        desired_product VARCHAR(255) NOT NULL,
+        quantity NUMERIC(10,2) DEFAULT 1,
+        estimated_value NUMERIC(14,2),
+        expected_date DATE,
+        priority VARCHAR(10) DEFAULT 'P3',
+        origin VARCHAR(60) DEFAULT 'comercial',
+        assigned_to VARCHAR(64),
+        assigned_name VARCHAR(120),
+        next_action TEXT,
+        loss_reason TEXT,
+        status VARCHAR(30) NOT NULL DEFAULT 'aberta',
+        created_by VARCHAR(120),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_opportunities_customer ON crm_opportunities(customer_id, status);
+
+      CREATE TABLE IF NOT EXISTS crm_message_templates (
+        id VARCHAR(64) PRIMARY KEY,
+        code VARCHAR(64) NOT NULL UNIQUE,
+        category VARCHAR(30) NOT NULL DEFAULT 'pos_vendas',
+        title VARCHAR(180) NOT NULL,
+        channel VARCHAR(30) NOT NULL DEFAULT 'nathalia',
+        default_owner VARCHAR(40) NOT NULL DEFAULT 'nathalia',
+        trigger_days INTEGER,
+        body TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS crm_tasks (
+        id VARCHAR(64) PRIMARY KEY,
+        customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id) ON DELETE CASCADE,
+        order_id VARCHAR(64) REFERENCES crm_orders(id) ON DELETE SET NULL,
+        opportunity_id VARCHAR(64) REFERENCES crm_opportunities(id) ON DELETE SET NULL,
+        task_type VARCHAR(64) NOT NULL,
+        task_category VARCHAR(30) NOT NULL DEFAULT 'contato',
+        campaign VARCHAR(64),
+        channel VARCHAR(30) NOT NULL DEFAULT 'nathalia',
+        template_id VARCHAR(64) REFERENCES crm_message_templates(id) ON DELETE SET NULL,
+        title VARCHAR(200) NOT NULL,
+        due_date DATE NOT NULL,
+        assigned_to VARCHAR(64),
+        assigned_name VARCHAR(120),
+        priority VARCHAR(10) NOT NULL DEFAULT 'P3',
+        status VARCHAR(30) NOT NULL DEFAULT 'pendente',
+        outcome TEXT,
+        next_action TEXT,
+        dedup_key VARCHAR(180) UNIQUE,
+        completed_at TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_tasks_due ON crm_tasks(status, due_date, assigned_to);
+      CREATE INDEX IF NOT EXISTS idx_crm_tasks_customer ON crm_tasks(customer_id);
+
+      CREATE TABLE IF NOT EXISTS crm_interactions (
+        id VARCHAR(64) PRIMARY KEY,
+        customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id) ON DELETE CASCADE,
+        task_id VARCHAR(64) REFERENCES crm_tasks(id) ON DELETE SET NULL,
+        order_id VARCHAR(64) REFERENCES crm_orders(id) ON DELETE SET NULL,
+        author_name VARCHAR(120),
+        channel VARCHAR(40) DEFAULT 'whatsapp',
+        summary TEXT NOT NULL,
+        customer_reply TEXT,
+        satisfaction_score INTEGER,
+        is_issue BOOLEAN NOT NULL DEFAULT false,
+        issue_status VARCHAR(30),
+        resolution TEXT,
+        occurred_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_interactions_customer ON crm_interactions(customer_id, occurred_at DESC);
     `);
 
     // Semente inicial de planos padrão configuráveis (sem criar clientes fictícios em produção)
@@ -555,7 +700,9 @@ async function initCrmSchema() {
       'subscription_plans', 'subscriptions', 'subscription_equipment',
       'subscription_billing', 'maintenance_visits', 'maintenance_records',
       'subscription_notes', 'subscription_documents', 'subscription_notifications',
-      'subscription_audit_logs', 'crm_user_permissions', 'crm_role_permissions'
+      'subscription_audit_logs', 'crm_user_permissions', 'crm_role_permissions',
+      'crm_import_batches', 'crm_orders', 'crm_order_items', 'crm_opportunities',
+      'crm_message_templates', 'crm_tasks', 'crm_interactions'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');
