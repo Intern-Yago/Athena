@@ -119,6 +119,10 @@ export default function CustomersView() {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedStage, setSelectedStage] = useState('all');
   const [inactivityFilter, setInactivityFilter] = useState('all');
+  const [abcFilter, setAbcFilter] = useState('all');
+  const [originFilter, setOriginFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState('all');
+  const [recencyFilter, setRecencyFilter] = useState('all');
   const [sortBy, setSortBy] = useState('name_asc');
   const [inactivityModalCustomer, setInactivityModalCustomer] = useState(null);
 
@@ -303,6 +307,10 @@ export default function CustomersView() {
       if (selectedCategory !== 'all') params.append('category', selectedCategory);
       if (selectedStage !== 'all') params.append('stage', selectedStage);
       if (inactivityFilter !== 'all') params.append('inactivityStatus', inactivityFilter);
+      if (abcFilter !== 'all') params.append('abcClass', abcFilter);
+      if (originFilter !== 'all') params.append('commercialOrigin', originFilter);
+      if (priorityFilter !== 'all') params.append('priorityBand', priorityFilter);
+      if (recencyFilter !== 'all') params.append('recencyBand', recencyFilter);
       if (sortBy) params.append('sortBy', sortBy);
       if (equipmentFilters.length > 0) params.append('equipmentFilters', JSON.stringify(equipmentFilters));
 
@@ -324,7 +332,7 @@ export default function CustomersView() {
 
   useEffect(() => {
     loadCustomers();
-  }, [selectedCategory, selectedStage, inactivityFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
+  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
 
   // Filtragem responsiva instantânea em memória e ordenação flexível
   const filteredCustomers = useMemo(() => {
@@ -658,6 +666,70 @@ export default function CustomersView() {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <select
+              value={abcFilter}
+              onChange={(e) => { setAbcFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                abcFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Curva ABC</option>
+              <option value="A">Curva A</option>
+              <option value="B">Curva B</option>
+              <option value="C">Curva C</option>
+            </select>
+            <select
+              value={originFilter}
+              onChange={(e) => { setOriginFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                originFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Origem</option>
+              <option value="distribuicao">Distribuição</option>
+              <option value="representacao">Representação</option>
+              <option value="ambos">Ambos</option>
+            </select>
+            <select
+              value={priorityFilter}
+              onChange={(e) => { setPriorityFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                priorityFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Prioridade</option>
+              <option value="P0">P0 (Crítico)</option>
+              <option value="P1">P1 (A Recorrente &gt;90d)</option>
+              <option value="P2">P2 (A / Alto Valor &gt;90d)</option>
+              <option value="P3">P3 (Antigos &gt;90d)</option>
+              <option value="P4">P4 (Recentes)</option>
+            </select>
+            <select
+              value={recencyFilter}
+              onChange={(e) => { setRecencyFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                recencyFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Recência</option>
+              <option value="0-30">0–30 dias</option>
+              <option value="31-90">31–90 dias</option>
+              <option value="90+">Mais de 90 dias</option>
+              <option value="91-180">91–180 dias</option>
+              <option value="181-365">181–365 dias</option>
+              <option value="366+">366+ dias</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <select
               value={selectedStage}
               onChange={(e) => setSelectedStage(e.target.value)}
               className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
@@ -675,6 +747,70 @@ export default function CustomersView() {
           </div>
 
           {/* Filtro de Atividade / Inativação Comercial */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <select
+              value={abcFilter}
+              onChange={(e) => { setAbcFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                abcFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Curva ABC</option>
+              <option value="A">Curva A</option>
+              <option value="B">Curva B</option>
+              <option value="C">Curva C</option>
+            </select>
+            <select
+              value={originFilter}
+              onChange={(e) => { setOriginFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                originFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Origem</option>
+              <option value="distribuicao">Distribuição</option>
+              <option value="representacao">Representação</option>
+              <option value="ambos">Ambos</option>
+            </select>
+            <select
+              value={priorityFilter}
+              onChange={(e) => { setPriorityFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                priorityFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Prioridade</option>
+              <option value="P0">P0 (Crítico)</option>
+              <option value="P1">P1 (A Recorrente &gt;90d)</option>
+              <option value="P2">P2 (A / Alto Valor &gt;90d)</option>
+              <option value="P3">P3 (Antigos &gt;90d)</option>
+              <option value="P4">P4 (Recentes)</option>
+            </select>
+            <select
+              value={recencyFilter}
+              onChange={(e) => { setRecencyFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                recencyFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Recência</option>
+              <option value="0-30">0–30 dias</option>
+              <option value="31-90">31–90 dias</option>
+              <option value="90+">Mais de 90 dias</option>
+              <option value="91-180">91–180 dias</option>
+              <option value="181-365">181–365 dias</option>
+              <option value="366+">366+ dias</option>
+            </select>
+          </div>
+
           <div className="flex items-center gap-1.5 shrink-0">
             <select
               value={inactivityFilter}

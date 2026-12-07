@@ -571,6 +571,7 @@ if (ATHENA_ORIGIN_SECRET) {
       req.path.startsWith('/api/payments/webhook') ||
       req.path.startsWith('/api/webhooks/omie') ||
       req.path.startsWith('/api/webhooks/kommo') ||
+      req.path.startsWith('/api/webhooks/whatsapp') ||
       req.path.startsWith('/api/telemetry/report-error') ||
       req.path.startsWith('/api/telegram') ||
       req.path.startsWith('/api/feeds/') ||
@@ -1091,6 +1092,41 @@ app.post('/api/webhooks/kommo', (req, res) => {
   }
   const result = handleKommoWebhook(req.body || {});
   return res.status(200).json({ ok: true, ...result });
+});
+
+// Webhook Oficial Meta WhatsApp Cloud API + Coexistência (GET verificação + POST eventos)
+const WHATSAPP_WEBHOOK_VERIFY_TOKEN = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'athena_wpp_coexist_2026';
+
+app.get('/api/webhooks/whatsapp', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+  if (mode === 'subscribe' && token === WHATSAPP_WEBHOOK_VERIFY_TOKEN && challenge) {
+    console.log('[WhatsApp Webhook] Verificação Meta concluída com sucesso.');
+    return res.status(200).send(String(challenge));
+  }
+  return res.status(403).json({ ok: false, error: 'Invalid verify token' });
+});
+
+app.post('/api/webhooks/whatsapp', (req, res) => {
+  // Meta exige resposta 200 rápida (< 5s)
+  res.status(200).send('EVENT_RECEIVED');
+  try {
+    const body = req.body || {};
+    if (body.object === 'whatsapp_business_account' && Array.isArray(body.entry)) {
+      for (const entry of body.entry) {
+        for (const change of (entry.changes || [])) {
+          const field = change.field;
+          const val = change.value || {};
+          const msgCount = (val.messages || val.message_echoes || []).length;
+          const statusCount = (val.statuses || []).length;
+          console.log(`[WhatsApp Webhook] field=${field} phone_id=${val.metadata?.phone_number_id || '-'} msgs=${msgCount} statuses=${statusCount}`);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[WhatsApp Webhook] Erro ao processar evento:', err.message);
+  }
 });
 
 // -------------------------------------------------------------

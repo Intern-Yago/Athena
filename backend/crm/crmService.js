@@ -1186,33 +1186,30 @@ async function updateEquipment(id, data) {
 }
 
 async function getEquipmentSalesHistory(id) {
-  // Retorna simulações ou histórico real de faturamento do Omie/pedidos
-  return [
-    {
-      id: `ord_${id}_1`,
-      client_name: 'Auto Mecânica DF Express',
-      client_document: '07.850.203/0001-16',
-      city: 'Taguatinga / DF',
-      date: '2026-10-18',
-      quantity: 1,
-      pricing_type: 'Dentro DF (CNPJ)',
-      unit_value: 14500.00,
-      total_value: 14500.00,
-      status: 'Entregue & Faturado'
-    },
-    {
-      id: `ord_${id}_2`,
-      client_name: 'Centro Automotivo Taguatinga Sul',
-      client_document: '38.061.826/0001-33',
-      city: 'Ceilândia / DF',
-      date: '2026-09-24',
-      quantity: 2,
-      pricing_type: 'Dentro DF (CNPJ)',
-      unit_value: 14500.00,
-      total_value: 29000.00,
-      status: 'Entregue'
-    }
-  ];
+  // Histórico real: itens de pedidos do CRM 2.0 (crm_orders/crm_order_items) ligados ao equipamento
+  // pelo código Omie, SKU ou nome. Sem banco ou sem CRM 2.0 migrado, devolve lista vazia (nunca simulação).
+  if (!crmPool) return [];
+  try {
+    const eq = await crmPool.query('SELECT omie_code, omie_codigo_produto, sku, name FROM crm_equipments WHERE id = $1', [id]);
+    const e = eq.rows[0];
+    if (!e) return [];
+    const refs = [e.omie_code, e.omie_codigo_produto, e.sku].filter((v) => v !== null && v !== undefined && v !== '').map(String);
+    const { rows } = await crmPool.query(`
+      SELECT o.id, c.name AS client_name, COALESCE(c.cnpj, c.cpf) AS client_document,
+             NULLIF(CONCAT_WS(' / ', c.city, c.state), '') AS city, o.ordered_at AS date,
+             i.quantity, o.modality AS pricing_type, i.unit_value, i.total_value, o.status
+        FROM crm_order_items i
+        JOIN crm_orders o ON o.id = i.order_id
+        LEFT JOIN crm_customers c ON c.id = o.customer_id
+       WHERE i.product_ref = ANY($1::text[]) OR (i.description IS NOT NULL AND lower(i.description) = lower($2))
+       ORDER BY o.ordered_at DESC
+       LIMIT 200`, [refs, e.name || '']);
+    return rows.map((r) => ({ ...r, quantity: Number(r.quantity || 0), unit_value: Number(r.unit_value || 0),
+      total_value: Number(r.total_value || 0) }));
+  } catch (err) {
+    if (/crm_order_items|crm_orders/.test(err.message)) return [];
+    throw err;
+  }
 }
 
 function getEquipmentSyncStatus() {
@@ -1247,7 +1244,11 @@ async function triggerOmieEquipmentBatchSync() {
 // CLIENTES DO CRM (KANBAN + LISTA + FICHA COM FILIAIS + HISTÓRICO)
 // -------------------------------------------------------------
 
-async function listCustomers({ search = '', category = '', stage = '', inactivityStatus = 'all', sortBy = 'name_asc', page = 1, limit = 50, equipmentFilters = null } = {}) {
+async function listCustomers({
+  search = '', category = '', stage = '', inactivityStatus = 'all', sortBy = 'name_asc',
+  page = 1, limit = 50, equipmentFilters = null,
+  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = ''
+} = {}) {
   const p = Math.max(1, parseInt(page, 10) || 1);
   const l = Math.min(1000, Math.max(1, parseInt(limit, 10) || 50));
   const offset = (p - 1) * l;
@@ -1275,6 +1276,30 @@ async function listCustomers({ search = '', category = '', stage = '', inactivit
     if (stage && stage !== 'all') {
       params.push(stage.trim());
       where += ` AND pipeline_stage = $${params.length}`;
+    }
+    if (abcClass && abcClass !== 'all') {
+      params.push(abcClass.trim().toUpperCase());
+      where += ` AND abc_class = $${params.length}`;
+    }
+    if (commercialOrigin && commercialOrigin !== 'all') {
+      params.push(commercialOrigin.trim().toLowerCase());
+      where += ` AND commercial_origin = $${params.length}`;
+    }
+    if (priorityBand && priorityBand !== 'all') {
+      params.push(priorityBand.trim().toUpperCase());
+      where += ` AND priority_band = $${params.length}`;
+    }
+    if (relationshipType && relationshipType !== 'all') {
+      params.push(relationshipType.trim().toLowerCase());
+      where += ` AND relationship_type = $${params.length}`;
+    }
+    if (recencyBand && recencyBand !== 'all') {
+      if (recencyBand === '0-30') where += ` AND rfv_r_days IS NOT NULL AND rfv_r_days <= 30`;
+      else if (recencyBand === '31-90') where += ` AND rfv_r_days > 30 AND rfv_r_days <= 90`;
+      else if (recencyBand === '91-180') where += ` AND rfv_r_days > 90 AND rfv_r_days <= 180`;
+      else if (recencyBand === '181-365') where += ` AND rfv_r_days > 180 AND rfv_r_days <= 365`;
+      else if (recencyBand === '366+') where += ` AND rfv_r_days >= 366`;
+      else if (recencyBand === '90+') where += ` AND rfv_r_days > 90`;
     }
 
     if (inactivityStatus === 'active') {

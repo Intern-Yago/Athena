@@ -52,7 +52,36 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
   const { user } = useAuth();
   const [currentCustomer, setCurrentCustomer] = useState(customer);
   const [showInactivityModal, setShowInactivityModal] = useState(false);
-  const [activeTab, setActiveTab] = useState('ficha'); // 'ficha', 'filiais', 'equipamentos', 'familia', 'historico'
+  const [activeTab, setActiveTab] = useState('ficha'); // 'ficha', 'compras', 'filiais', 'equipamentos', 'familia', 'historico'
+  const [ordersSummary, setOrdersSummary] = useState(null);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+
+  useEffect(() => {
+    if (!customer?.id) return;
+    setLoadingOrders(true);
+    crmApiFetch(`/crm/customers/${customer.id}/orders?_t=${Date.now()}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success) setOrdersSummary(d.data || null);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingOrders(false));
+  }, [customer?.id]);
+
+  const handleUpdateContactPref = async (pref) => {
+    if (!customer?.id) return;
+    try {
+      const res = await crmApiFetch(`/crm/customers/${customer.id}/preferences`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contact_preference: pref }),
+      });
+      const d = await res.json();
+      if (d?.success) {
+        setOrdersSummary((prev) => prev ? { ...prev, metrics: { ...(prev.metrics || {}), contact_preference: pref } } : prev);
+      }
+    } catch (_) {}
+  };
 
   useEffect(() => {
     setCurrentCustomer(customer);
@@ -761,6 +790,7 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
       }`}>
         {[
           { id: 'ficha', label: 'Ficha Cadastral', icon: FileText },
+          { id: 'compras', label: `Compras (${ordersSummary?.totals?.ordersCount || 0})`, icon: ShoppingBag },
           { id: 'filiais', label: `Filiais & Unidades (${branches.length})`, icon: MapPin },
           { id: 'equipamentos', label: `Equipamentos (${equipments.length})`, icon: Wrench },
           { id: 'familia', label: 'Perfil Pessoal & Família', icon: Heart },
@@ -1110,6 +1140,113 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
           {/* -------------------------------------------------------- */}
           {/* ABA 2: FILIAIS & UNIDADES                                */}
           {/* -------------------------------------------------------- */}
+          {activeTab === 'compras' && (
+            <div className="space-y-5">
+              {loadingOrders ? (
+                <div className="p-8 text-center text-xs text-slate-400">Carregando histórico de compras e métricas ABC/RFV...</div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className={`p-4 rounded-2xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">Volume Consolidado</div>
+                      <div className="text-xl font-black text-amber-400 mt-1">
+                        R$ {Number(ordersSummary?.totals?.consolidado || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {ordersSummary?.totals?.ordersCount || 0} pedido(s) · Ticket R$ {Number(ordersSummary?.totals?.ticketMedio || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </div>
+                    </div>
+                    <div className={`p-4 rounded-2xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">Distribuição / Rep.</div>
+                      <div className="text-xs font-bold mt-1.5 text-emerald-400">
+                        Dist.: R$ {Number(ordersSummary?.totals?.distribuicao || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </div>
+                      <div className="text-xs font-bold mt-0.5 text-sky-400">
+                        Rep.: R$ {Number(ordersSummary?.totals?.representacao || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </div>
+                    </div>
+                    <div className={`p-4 rounded-2xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">Curva ABC / RFV / Fila</div>
+                      <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-lg text-xs font-black bg-amber-500/20 text-amber-400">
+                          Curva {ordersSummary?.metrics?.abc_class || 'N/A'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-400">
+                          RFV {ordersSummary?.metrics?.rfv_code || '—'}
+                        </span>
+                        {ordersSummary?.metrics?.priority_band && (
+                          <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-purple-500/15 text-purple-400">
+                            {ordersSummary.metrics.priority_band}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        {ordersSummary?.metrics?.rfv_r_days != null ? `${ordersSummary.metrics.rfv_r_days} dias sem comprar` : 'Sem compras válidas'}
+                      </div>
+                    </div>
+                    <div className={`p-4 rounded-2xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">Preferência de Contato</div>
+                      <select
+                        value={ordersSummary?.metrics?.contact_preference || 'permitido'}
+                        onChange={(e) => handleUpdateContactPref(e.target.value)}
+                        className={`mt-1.5 w-full px-2.5 py-1.5 rounded-xl border text-xs font-bold ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      >
+                        <option value="permitido">Permitido</option>
+                        <option value="restrito">Restrito</option>
+                        <option value="nao_contatar">Não contatar (Opt-out)</option>
+                      </select>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        Origem: {ordersSummary?.metrics?.commercial_origin || 'prospect'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={`rounded-2xl border overflow-hidden ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className={isDark ? 'bg-slate-950/70 text-slate-400' : 'bg-slate-50 text-slate-500'}>
+                          <tr>
+                            <th className="p-3">Data</th>
+                            <th className="p-3">Modalidade</th>
+                            <th className="p-3">Fornecedor</th>
+                            <th className="p-3">Nº Pedido</th>
+                            <th className="p-3">Valor Líquido</th>
+                            <th className="p-3">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/30">
+                          {(ordersSummary?.orders || []).map((o) => (
+                            <tr key={o.id}>
+                              <td className="p-3 font-mono">{o.order_date ? String(o.order_date).slice(0, 10) : '-'}</td>
+                              <td className="p-3 capitalize font-bold">{o.origin}</td>
+                              <td className="p-3">{o.supplier}</td>
+                              <td className="p-3 font-mono">{o.external_id || '-'}</td>
+                              <td className="p-3 font-black text-emerald-400">
+                                R$ {Number(o.net_amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="p-3">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${o.status === 'valido' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}`}>
+                                  {o.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                          {(ordersSummary?.orders || []).length === 0 && (
+                            <tr>
+                              <td colSpan={6} className="p-8 text-center text-slate-400">
+                                Nenhum pedido registrado para este cliente ainda.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {activeTab === 'filiais' && (
             <div className="space-y-6">
               <div className="flex items-center justify-between">

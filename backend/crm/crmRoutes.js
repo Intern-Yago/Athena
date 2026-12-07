@@ -9,6 +9,7 @@ const { lookupCustomerByDoc } = require('./customerLookupService');
 const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable, crmPool } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
+const crmIntelligenceService = require('./crmIntelligenceService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
 const subscriptionRoutes = require('./subscriptionRoutes');
 
@@ -63,8 +64,16 @@ router.get('/heartbeat', async (req, res) => {
   res.json({ success: true, ...hb });
 });
 
+// CRM 2.0: job diário autenticado por token próprio (cron externo), antes do guardião de sessão.
+const { createCrm2Router, createCrm2JobHandler } = require('./v2/routes');
+const getCrm2Db = () => require('./db').crmPool;
+router.post('/v2/jobs/daily', createCrm2JobHandler(getCrm2Db));
+
 // Guardião de Autenticação e Autorização (apenas membros autorizados da equipe)
 router.use(requireCrmAuth);
+
+// CRM 2.0 (Plano Diretor) — só responde com CRM2_ENABLED=1.
+router.use('/v2', createCrm2Router(getCrm2Db));
 
 // Permissões efetivas em tempo real do usuário autenticado (cargo + exceções individuais)
 router.get('/my-permissions', (req, res) => {
@@ -252,9 +261,26 @@ router.put('/leads/:id', async (req, res) => {
 // Mover etapa com 1 clique ou arrastando (Drag and drop)
 router.put('/leads/:id/stage', async (req, res) => {
   try {
-    const { stageId, order } = req.body;
+    const { stageId, order, reason, orderId } = req.body;
     if (!stageId) return res.status(400).json({ error: 'stageId é obrigatório.' });
+    let prev = null;
+    if (crmPool) {
+      try { prev = (await crmPool.query('SELECT funnel_id, stage_id FROM crm_leads WHERE id = $1', [req.params.id])).rows[0] || null; } catch (_) {}
+    }
+    const userId = String(req.crmUser?.id || req.crmUser?.email || '');
+    if (prev && String(prev.funnel_id).startsWith('crm2-') && process.env.CRM2_ENABLED === '1') {
+      // Funis do CRM 2.0: valida motivo de perda / pedido da venda ganha e grava a trilha.
+      await require('./v2/taskEngine').moveOpportunity(crmPool, req.params.id, { stage_id: stageId, reason, order_id: orderId }, userId);
+      const moved = await crmService.moveLeadStage(req.params.id, stageId, order);
+      return res.json({ success: true, data: moved });
+    }
     const moved = await crmService.moveLeadStage(req.params.id, stageId, order);
+    if (prev && prev.stage_id !== stageId) {
+      // Trilha de funil para os funis antigos (best-effort: a tabela só existe após a migração do CRM 2.0).
+      crmPool.query(`INSERT INTO crm_stage_transitions (lead_id, funnel_id, from_stage_id, to_stage_id, user_id, reason)
+                     VALUES ($1,$2,$3,$4,$5,$6)`, [req.params.id, prev.funnel_id, prev.stage_id, stageId, userId || null, reason || null])
+        .catch(() => {});
+    }
     res.json({ success: true, data: moved });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -716,9 +742,56 @@ router.get('/equipments/:id/sales', async (req, res) => {
 
 router.get('/customers', async (req, res) => {
   try {
-    const { search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters } = req.query;
-    const result = await crmService.listCustomers({ search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters });
+    const {
+      search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand
+    } = req.query;
+    const result = await crmService.listCustomers({
+      search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand
+    });
     res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/customers/:id/orders', async (req, res) => {
+  try {
+    const summary = await crmIntelligenceService.getCustomerOrdersSummary(req.params.id);
+    res.json({ success: true, data: summary });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/customers/:id/preferences', async (req, res) => {
+  try {
+    const { contact_preference, relationship_type } = req.body || {};
+    const validPref = ['permitido', 'restrito', 'nao_contatar'];
+    const validRel = ['prospect', 'comprador', 'parceiro'];
+    const prefVal = validPref.includes(contact_preference) ? contact_preference : null;
+    const relVal = validRel.includes(relationship_type) ? relationship_type : null;
+    const { rows } = await crmPool.query(
+      `UPDATE crm_customers
+       SET contact_preference = COALESCE($2, contact_preference),
+           relationship_type = COALESCE($3, relationship_type),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, contact_preference, relationship_type`,
+      [req.params.id, prefVal, relVal]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, error: 'Cliente não encontrado.' });
+    res.json({ success: true, data: rows[0] });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/intelligence/recalculate', async (req, res) => {
+  try {
+    const summary = await crmIntelligenceService.recalculateAllCustomerMetrics();
+    res.json({ success: true, data: summary });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
