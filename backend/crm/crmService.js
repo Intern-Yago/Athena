@@ -1247,7 +1247,7 @@ async function triggerOmieEquipmentBatchSync() {
 async function listCustomers({
   search = '', category = '', stage = '', inactivityStatus = 'all', sortBy = 'name_asc',
   page = 1, limit = 50, equipmentFilters = null,
-  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = ''
+  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = '', frequencyType = ''
 } = {}) {
   const p = Math.max(1, parseInt(page, 10) || 1);
   const l = Math.min(1000, Math.max(1, parseInt(limit, 10) || 50));
@@ -1300,6 +1300,10 @@ async function listCustomers({
       else if (recencyBand === '181-365') where += ` AND rfv_r_days > 180 AND rfv_r_days <= 365`;
       else if (recencyBand === '366+') where += ` AND rfv_r_days >= 366`;
       else if (recencyBand === '90+') where += ` AND rfv_r_days > 90`;
+    }
+    if (frequencyType && frequencyType !== 'all') {
+      if (frequencyType === 'unica') where += ` AND rfv_f_count = 1`;
+      else if (frequencyType === 'recorrente') where += ` AND rfv_f_count >= 2`;
     }
 
     if (inactivityStatus === 'active') {

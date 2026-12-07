@@ -544,6 +544,9 @@ async function initCrmSchema() {
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_r_days INTEGER;
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_f_count INTEGER DEFAULT 0;
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_v_total NUMERIC(14,2) DEFAULT 0;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_r_score INTEGER;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_f_score INTEGER;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_v_score INTEGER;
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_code VARCHAR(10);
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS priority_band VARCHAR(10);
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS metrics_updated_at TIMESTAMP WITH TIME ZONE;

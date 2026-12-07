@@ -137,6 +137,9 @@ async function recalculateAllCustomerMetrics({ referenceDate = new Date() } = {}
           rfv_r_days = NULL,
           rfv_f_count = 0,
           rfv_v_total = 0,
+          rfv_r_score = NULL,
+          rfv_f_score = NULL,
+          rfv_v_score = NULL,
           rfv_code = NULL,
           priority_band = CASE WHEN id = ANY($1::varchar[]) THEN 'P0' ELSE NULL END,
           metrics_updated_at = NOW()
@@ -152,8 +155,11 @@ async function recalculateAllCustomerMetrics({ referenceDate = new Date() } = {}
              rfv_r_days = $4,
              rfv_f_count = $5,
              rfv_v_total = $6,
-             rfv_code = $7,
-             priority_band = $8,
+             rfv_r_score = $7,
+             rfv_f_score = $8,
+             rfv_v_score = $9,
+             rfv_code = $10,
+             priority_band = $11,
              metrics_updated_at = NOW()
          WHERE id = $1`,
         [
@@ -163,6 +169,9 @@ async function recalculateAllCustomerMetrics({ referenceDate = new Date() } = {}
           m.r_days,
           m.order_count,
           m.total_value,
+          m.r_score,
+          m.f_score,
+          m.v_score,
           m.rfv_code,
           m.priority_band,
         ]
@@ -196,7 +205,7 @@ async function getCustomerOrdersSummary(customerId) {
     crmPool.query(
       `SELECT id, name, relationship_type, commercial_origin, contact_preference,
               document_pending_review, abc_class, rfv_r_days, rfv_f_count,
-              rfv_v_total, rfv_code, priority_band, metrics_updated_at
+              rfv_v_total, rfv_r_score, rfv_f_score, rfv_v_score, rfv_code, priority_band, metrics_updated_at
        FROM crm_customers WHERE id = $1`,
       [customerId]
     ),
@@ -230,6 +239,37 @@ async function getCustomerOrdersSummary(customerId) {
   };
 }
 
+async function findPotentialDuplicateCustomers() {
+  const { rows } = await crmPool.query(`
+    SELECT a.id AS imported_id, a.name AS imported_name, COALESCE(a.cnpj, a.cpf) AS imported_doc,
+           b.id AS legacy_id, b.name AS legacy_name, b.phone AS legacy_phone
+    FROM crm_customers a
+    JOIN crm_customers b ON a.id <> b.id
+    WHERE a.id LIKE 'cust_imp_%'
+      AND b.id NOT LIKE 'cust_imp_%'
+      AND COALESCE(b.cnpj, '') = '' AND COALESCE(b.cpf, '') = ''
+      AND (
+        LOWER(TRIM(b.name)) LIKE '%' || LOWER(SPLIT_PART(TRIM(a.name), ' ', 1)) || '%'
+        AND LENGTH(SPLIT_PART(TRIM(a.name), ' ', 1)) >= 5
+      )
+    ORDER BY a.name ASC
+    LIMIT 60
+  `);
+  return rows;
+}
+
+let dailyIntelTimer = null;
+function startDailyIntelligenceScheduler() {
+  if (dailyIntelTimer || !crmPool) return;
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  dailyIntelTimer = setInterval(() => {
+    recalculateAllCustomerMetrics()
+      .then((s) => console.log(`[CRM 2.0] Recálculo diário ABC/RFV concluído: ${s.totalBuyers} compradores.`))
+      .catch((e) => console.warn('[CRM 2.0] Falha no recálculo diário ABC/RFV:', e.message));
+  }, ONE_DAY_MS);
+  if (dailyIntelTimer.unref) dailyIntelTimer.unref();
+}
+
 module.exports = {
   scoreRecency,
   scoreFrequency,
@@ -237,4 +277,6 @@ module.exports = {
   computeAbcRfvMetrics,
   recalculateAllCustomerMetrics,
   getCustomerOrdersSummary,
+  findPotentialDuplicateCustomers,
+  startDailyIntelligenceScheduler,
 };

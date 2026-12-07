@@ -1155,6 +1155,9 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         {ordersSummary?.totals?.ordersCount || 0} pedido(s) · Ticket R$ {Number(ordersSummary?.totals?.ticketMedio || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                       </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        1ª: {ordersSummary?.totals?.firstOrderDate ? String(ordersSummary.totals.firstOrderDate).slice(0, 10) : '—'} · Última: {ordersSummary?.totals?.lastOrderDate ? String(ordersSummary.totals.lastOrderDate).slice(0, 10) : '—'}
+                      </div>
                     </div>
                     <div className={`p-4 rounded-2xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'}`}>
                       <div className="text-[11px] font-bold uppercase text-slate-400">Distribuição / Rep.</div>

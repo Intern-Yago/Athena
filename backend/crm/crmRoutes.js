@@ -14,6 +14,7 @@ const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
 const subscriptionRoutes = require('./subscriptionRoutes');
 
 agentAgencyService.startAgencyScheduler();
+crmIntelligenceService.startDailyIntelligenceScheduler();
 
 const DB_JSON_PATH = path.join(__dirname, '../data/athena-db.json');
 
@@ -753,11 +754,11 @@ router.get('/customers', async (req, res) => {
   try {
     const {
       search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
-      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType
     } = req.query;
     const result = await crmService.listCustomers({
       search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
-      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType
     });
     res.json({ success: true, ...result });
   } catch (err) {
@@ -801,6 +802,15 @@ router.post('/intelligence/recalculate', async (req, res) => {
   try {
     const summary = await crmIntelligenceService.recalculateAllCustomerMetrics();
     res.json({ success: true, data: summary });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/intelligence/duplicates', async (req, res) => {
+  try {
+    const rows = await crmIntelligenceService.findPotentialDuplicateCustomers();
+    res.json({ success: true, data: rows });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

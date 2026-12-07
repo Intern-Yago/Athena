@@ -123,6 +123,7 @@ export default function CustomersView() {
   const [originFilter, setOriginFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [recencyFilter, setRecencyFilter] = useState('all');
+  const [frequencyFilter, setFrequencyFilter] = useState('all');
   const [sortBy, setSortBy] = useState('name_asc');
   const [inactivityModalCustomer, setInactivityModalCustomer] = useState(null);
 
@@ -311,6 +312,7 @@ export default function CustomersView() {
       if (originFilter !== 'all') params.append('commercialOrigin', originFilter);
       if (priorityFilter !== 'all') params.append('priorityBand', priorityFilter);
       if (recencyFilter !== 'all') params.append('recencyBand', recencyFilter);
+      if (frequencyFilter !== 'all') params.append('frequencyType', frequencyFilter);
       if (sortBy) params.append('sortBy', sortBy);
       if (equipmentFilters.length > 0) params.append('equipmentFilters', JSON.stringify(equipmentFilters));
 
@@ -332,7 +334,7 @@ export default function CustomersView() {
 
   useEffect(() => {
     loadCustomers();
-  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
+  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, frequencyFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
 
   // Filtragem responsiva instantânea em memória e ordenação flexível
   const filteredCustomers = useMemo(() => {
@@ -726,6 +728,19 @@ export default function CustomersView() {
               <option value="181-365">181–365 dias</option>
               <option value="366+">366+ dias</option>
             </select>
+            <select
+              value={frequencyFilter}
+              onChange={(e) => { setFrequencyFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                frequencyFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Frequência</option>
+              <option value="recorrente">Recorrente (2+)</option>
+              <option value="unica">Compra única (1)</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -808,6 +823,19 @@ export default function CustomersView() {
               <option value="91-180">91–180 dias</option>
               <option value="181-365">181–365 dias</option>
               <option value="366+">366+ dias</option>
+            </select>
+            <select
+              value={frequencyFilter}
+              onChange={(e) => { setFrequencyFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                frequencyFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Frequência</option>
+              <option value="recorrente">Recorrente (2+)</option>
+              <option value="unica">Compra única (1)</option>
             </select>
           </div>
 
@@ -1091,6 +1119,33 @@ export default function CustomersView() {
                           }`}>
                             {cust.name}
                           </h3>
+                          {(cust.abc_class || cust.rfv_code || cust.priority_band) && (
+                            <div className="flex items-center gap-1 mt-1 flex-wrap">
+                              {cust.abc_class && (
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                  cust.abc_class === 'A' ? 'bg-amber-500/20 text-amber-400'
+                                    : cust.abc_class === 'B' ? 'bg-sky-500/15 text-sky-400'
+                                    : 'bg-slate-500/20 text-slate-400'
+                                }`}>
+                                  Curva {cust.abc_class}
+                                </span>
+                              )}
+                              {cust.rfv_code && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/15 text-indigo-400">
+                                  RFV {cust.rfv_code}
+                                </span>
+                              )}
+                              {cust.priority_band && (
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                  cust.priority_band === 'P0' ? 'bg-rose-500/20 text-rose-400'
+                                    : cust.priority_band === 'P1' ? 'bg-amber-500/20 text-amber-300'
+                                    : 'bg-emerald-500/15 text-emerald-400'
+                                }`}>
+                                  {cust.priority_band}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {cust.fantasy_name && cust.fantasy_name !== cust.name ? (
                             <p className="text-[11px] font-bold text-amber-500 truncate flex items-center gap-1 mt-0.5">
                               <Building2 className="w-3 h-3 shrink-0" />
