@@ -37,17 +37,23 @@ export default function SearchBar({
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const containerRef = useRef(null);
   const debounceTimerRef = useRef(null);
+  const lastEmittedRef = useRef(value || '');
 
-  // Sincroniza o valor local caso a prop externa seja alterada (ex: limpar filtros)
+  // Sincroniza o valor local SOMENTE quando a prop externa muda de fato (ex: limpar filtros)
+  // Nunca sobrescreve o input enquanto o usuário está digitando (evita "comer letras")
   useEffect(() => {
-    setLocalValue(value || '');
+    const nextVal = value || '';
+    if (nextVal !== lastEmittedRef.current && !debounceTimerRef.current) {
+      lastEmittedRef.current = nextVal;
+      setLocalValue(nextVal);
+    }
   }, [value]);
 
-  // Debounce suave de 60ms para a busca de sugestões dropdown
+  // Debounce de 140ms para sugestões dropdown (evita travar a thread principal ao digitar rápido)
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(localValue);
-    }, 60);
+    }, 140);
     return () => clearTimeout(timer);
   }, [localValue]);
 
@@ -96,14 +102,18 @@ export default function SearchBar({
       clearTimeout(debounceTimerRef.current);
     }
     debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      lastEmittedRef.current = val;
       if (onChange) onChange(val);
-    }, 180);
+    }, 220);
   };
 
   const handleClear = () => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
+    lastEmittedRef.current = '';
     setLocalValue('');
     if (onChange) onChange('');
     if (onClear) onClear();
