@@ -124,6 +124,18 @@ export default function CustomersView() {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [recencyFilter, setRecencyFilter] = useState('all');
   const [frequencyFilter, setFrequencyFilter] = useState('all');
+  const [acquisitionOriginFilter, setAcquisitionOriginFilter] = useState('all');
+
+  const ORIGIN_BADGE_MAP = {
+    google_ads: { label: 'Google Ads', cls: 'bg-blue-500/15 text-blue-400' },
+    site_organico: { label: 'Site / Google', cls: 'bg-cyan-500/15 text-cyan-400' },
+    meta_ads: { label: 'Meta Ads', cls: 'bg-fuchsia-500/15 text-fuchsia-400' },
+    instagram_organico: { label: 'Instagram', cls: 'bg-pink-500/15 text-pink-400' },
+    indicacao: { label: 'Indicação', cls: 'bg-emerald-500/15 text-emerald-400' },
+    equipe_externa: { label: 'Equipe Externa', cls: 'bg-violet-500/15 text-violet-400' },
+    base_historica: { label: 'Base Histórica', cls: 'bg-slate-500/15 text-slate-400' },
+    em_analise: { label: 'Origem: Em análise', cls: 'bg-amber-500/15 text-amber-400' },
+  };
   const [sortBy, setSortBy] = useState('name_asc');
   const [inactivityModalCustomer, setInactivityModalCustomer] = useState(null);
 
@@ -313,6 +325,7 @@ export default function CustomersView() {
       if (priorityFilter !== 'all') params.append('priorityBand', priorityFilter);
       if (recencyFilter !== 'all') params.append('recencyBand', recencyFilter);
       if (frequencyFilter !== 'all') params.append('frequencyType', frequencyFilter);
+      if (acquisitionOriginFilter !== 'all') params.append('acquisitionOrigin', acquisitionOriginFilter);
       if (sortBy) params.append('sortBy', sortBy);
       if (equipmentFilters.length > 0) params.append('equipmentFilters', JSON.stringify(equipmentFilters));
 
@@ -334,7 +347,7 @@ export default function CustomersView() {
 
   useEffect(() => {
     loadCustomers();
-  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, frequencyFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
+  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, frequencyFilter, acquisitionOriginFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
 
   // Filtragem responsiva instantânea em memória e ordenação flexível
   const filteredCustomers = useMemo(() => {
@@ -741,6 +754,25 @@ export default function CustomersView() {
               <option value="recorrente">Recorrente (2+)</option>
               <option value="unica">Compra única (1)</option>
             </select>
+            <select
+              value={acquisitionOriginFilter}
+              onChange={(e) => { setAcquisitionOriginFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                acquisitionOriginFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Canal de Origem</option>
+              <option value="em_analise">Em análise</option>
+              <option value="google_ads">Google Ads</option>
+              <option value="site_organico">Site / Google Orgânico</option>
+              <option value="meta_ads">Meta Ads</option>
+              <option value="instagram_organico">Instagram Orgânico</option>
+              <option value="indicacao">Indicação</option>
+              <option value="equipe_externa">Equipe Externa</option>
+              <option value="base_historica">Base Histórica</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -836,6 +868,25 @@ export default function CustomersView() {
               <option value="all">Frequência</option>
               <option value="recorrente">Recorrente (2+)</option>
               <option value="unica">Compra única (1)</option>
+            </select>
+            <select
+              value={acquisitionOriginFilter}
+              onChange={(e) => { setAcquisitionOriginFilter(e.target.value); setCurrentPage(1); }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                acquisitionOriginFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Canal de Origem</option>
+              <option value="em_analise">Em análise</option>
+              <option value="google_ads">Google Ads</option>
+              <option value="site_organico">Site / Google Orgânico</option>
+              <option value="meta_ads">Meta Ads</option>
+              <option value="instagram_organico">Instagram Orgânico</option>
+              <option value="indicacao">Indicação</option>
+              <option value="equipe_externa">Equipe Externa</option>
+              <option value="base_historica">Base Histórica</option>
             </select>
           </div>
 
@@ -1119,7 +1170,7 @@ export default function CustomersView() {
                           }`}>
                             {cust.name}
                           </h3>
-                          {(cust.abc_class || cust.rfv_code || cust.priority_band) && (
+                          {(cust.abc_class || cust.rfv_code || cust.priority_band || cust.acquisition_origin) && (
                             <div className="flex items-center gap-1 mt-1 flex-wrap">
                               {cust.abc_class && (
                                 <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
@@ -1144,6 +1195,18 @@ export default function CustomersView() {
                                   {cust.priority_band}
                                 </span>
                               )}
+                              {(() => {
+                                const key = cust.acquisition_origin || 'em_analise';
+                                const badge = ORIGIN_BADGE_MAP[key] || ORIGIN_BADGE_MAP.em_analise;
+                                return (
+                                  <span
+                                    title={cust.acquisition_origin_detail || badge.label}
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${badge.cls}`}
+                                  >
+                                    {badge.label}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           )}
                           {cust.fantasy_name && cust.fantasy_name !== cust.name ? (

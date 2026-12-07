@@ -550,6 +550,13 @@ async function initCrmSchema() {
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS rfv_code VARCHAR(10);
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS priority_band VARCHAR(10);
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS metrics_updated_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS acquisition_origin VARCHAR(40) DEFAULT 'em_analise';
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS acquisition_origin_detail TEXT;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS acquisition_origin_source VARCHAR(30) DEFAULT 'auto';
+
+      ALTER TABLE crm_kommo_analyzed_talks ADD COLUMN IF NOT EXISTS operator_note TEXT;
+      ALTER TABLE crm_kommo_analyzed_talks ADD COLUMN IF NOT EXISTS detected_origin VARCHAR(40);
+      ALTER TABLE crm_kommo_analyzed_talks ADD COLUMN IF NOT EXISTS detected_origin_detail TEXT;
 
       CREATE TABLE IF NOT EXISTS crm_import_batches (
         id VARCHAR(64) PRIMARY KEY,

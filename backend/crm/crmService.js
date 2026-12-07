@@ -1247,7 +1247,7 @@ async function triggerOmieEquipmentBatchSync() {
 async function listCustomers({
   search = '', category = '', stage = '', inactivityStatus = 'all', sortBy = 'name_asc',
   page = 1, limit = 50, equipmentFilters = null,
-  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = '', frequencyType = ''
+  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = '', frequencyType = '', acquisitionOrigin = ''
 } = {}) {
   const p = Math.max(1, parseInt(page, 10) || 1);
   const l = Math.min(1000, Math.max(1, parseInt(limit, 10) || 50));
@@ -1304,6 +1304,15 @@ async function listCustomers({
     if (frequencyType && frequencyType !== 'all') {
       if (frequencyType === 'unica') where += ` AND rfv_f_count = 1`;
       else if (frequencyType === 'recorrente') where += ` AND rfv_f_count >= 2`;
+    }
+    if (acquisitionOrigin && acquisitionOrigin !== 'all') {
+      const normOrigin = acquisitionOrigin.trim().toLowerCase();
+      if (normOrigin === 'em_analise') {
+        where += ` AND (acquisition_origin IS NULL OR acquisition_origin = '' OR acquisition_origin = 'em_analise')`;
+      } else {
+        params.push(normOrigin);
+        where += ` AND acquisition_origin = $${params.length}`;
+      }
     }
 
     if (inactivityStatus === 'active') {
@@ -1466,7 +1475,8 @@ async function updateCustomer(id, data) {
       'spouse_birthday', 'football_team', 'hobbies', 'category', 'pipeline_stage',
       'notes', 'equipments',
       'is_inactive', 'inactivity_reason', 'inactivity_notes', 'allow_marketing_campaigns',
-      'inactivated_at', 'inactivated_by'
+      'inactivated_at', 'inactivated_by',
+      'acquisition_origin', 'acquisition_origin_detail', 'acquisition_origin_source'
     ];
     const fields = [];
     const params = [];

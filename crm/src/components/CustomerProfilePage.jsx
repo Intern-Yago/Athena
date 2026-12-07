@@ -116,6 +116,9 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
     hobbies: customer.hobbies || '',
     category: customer.category || 'Mecânica Geral',
     pipeline_stage: customer.pipeline_stage || 'cliente_ativo',
+    acquisition_origin: customer.acquisition_origin || 'em_analise',
+    acquisition_origin_detail: customer.acquisition_origin_detail || '',
+    acquisition_origin_source: customer.acquisition_origin_source || 'auto',
     notes: customer.notes || ''
   });
 
@@ -1055,6 +1058,41 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                       <option value="Auto Elétrica">Auto Elétrica</option>
                       <option value="Concessionária / Outros">Concessionária / Outros</option>
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 block mb-1.5">Origem de Aquisição</label>
+                    <select
+                      value={formData.acquisition_origin || 'em_analise'}
+                      onChange={(e) => setFormData({ ...formData, acquisition_origin: e.target.value, acquisition_origin_source: 'manual' })}
+                      className={`w-full px-4 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${
+                        (formData.acquisition_origin || 'em_analise') === 'em_analise'
+                          ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 font-bold'
+                          : isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      }`}
+                    >
+                      <option value="em_analise">Em análise (perguntar ao cliente)</option>
+                      <option value="google_ads">Google Ads</option>
+                      <option value="site_organico">Site / Google Orgânico</option>
+                      <option value="meta_ads">Meta Ads (Insta/Face)</option>
+                      <option value="instagram_organico">Instagram Orgânico</option>
+                      <option value="indicacao">Indicação</option>
+                      <option value="equipe_externa">Equipe Externa / Prospecção</option>
+                      <option value="base_historica">Base Histórica</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 block mb-1.5">Detalhe da Origem / Indicado por</label>
+                    <input
+                      type="text"
+                      value={formData.acquisition_origin_detail || ''}
+                      onChange={(e) => setFormData({ ...formData, acquisition_origin_detail: e.target.value, acquisition_origin_source: 'manual' })}
+                      placeholder="Ex.: Indicado pela Oficina do João / Anúncio Alinhador"
+                      className={`w-full px-4 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${
+                        isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      }`}
+                    />
                   </div>
                 </div>
               </div>

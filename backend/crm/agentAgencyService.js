@@ -667,7 +667,7 @@ async function appendOmieClientNote(codigoClienteOmie, talkId, noteText) {
   return { written: true, codigoClienteOmie };
 }
 
-async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalkId = null, force = false } = {}) {
+async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalkId = null, force = false, operatorNote = '' } = {}) {
   const tokens = await getKommoTokens();
   const cfg = agent.config || {};
   const batchLimit = Math.min(Number(cfg.batch_limit) || 3, 10);
@@ -685,15 +685,18 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
   for (const tk of talks) {
     if (results.length >= batchLimit) break;
 
-    if (!force && !targetTalkId) {
-      const prev = await crmPool.query(
-        'SELECT last_msg_ts FROM crm_kommo_analyzed_talks WHERE talk_id = $1',
-        [tk.talk_id]
-      );
-      if (prev.rows[0] && Number(prev.rows[0].last_msg_ts) >= Number(tk.updated_at || 0)) {
+    let savedOperatorNote = '';
+    const prevTalkRes = await crmPool.query(
+      'SELECT last_msg_ts, operator_note FROM crm_kommo_analyzed_talks WHERE talk_id = $1',
+      [tk.talk_id]
+    );
+    if (prevTalkRes.rows[0]) {
+      savedOperatorNote = prevTalkRes.rows[0].operator_note || '';
+      if (!force && !targetTalkId && !operatorNote && Number(prevTalkRes.rows[0].last_msg_ts) >= Number(tk.updated_at || 0)) {
         continue;
       }
     }
+    const effectiveOperatorNote = String(operatorNote || savedOperatorNote || '').trim();
 
     const msgRes = await kommoFetch(tokens, `/talks/${tk.talk_id}/messages?limit=250`);
     const msgs = (msgRes?._embedded?.messages || []).sort((a, b) => a.created_at - b.created_at);
@@ -806,9 +809,13 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     const statusReplyHint = `\nREGRA DE STATUS DO WHATSAPP: Se o cliente mandar do nada uma pergunta curta e isolada de preço/disponibilidade (ex.: "tá quanto", "quanto custa", "qual valor", "ainda tem?") após horas/dias sem conversa e sem citar o produto, NÃO assuma que é sobre o equipamento antigo — sinalize no crm_detailed_note (e opcionalmente em improvements) que "a mensagem possivelmente veio de resposta a Status do WhatsApp (requer conferência direta no WhatsApp)".`;
 
+    const operatorContextHint = effectiveOperatorNote
+      ? `\n\nCONTEXTO ADICIONAL INFORMADO PELO GESTOR/OPERADOR (VERDADE ABSOLUTA — USE PARA CORRIGIR PONTOS CEGOS DO KOMMO, MENSAGENS QUE NÃO ABRIRAM NO CRM, ATENDIMENTOS NO WHATSAPP WEB OU LIGAÇÃO):\n"""\n${effectiveOperatorNote}\n"""\nReavalie o perfil, categoria, status, pontos de melhoria, origem e relatório CRM incorporando fielmente este contexto.`
+      : '';
+
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${mediaHint}${statusReplyHint}
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${mediaHint}${statusReplyHint}${operatorContextHint}
 
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
@@ -821,6 +828,8 @@ IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um des
 Inclua também:
 - "attendance_status": exatamente um de "venda" (venda fechada), "follow_up" (atendimento concluído com interesse futuro / retorno pendente — inclusive quem pediu PDF/comparativo de scanners Thinktool Lite x EAATA 90 e já recebeu material/atendimento), "finalizado" (encerrado sem venda pendente) ou "em_aberto" (conversa ativa ou aguardando resposta imediata).
 - "traffic_source": origem do lead identificada na conversa/canal (ex.: "Catálogo Comparativo Scanners", "Google Orgânico", "Google Ads", "Meta Ads / Instagram", "Black Friday", "Indicação", "WhatsApp Direto" ou "Não identificado"). Se veio pelo comparativo de scanners, registre claramente nas notas "Interesse no comparativo de scanners (Thinktool Lite x EAATA 90)".
+- "acquisition_origin": classifique a origem de aquisição do cliente em EXATAMENTE um destes códigos: "google_ads", "site_organico", "meta_ads", "instagram_organico", "indicacao", "equipe_externa" ou "em_analise". REGRA: Só preencha uma origem específica se houver evidência clara na conversa ou no contexto do gestor; caso contrário, use obrigatoriamente "em_analise".
+- "acquisition_origin_detail": detalhe curto da origem quando identificada (ex.: nome de quem indicou, anúncio ou página mencionada), ou null.
 - REGRA PARA "improvements": NUNCA sugira "gravação/transcrição de áudio em texto", "resumo textual de áudio pela atendente" ou melhorias de ferramenta interna — foque apenas em gargalos reais de atendimento comercial (demora de resposta, falta de preço/condições, falta de follow-up, condução da venda).
 
 TRANSCRIÇÃO:
@@ -1027,14 +1036,46 @@ ${transcript}`,
       } catch (_) {}
     }
 
+    const VALID_ORIGINS = new Set(['google_ads', 'site_organico', 'meta_ads', 'instagram_organico', 'indicacao', 'equipe_externa', 'base_historica', 'em_analise']);
+    const rawOrigin = String(parsed.acquisition_origin || '').trim().toLowerCase();
+    const detectedOrigin = VALID_ORIGINS.has(rawOrigin) ? rawOrigin : 'em_analise';
+    const detectedOriginDetail = parsed.acquisition_origin_detail ? String(parsed.acquisition_origin_detail).trim().slice(0, 240) : null;
+    parsed.acquisition_origin = detectedOrigin;
+    parsed.acquisition_origin_detail = detectedOriginDetail;
+    if (effectiveOperatorNote) {
+      parsed.operator_note = effectiveOperatorNote;
+    }
+
+    if (matchedCustomerId && detectedOrigin && detectedOrigin !== 'em_analise') {
+      await crmPool.query(
+        `UPDATE crm_customers
+         SET acquisition_origin = $1,
+             acquisition_origin_detail = COALESCE($2, acquisition_origin_detail),
+             acquisition_origin_source = $3,
+             updated_at = NOW()
+         WHERE id = $4
+           AND (acquisition_origin IS NULL OR acquisition_origin = '' OR acquisition_origin = 'em_analise' OR $5 = true)`,
+        [
+          detectedOrigin,
+          detectedOriginDetail,
+          effectiveOperatorNote ? 'manual' : 'ai',
+          matchedCustomerId,
+          Boolean(effectiveOperatorNote),
+        ]
+      ).catch(() => {});
+    }
+
     await crmPool.query(
-      `INSERT INTO crm_kommo_analyzed_talks (talk_id, lead_id, contact_id, last_msg_ts, customer_id, omie_client_id, analysis, analyzed_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,NOW())
+      `INSERT INTO crm_kommo_analyzed_talks (talk_id, lead_id, contact_id, last_msg_ts, customer_id, omie_client_id, analysis, operator_note, detected_origin, detected_origin_detail, analyzed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,NOW())
        ON CONFLICT (talk_id) DO UPDATE SET
          last_msg_ts = EXCLUDED.last_msg_ts,
          customer_id = EXCLUDED.customer_id,
          omie_client_id = EXCLUDED.omie_client_id,
          analysis = EXCLUDED.analysis,
+         operator_note = EXCLUDED.operator_note,
+         detected_origin = EXCLUDED.detected_origin,
+         detected_origin_detail = EXCLUDED.detected_origin_detail,
          analyzed_at = NOW()`,
       [
         tk.talk_id,
@@ -1044,6 +1085,9 @@ ${transcript}`,
         matchedCustomerId,
         omieClient?.codigo_cliente_omie || null,
         JSON.stringify({ ...parsed, kommoTagApplied, omieNoteStatus, contactName, contactPhone }),
+        effectiveOperatorNote || null,
+        detectedOrigin,
+        detectedOriginDetail,
       ]
     );
 

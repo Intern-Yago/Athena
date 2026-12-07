@@ -156,6 +156,7 @@ export default function AgentAgencyView({
   // Modal Testar / Executar
   const [testingAgent, setTestingAgent] = useState(null);
   const [testInput, setTestInput] = useState('');
+  const [testOperatorNote, setTestOperatorNote] = useState('');
   const [testDryRun, setTestDryRun] = useState(true);
   const [testRunning, setTestRunning] = useState(false);
   const [testOutput, setTestOutput] = useState(null);
@@ -341,7 +342,12 @@ export default function AgentAgencyView({
         testingAgent.agent_type === 'comment_responder'
           ? { dryRunOverride: testDryRun, triggerType: 'manual' }
           : testingAgent.agent_type === 'kommo_analyzer'
-            ? { targetTalkId: testInput ? Number(testInput) : null, force: Boolean(testInput), triggerType: 'manual' }
+            ? {
+                targetTalkId: testInput ? Number(testInput) : null,
+                force: Boolean(testInput || testOperatorNote.trim()),
+                operatorNote: testOperatorNote.trim() || undefined,
+                triggerType: 'manual',
+              }
             : { input: testInput, triggerType: 'manual' };
 
       if (runAgentInBackground) {
@@ -1347,14 +1353,26 @@ export default function AgentAgencyView({
                 </label>
               </div>
             ) : testingAgent.agent_type === 'kommo_analyzer' ? (
-              <div className="text-xs space-y-2">
-                <label className="font-bold block">ID do Talk do Kommo (opcional — deixe em branco para analisar conversas pendentes)</label>
-                <input
-                  value={testInput}
-                  onChange={(e) => setTestInput(e.target.value)}
-                  placeholder="Ex.: 453"
-                  className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
-                />
+              <div className="text-xs space-y-3">
+                <div className="space-y-1.5">
+                  <label className="font-bold block">ID do Talk do Kommo (opcional — deixe em branco para analisar conversas pendentes)</label>
+                  <input
+                    value={testInput}
+                    onChange={(e) => setTestInput(e.target.value)}
+                    placeholder="Ex.: 453"
+                    className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-bold block">Contexto / Nota para a IA (opcional — use para corrigir pontos cegos do Kommo ou informar origem)</label>
+                  <textarea
+                    rows={3}
+                    value={testOperatorNote}
+                    onChange={(e) => setTestOperatorNote(e.target.value)}
+                    placeholder="Ex.: Vi no WhatsApp Web que o cliente pediu orçamento do scanner EAATA 90, veio por indicação da Oficina X e já fechamos por ligação."
+                    className={`w-full px-3 py-2 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
+                  />
+                </div>
               </div>
             ) : (
               <div className="text-xs space-y-2">

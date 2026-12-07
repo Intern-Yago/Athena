@@ -754,11 +754,11 @@ router.get('/customers', async (req, res) => {
   try {
     const {
       search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
-      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType, acquisitionOrigin
     } = req.query;
     const result = await crmService.listCustomers({
       search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
-      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType, acquisitionOrigin
     });
     res.json({ success: true, ...result });
   } catch (err) {
