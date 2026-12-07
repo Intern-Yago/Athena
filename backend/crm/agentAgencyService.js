@@ -754,8 +754,61 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     const leadTags = (leadData?._embedded?.tags || []).map((t) => t.name).filter(Boolean);
     const leadStatusId = leadData?.status_id ? Number(leadData.status_id) : null;
     const leadPrice = Number(leadData?.price || 0);
+
+    // Extrai campos de rastreamento nativos do Kommo (UTMs, gclid, fbclid, Meta Ads IDs)
+    const trackingFields = {};
+    for (const cf of (leadData?.custom_fields_values || [])) {
+      const code = String(cf.field_code || '').toUpperCase();
+      const name = String(cf.field_name || '').toLowerCase().trim();
+      const val = cf.values?.[0]?.value;
+      if (val === undefined || val === null || String(val).trim() === '') continue;
+      const cleanVal = String(val).trim();
+      if (code === 'UTM_SOURCE' || name === 'utm_source') trackingFields.utm_source = cleanVal;
+      else if (code === 'UTM_MEDIUM' || name === 'utm_medium') trackingFields.utm_medium = cleanVal;
+      else if (code === 'UTM_CAMPAIGN' || name === 'utm_campaign') trackingFields.utm_campaign = cleanVal;
+      else if (code === 'UTM_CONTENT' || name === 'utm_content') trackingFields.utm_content = cleanVal;
+      else if (code === 'UTM_TERM' || name === 'utm_term') trackingFields.utm_term = cleanVal;
+      else if (code === 'GCLID' || name === 'gclid') trackingFields.gclid = cleanVal;
+      else if (code === 'FBCLID' || name === 'fbclid') trackingFields.fbclid = cleanVal;
+      else if (name === 'referrer' || name === 'utm_referrer') trackingFields.referrer = cleanVal;
+      else if (name.includes('meta ads fonte')) trackingFields.meta_source = cleanVal;
+      else if (name.includes('meta ads id da campanha')) trackingFields.meta_campaign_id = cleanVal;
+      else if (name.includes('meta ads id do conjunto')) trackingFields.meta_adset_id = cleanVal;
+      else if (name.includes('meta ads id do anúncio') || name.includes('meta ads id do anuncio')) trackingFields.meta_ad_id = cleanVal;
+      else if (name.includes('meta ads id do criativo')) trackingFields.meta_creative_id = cleanVal;
+    }
+
+    let trackedOrigin = null;
+    let trackedOriginDetail = null;
+    const utmSrc = (trackingFields.utm_source || '').toLowerCase();
+    const utmMed = (trackingFields.utm_medium || '').toLowerCase();
+    if (trackingFields.meta_campaign_id || trackingFields.meta_ad_id || trackingFields.fbclid || (trackingFields.meta_source || '').toLowerCase() === 'ad' || ((utmSrc.includes('meta') || utmSrc.includes('facebook') || utmSrc.includes('instagram') || utmSrc === 'ig' || utmSrc === 'fb') && (utmMed.includes('cpc') || utmMed.includes('paid') || utmMed.includes('ad')))) {
+      trackedOrigin = 'meta_ads';
+      const parts = ['Meta Ads'];
+      if (trackingFields.utm_campaign) parts.push(`Campanha: ${trackingFields.utm_campaign}`);
+      else if (trackingFields.meta_campaign_id) parts.push(`Campanha ID: ${trackingFields.meta_campaign_id}`);
+      if (trackingFields.meta_ad_id) parts.push(`Anúncio ID: ${trackingFields.meta_ad_id}`);
+      trackedOriginDetail = parts.join(' | ');
+    } else if (trackingFields.gclid || (utmSrc.includes('google') && (utmMed.includes('cpc') || utmMed.includes('ads') || utmMed.includes('paid')))) {
+      trackedOrigin = 'google_ads';
+      const parts = ['Google Ads'];
+      if (trackingFields.utm_campaign) parts.push(`Campanha: ${trackingFields.utm_campaign}`);
+      if (trackingFields.utm_term) parts.push(`Termo: ${trackingFields.utm_term}`);
+      trackedOriginDetail = parts.join(' | ');
+    } else if (utmSrc.includes('instagram') || utmSrc === 'ig') {
+      trackedOrigin = 'instagram_organico';
+      trackedOriginDetail = trackingFields.utm_campaign ? `Instagram | ${trackingFields.utm_campaign}` : 'Instagram Orgânico';
+    } else if (utmSrc.includes('google') || utmSrc.includes('site') || (trackingFields.referrer || '').toLowerCase().includes('athenaconsultoria')) {
+      trackedOrigin = 'site_organico';
+      trackedOriginDetail = trackingFields.utm_campaign || trackingFields.referrer || 'Site / Google Orgânico';
+    }
+
+    const kommoTrackingHint = Object.keys(trackingFields).length > 0
+      ? `\nRASTREAMENTO OFICIAL DE ORIGEM NO KOMMO (100% CONFIÁVEL): ${JSON.stringify(trackingFields)}${trackedOrigin ? ` -> Origem determinística detectada: "${trackedOrigin}" (${trackedOriginDetail}). USE esta origem em "acquisition_origin" e "traffic_source" e cite a campanha/anúncio no relatório CRM.` : ''}`
+      : '';
+
     const kommoStageHint = leadData
-      ? `\nContexto oficial do Lead no Kommo: Status ID ${leadStatusId || 'N/A'}${leadStatusId === 142 ? ' (VENDA GANHA NO KOMMO)' : leadStatusId === 143 ? ' (PERDIDO NO KOMMO)' : ' (EM ANDAMENTO NO FUNIL)'} | Valor no card: R$ ${leadPrice} | Tags atuais: [${leadTags.join(', ') || 'nenhuma'}]. Se o Status ID for 143 (Perdido), NÃO marque converted=true. Se o contato já tiver tag manual de Fornecedor, Contratação / RH, Logística ou Parceria / Outros, mantenha essa classificação a menos que haja compra explícita de cliente final.`
+      ? `\nContexto oficial do Lead no Kommo: Status ID ${leadStatusId || 'N/A'}${leadStatusId === 142 ? ' (VENDA GANHA NO KOMMO)' : leadStatusId === 143 ? ' (PERDIDO NO KOMMO)' : ' (EM ANDAMENTO NO FUNIL)'} | Valor no card: R$ ${leadPrice} | Tags atuais: [${leadTags.join(', ') || 'nenhuma'}]. Se o Status ID for 143 (Perdido), NÃO marque converted=true. Se o contato já tiver tag manual de Fornecedor, Contratação / RH, Logística ou Parceria / Outros, mantenha essa classificação a menos que haja compra explícita de cliente final.${kommoTrackingHint}`
       : '';
 
     const mediaParts = [];
@@ -1049,10 +1102,16 @@ ${transcript}`,
 
     const VALID_ORIGINS = new Set(['google_ads', 'site_organico', 'meta_ads', 'instagram_organico', 'indicacao', 'equipe_externa', 'base_historica', 'em_analise']);
     const rawOrigin = String(parsed.acquisition_origin || '').trim().toLowerCase();
-    const detectedOrigin = VALID_ORIGINS.has(rawOrigin) ? rawOrigin : 'em_analise';
-    const detectedOriginDetail = parsed.acquisition_origin_detail ? String(parsed.acquisition_origin_detail).trim().slice(0, 240) : null;
+    const aiOrigin = VALID_ORIGINS.has(rawOrigin) ? rawOrigin : 'em_analise';
+    const detectedOrigin = (trackedOrigin && !effectiveOperatorNote) ? trackedOrigin : (aiOrigin !== 'em_analise' ? aiOrigin : (trackedOrigin || 'em_analise'));
+    const detectedOriginDetail = (trackedOriginDetail && !effectiveOperatorNote)
+      ? trackedOriginDetail
+      : (parsed.acquisition_origin_detail ? String(parsed.acquisition_origin_detail).trim().slice(0, 240) : trackedOriginDetail || null);
     parsed.acquisition_origin = detectedOrigin;
     parsed.acquisition_origin_detail = detectedOriginDetail;
+    if (Object.keys(trackingFields).length > 0) {
+      parsed.kommo_tracking = trackingFields;
+    }
     if (effectiveOperatorNote) {
       parsed.operator_note = effectiveOperatorNote;
     }
