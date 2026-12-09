@@ -85,7 +85,8 @@ import {
   Receipt,
   Cpu,
   ShoppingCart,
-  BookOpen
+  BookOpen,
+  TrendingUp
 } from 'lucide-react';
 import { formatAttachmentLabel, encodeDraftToShareableUrl, getYouTubeEmbedUrl, getVideoEmbedInfo } from '../pages/ProductDetailPage';
 import PdfCatalogGenerator from './PdfCatalogGenerator';
@@ -94,6 +95,7 @@ import FormattedDescription from './FormattedDescription';
 import CouponManager from './CouponManager';
 import ImageLibraryModal from './ImageLibraryModal';
 import SearchSynonymsTab from './admin/SearchSynonymsTab';
+import ProductDemandTab from './admin/ProductDemandTab';
 import CustomerDetailModal from './CustomerDetailModal';
 import SmartLinkPicker from './SmartLinkPicker';
 import Product3DViewer from './Product3DViewer';
@@ -3201,6 +3203,7 @@ export default function AdminPanel({
       isAuthorized: Boolean(brandObj.isAuthorized ?? brandObj.is_authorized),
       authorizationLabel: brandObj.authorizationLabel || brandObj.authorization_label || '',
       showInstallmentOptions: brandObj.showInstallmentOptions !== undefined ? Boolean(brandObj.showInstallmentOptions) : (brandObj.show_installment_options !== undefined ? Boolean(brandObj.show_installment_options) : true),
+      isHidden: Boolean(brandObj.isHidden ?? brandObj.is_hidden),
       imageSourceMode: 'upload'
     });
     setIsBrandModalOpen(true);
@@ -3225,6 +3228,7 @@ export default function AdminPanel({
       isAuthorized: isAuth,
       authorizationLabel: isAuth ? (brandForm.authorizationLabel.trim() || 'Distribuidor Autorizado') : null,
       showInstallmentOptions: brandForm.showInstallmentOptions !== undefined ? Boolean(brandForm.showInstallmentOptions) : true,
+      isHidden: Boolean(brandForm.isHidden),
       order: editingBrand ? editingBrand.order : brands.length + 1
     };
 
@@ -4245,6 +4249,7 @@ export default function AdminPanel({
                 {activeAdminTab === 'banners' && <Images className="w-4 h-4" />}
                 {activeAdminTab === 'coupons' && <Gift className="w-4 h-4" />}
                 {activeAdminTab === 'synonyms' && <Search className="w-4 h-4" />}
+                {activeAdminTab === 'product_demand' && <TrendingUp className="w-4 h-4" />}
                 {activeAdminTab === 'blog' && <BookOpen className="w-4 h-4" />}
                 {activeAdminTab === 'clients' && <Users className="w-4 h-4" />}
                 {activeAdminTab === 'users' && <ShieldCheck className="w-4 h-4" />}
@@ -4263,6 +4268,7 @@ export default function AdminPanel({
                   {activeAdminTab === 'banners' && `Banners da Home (${(banners || []).length})`}
                   {activeAdminTab === 'coupons' && 'Cupons & Vouchers'}
                   {activeAdminTab === 'synonyms' && 'Sinônimos de Busca'}
+                  {activeAdminTab === 'product_demand' && 'Demanda (Site + WPP)'}
                   {activeAdminTab === 'blog' && 'Blog & Inteligência Técnica'}
                   {activeAdminTab === 'clients' && `Clientes do Site (${clientsList.length})`}
                   {activeAdminTab === 'users' && `Equipe & Acessos (${employeesList.length})`}
@@ -4484,8 +4490,23 @@ export default function AdminPanel({
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <Search className="w-4 h-4 shrink-0" />
+                    <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Sinônimos</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setActiveAdminTab('product_demand'); setMobileAdminMenuOpen(false); }}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                    activeAdminTab === 'product_demand'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs font-black'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Demanda (Site + WPP)</span>
                   </div>
                 </button>
 
@@ -5542,6 +5563,14 @@ export default function AdminPanel({
             API_BASE_URL={API_BASE_URL}
             getAuthHeaders={getAuthHeaders}
             showNotification={showNotification}
+          />
+        )}
+
+        {/* CONSOLIDATED PRODUCT DEMAND TAB (SITE + WHATSAPP/KOMMO) */}
+        {activeAdminTab === 'product_demand' && (
+          <ProductDemandTab
+            API_BASE_URL={API_BASE_URL}
+            getAuthHeaders={getAuthHeaders}
           />
         )}
 
@@ -8959,6 +8988,23 @@ export default function AdminPanel({
                   </label>
                   <p className="text-[11px] text-slate-500">
                     Quando desmarcado (ex: EAATA), o link do popup de parcelamento fica oculto na página do produto, mantendo apenas a simulação de 12x visível.
+                  </p>
+                </div>
+
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(brandForm.isHidden)}
+                      onChange={(e) => setBrandForm({ ...brandForm, isHidden: e.target.checked })}
+                      className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
+                    />
+                    <span className="text-xs font-bold text-slate-800">
+                      Marca oculta (não aparece no site)
+                    </span>
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Use para itens que não são de venda (ex.: Diversos). A marca some do site e todo produto dela fica automaticamente como rascunho — mesmo que alguém tente publicar.
                   </p>
                 </div>
 

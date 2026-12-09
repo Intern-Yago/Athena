@@ -6502,6 +6502,15 @@ app.post('/api/webhooks/omie', async (req, res) => {
     processOmieSaleEvent(body).catch(err =>
       console.error('[OMIE SALE WEBHOOK BG ERROR]:', err.message)
     );
+    // Espelhamento em tempo real no CRM 2.0 (crm_orders + Régua 24h / cancelamento automático)
+    try {
+      const crmOmieSyncService = require('./crm/crmOmieSyncService');
+      crmOmieSyncService.handleOmieSaleWebhook(body).catch(err =>
+        console.error('[CRM OMIE WEBHOOK BG ERROR]:', err.message)
+      );
+    } catch (crmErr) {
+      console.error('[CRM OMIE WEBHOOK REQUIRE ERROR]:', crmErr.message);
+    }
   } else if (isProductOrStockEvent) {
     // Evento de catalogo de produtos ou saldo de estoque (Supabase Cache-Aside)
     processOmieProductWebhook(pool, body).catch(err => 
@@ -9382,7 +9391,7 @@ app.get('/api/brands', async (req, res) => {
   }
   if (pool) {
     try {
-      const result = await pool.query('SELECT id, name, slug, description, logo, website_url as "websiteUrl", "order", is_authorized as "isAuthorized", authorization_label as "authorizationLabel", show_installment_options as "showInstallmentOptions" FROM brands ORDER BY "order" ASC, name ASC');
+      const result = await pool.query('SELECT id, name, slug, description, logo, website_url as "websiteUrl", "order", is_authorized as "isAuthorized", authorization_label as "authorizationLabel", show_installment_options as "showInstallmentOptions", is_hidden as "isHidden" FROM brands' + (isPublicCatalog ? ' WHERE NOT is_hidden' : '') + ' ORDER BY "order" ASC, name ASC');
       return res.json(result.rows);
     } catch (e) {
       console.error(e);
@@ -9406,7 +9415,7 @@ app.get('/api/brands/:identifier', async (req, res) => {
   if (pool) {
     try {
       const result = await pool.query(
-        'SELECT id, name, slug, description, logo, website_url as "websiteUrl", "order", is_authorized as "isAuthorized", authorization_label as "authorizationLabel", show_installment_options as "showInstallmentOptions" FROM brands WHERE id = $1 OR slug = $1 LIMIT 1',
+        'SELECT id, name, slug, description, logo, website_url as "websiteUrl", "order", is_authorized as "isAuthorized", authorization_label as "authorizationLabel", show_installment_options as "showInstallmentOptions", is_hidden as "isHidden" FROM brands WHERE (id = $1 OR slug = $1)' + (isPublicCatalog ? ' AND NOT is_hidden' : '') + ' LIMIT 1',
         [cleanId]
       );
       if (result.rows.length > 0) {
@@ -9429,13 +9438,15 @@ app.post('/api/brands', authenticateToken, requireStaff, async (req, res) => {
     ...req.body,
     isAuthorized: Boolean(req.body.isAuthorized),
     authorizationLabel: req.body.authorizationLabel ? String(req.body.authorizationLabel).trim() : null,
-    showInstallmentOptions: req.body.showInstallmentOptions !== undefined ? Boolean(req.body.showInstallmentOptions) : true
+    showInstallmentOptions: req.body.showInstallmentOptions !== undefined ? Boolean(req.body.showInstallmentOptions) : true,
+    // marca oculta: não aparece no site e todos os produtos dela ficam como rascunho (trigger no banco)
+    isHidden: Boolean(req.body.isHidden)
   };
   if (pool) {
     try {
       await pool.query(
-        'INSERT INTO brands (id, name, slug, description, logo, website_url, "order", is_authorized, authorization_label, show_installment_options) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO UPDATE SET name=$2, slug=$3, description=$4, logo=$5, website_url=$6, "order"=$7, is_authorized=$8, authorization_label=$9, show_installment_options=$10',
-        [newBrand.id, newBrand.name, newBrand.slug || '', newBrand.description || '', newBrand.logo || '', newBrand.websiteUrl || '', newBrand.order || 0, newBrand.isAuthorized, newBrand.authorizationLabel, newBrand.showInstallmentOptions]
+        'INSERT INTO brands (id, name, slug, description, logo, website_url, "order", is_authorized, authorization_label, show_installment_options, is_hidden) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (id) DO UPDATE SET name=$2, slug=$3, description=$4, logo=$5, website_url=$6, "order"=$7, is_authorized=$8, authorization_label=$9, show_installment_options=$10, is_hidden=$11',
+        [newBrand.id, newBrand.name, newBrand.slug || '', newBrand.description || '', newBrand.logo || '', newBrand.websiteUrl || '', newBrand.order || 0, newBrand.isAuthorized, newBrand.authorizationLabel, newBrand.showInstallmentOptions, newBrand.isHidden]
       );
       return res.status(201).json(newBrand);
     } catch (e) {
@@ -9496,8 +9507,9 @@ app.put('/api/brands/:id', authenticateToken, requireStaff, async (req, res) => 
   if (pool) {
     try {
       await pool.query(
-        'UPDATE brands SET name=$1, slug=$2, description=$3, logo=$4, website_url=$5, "order"=$6, is_authorized=$7, authorization_label=$8, show_installment_options=$9 WHERE id=$10',
-        [updatedBrand.name, updatedBrand.slug || '', updatedBrand.description || '', updatedBrand.logo || '', updatedBrand.websiteUrl || '', updatedBrand.order || 0, updatedBrand.isAuthorized, updatedBrand.authorizationLabel, updatedBrand.showInstallmentOptions, req.params.id]
+        // isHidden ausente no corpo mantém o valor atual (não reexibe uma marca oculta por engano)
+        'UPDATE brands SET name=$1, slug=$2, description=$3, logo=$4, website_url=$5, "order"=$6, is_authorized=$7, authorization_label=$8, show_installment_options=$9, is_hidden=COALESCE($11, is_hidden) WHERE id=$10',
+        [updatedBrand.name, updatedBrand.slug || '', updatedBrand.description || '', updatedBrand.logo || '', updatedBrand.websiteUrl || '', updatedBrand.order || 0, updatedBrand.isAuthorized, updatedBrand.authorizationLabel, updatedBrand.showInstallmentOptions, req.params.id, req.body.isHidden === undefined ? null : Boolean(req.body.isHidden)]
       );
       return res.json(updatedBrand);
     } catch (e) {
@@ -9852,6 +9864,10 @@ app.get(['/api/products', '/api/produtos'], async (req, res) => {
         conditions.push(`p.status = $${paramIdx++}`);
         values.push('published');
       }
+      // Produtos de marca oculta (ex.: Diversos) nunca aparecem no catálogo público
+      if (isPublicCatalog) {
+        conditions.push(`NOT EXISTS (SELECT 1 FROM brands hb WHERE hb.id = p.brand_id AND hb.is_hidden)`);
+      }
 
       // Category filter (bounded to 100 chars)
       if (req.query.category || req.query.categoryId) {
@@ -10088,12 +10104,13 @@ app.get(['/api/products/:identifier', '/api/produtos/:identifier'], async (req, 
         FROM products p
         LEFT JOIN categories c ON p.category_id = c.id
         LEFT JOIN brands b ON p.brand_id = b.id
-        WHERE p.id = $1 
-           OR p.slug = $1 
+        WHERE (p.id = $1
+           OR p.slug = $1
            OR p.id = (SELECT target_product_id FROM product_slug_aliases WHERE old_slug = $1 LIMIT 1)
-           OR ($1 = 'kit-funil-para-oleo-de-motor-15-pecas-sigma-tools-0699990106' AND p.id = 'prod_1790612867800')
+           OR ($1 = 'kit-funil-para-oleo-de-motor-15-pecas-sigma-tools-0699990106' AND p.id = 'prod_1790612867800'))
+          AND NOT ($2::boolean AND COALESCE(b.is_hidden, false))
         LIMIT 1
-      `, [cleanId]);
+      `, [cleanId, isPublicCatalog]);
 
       if (result.rows.length > 0) {
         return res.json(result.rows[0]);

@@ -162,7 +162,8 @@ async function uploadToR2({ file, folder = 'produtos', filename = null }) {
   }
 
   let finalBuffer = buffer;
-  let finalContentType = videoMeta ? videoMeta.contentType : mimeType;
+  // PDF enviado como Buffer chega com o mimeType padrão (image/jpeg); força o tipo correto
+  let finalContentType = isPdf ? 'application/pdf' : videoMeta ? videoMeta.contentType : mimeType;
   let extension = isPdf ? 'pdf' : videoMeta ? videoMeta.ext : 'webp';
 
   // 4. Se for imagem, processa e converte com o Sharp (descarta vetores maliciosos/XSS embutidos)

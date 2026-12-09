@@ -916,14 +916,30 @@ export default function App() {
         const productsUrl = isStaffToken
           ? `${currentBaseUrl}/products?includeDrafts=true&_t=${Date.now()}`
           : `${currentBaseUrl}/products`;
+        const fetchWithSilentRetry = async (url, opts = {}, retries = 3, delayMs = 1500) => {
+          let lastRes = null;
+          for (let attempt = 0; attempt < retries; attempt++) {
+            try {
+              const res = await fetch(url, opts);
+              if (res.ok || (res.status < 500 && res.status !== 429)) return res;
+              lastRes = res;
+            } catch (err) {
+              if (attempt === retries - 1) throw err;
+            }
+            await new Promise((r) => setTimeout(r, delayMs * (attempt + 1)));
+          }
+          return lastRes;
+        };
+
         const [prodRes, catRes, brandRes, deptRes, synRes] = await Promise.all([
-          (isCatalogCurrent && !isStaffToken) ? Promise.resolve(null) : fetch(productsUrl, {
+          (isCatalogCurrent && !isStaffToken) ? Promise.resolve(null) : fetchWithSilentRetry(productsUrl, {
             headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
           }),
-          fetch(`${currentBaseUrl}/categories`),
-          fetch(`${currentBaseUrl}/brands`),
-          fetch(`${currentBaseUrl}/departments`).catch(() => ({ ok: false })),
-          fetch(`${currentBaseUrl}/search-synonyms`).catch(() => ({ ok: false }))
+          fetchWithSilentRetry(`${currentBaseUrl}/categories`),
+          // staff recebe também as marcas ocultas (ex.: Diversos) para o painel; o site usa publicBrands
+          fetchWithSilentRetry(`${currentBaseUrl}/brands`, authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : undefined),
+          fetchWithSilentRetry(`${currentBaseUrl}/departments`).catch(() => ({ ok: false })),
+          fetchWithSilentRetry(`${currentBaseUrl}/search-synonyms`).catch(() => ({ ok: false }))
         ]);
 
         if (synRes && synRes.ok) {
@@ -1495,6 +1511,9 @@ export default function App() {
 
   const isAdminView = currentRoute === 'admin' && !!currentUser;
   // In the catalog and public views, ONLY published products are visible. Drafts remain strictly hidden.
+  // Marcas ocultas (ex.: Diversos) nunca aparecem nas telas públicas, nem para o admin navegando no site
+  const publicBrands = useMemo(() => (brands || []).filter((b) => !b?.isHidden), [brands]);
+
   const publicProducts = useMemo(() => {
     return (products || []).filter(p => isProductPublished(p));
   }, [products]);
@@ -1599,7 +1618,7 @@ export default function App() {
           productSlugOrId={slugOrId}
           products={products}
           categories={categories}
-          brands={brands}
+          brands={publicBrands}
           onNavigate={navigateTo}
           isPreview={slugOrId === 'preview'}
           previousRoute={previousRoute}
@@ -1635,7 +1654,7 @@ export default function App() {
           categoryId={targetCat.id}
           categories={categories}
           products={publicProducts}
-          brands={brands}
+          brands={publicBrands}
           initialPriorityQuery={urlSearch}
           onSelectProduct={(p) => navigateTo(`produto/${p.slug || p.id}`)}
           isAdmin={isAdminView}
@@ -1650,7 +1669,7 @@ export default function App() {
 
     if (currentRoute.startsWith('marca/') || currentRoute.startsWith('brand:')) {
       const brandSlugOrId = (currentRoute.includes('/') ? currentRoute.split('/')[1] : currentRoute.split(':')[1] || '').split('?')[0].split('#')[0].toLowerCase();
-      const allAvailableBrands = (brands && brands.length > 0) ? brands : INITIAL_BRANDS;
+      const allAvailableBrands = (publicBrands && publicBrands.length > 0) ? publicBrands : INITIAL_BRANDS;
       const targetBrand = allAvailableBrands.find(b => 
         (b.slug && b.slug.toLowerCase() === brandSlugOrId) || 
         (b.id && b.id.toLowerCase() === brandSlugOrId) ||
@@ -1733,7 +1752,7 @@ export default function App() {
     }
 
     if (currentRoute === 'brands' || currentRoute === 'marcas') {
-      const allBrands = (brands && brands.length > 0) ? brands : INITIAL_BRANDS;
+      const allBrands = (publicBrands && publicBrands.length > 0) ? publicBrands : INITIAL_BRANDS;
       const displayBrands = allBrands.filter((b) => (publicProducts || []).length === 0 || (publicProducts || []).some((p) => p.brandId === b.id));
       const brandsToShow = displayBrands.length > 0 ? displayBrands : allBrands;
 
@@ -1799,7 +1818,7 @@ export default function App() {
     }
 
     if (currentRoute === 'about' || currentRoute === 'sobre') {
-      return <AboutPage onNavigate={navigateTo} brands={brands} />;
+      return <AboutPage onNavigate={navigateTo} brands={publicBrands} />;
     }
 
     if (currentRoute === 'faq' || currentRoute === 'duvidas' || currentRoute === 'perguntas-frequentes') {
@@ -1843,7 +1862,7 @@ export default function App() {
       currentRoute === 'distribuidora' ||
       currentRoute === 'lp'
     ) {
-      return <InstitutionalLpPage onNavigate={navigateTo} brands={brands} />;
+      return <InstitutionalLpPage onNavigate={navigateTo} brands={publicBrands} />;
     }
 
     if (
@@ -1936,7 +1955,7 @@ export default function App() {
               else setSelectedCategories([catId]);
             }}
             products={publicProducts}
-            brands={brands}
+            brands={publicBrands}
             onNavigate={navigateTo}
             onSelectProduct={(product) => navigateTo(`produto/${product.slug || product.id}`)}
           />
@@ -1946,7 +1965,7 @@ export default function App() {
           <Catalog
             products={publicProducts}
             categories={categories}
-            brands={brands}
+            brands={publicBrands}
             departments={departments}
             selectedCategories={selectedCategories}
             setSelectedCategories={setSelectedCategories}
@@ -1997,7 +2016,7 @@ export default function App() {
     <ErrorBoundary>
       <CartProvider 
         showNotification={showNotification} 
-        brands={brands} 
+        brands={publicBrands} 
         categories={categories}
         requireVerification={requireVerification}
       >
@@ -2014,7 +2033,7 @@ export default function App() {
               categoriesCount={(categories || []).length}
               brandsCount={(brands || []).length}
               categories={categories || []}
-              brands={brands || []}
+              brands={publicBrands}
               departments={departments || []}
               products={publicProducts || []}
               currentUser={currentUser}
@@ -2064,7 +2083,7 @@ export default function App() {
             onClose={() => setIsComparisonModalOpen(false)}
             comparisonList={comparisonList}
             categories={categories}
-            brands={brands}
+            brands={publicBrands}
             onRemoveItem={handleRemoveComparisonItem}
             onClearComparison={handleClearComparison}
             onNavigate={navigateTo}
