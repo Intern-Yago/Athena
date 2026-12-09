@@ -7,8 +7,7 @@ import {
   ChevronLeft,
   Settings,
   Bell,
-  X,
-  Wrench
+  X
 } from 'lucide-react';
 
 export default function Topbar({ 
@@ -102,7 +101,7 @@ export default function Topbar({
                 ? 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
             }`}
-            title="Alertas de Visitas Técnicas"
+            title="Avisos"
           >
             <Bell className={`w-4 h-4 ${notifications.length > 0 ? 'text-amber-400' : ''}`} />
             {notifications.length > 0 && (
@@ -118,8 +117,8 @@ export default function Topbar({
             }`}>
               <div className={`px-4 py-3 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
                 <span className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-                  <Wrench className="w-3.5 h-3.5 text-amber-400" />
-                  Alertas de Visitas ({notifications.length})
+                  <Bell className="w-3.5 h-3.5 text-amber-400" />
+                  Avisos ({notifications.length})
                 </span>
                 <button type="button" onClick={() => setNotifOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                   <X className="w-3.5 h-3.5" />
@@ -128,7 +127,7 @@ export default function Topbar({
               <div className="max-h-80 overflow-y-auto divide-y divide-slate-800/40">
                 {notifications.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-400">
-                    Nenhum alerta de visita técnica pendente.
+                    Nenhum aviso pendente.
                   </div>
                 ) : (
                   notifications.map((n) => (
@@ -137,7 +136,10 @@ export default function Topbar({
                         className="flex-1 cursor-pointer"
                         onClick={() => {
                           setNotifOpen(false);
-                          if (n.subscription_id && onNavigate) onNavigate(`/assinaturas/${n.subscription_id}`);
+                          if (n.route && onNavigate) {
+                            onNavigate(n.route);
+                            onDismissNotification?.(n.id);
+                          } else if (n.subscription_id && onNavigate) onNavigate(`/assinaturas/${n.subscription_id}`);
                         }}
                       >
                         <div className={`font-bold ${n.alert_level === 'overdue' ? 'text-red-400' : 'text-amber-400'}`}>
@@ -150,7 +152,7 @@ export default function Topbar({
                           type="button"
                           onClick={() => onDismissNotification(n.id)}
                           className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
-                          title="Dispensar alerta"
+                          title="Marcar como lido"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>

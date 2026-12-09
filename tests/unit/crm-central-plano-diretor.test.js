@@ -116,3 +116,75 @@ test('Reconecta: Curva A (estratégico) vai para a gestora, demais para a Nathal
   assert.equal((await db.query("SELECT COUNT(*)::int n FROM crm_tasks WHERE customer_id IN ('cli_ra','cli_rc') AND task_category = 'reconecta'")).rows[0].n, 2, 'não duplica');
   assert.equal(again.created, 0);
 });
+
+test('limites da Reconecta e responsável pelos estratégicos vêm do painel de configurações', async (t) => {
+  const settings = require(path.join(CRM, 'crmSettingsService'));
+  await settings.updateSettings({ reconecta_cap_gestora: 0, reconecta_cap_nathalia: 7 }, 'Teste');
+  const s = await settings.getSettings();
+  assert.equal(s.reconecta_cap_gestora, 0);
+  assert.equal(s.reconecta_cap_nathalia, 7);
+  await assert.rejects(() => settings.updateSettings({ reconecta_cap_gestora: 'abc' }), /número/);
+  assert.equal((await settings.updateSettings({ reconecta_cap_gestora: 999 })).reconecta_cap_gestora, 50, 'limite máximo');
+  const dow = new Date().getDay();
+  if (dow === 0 || dow === 6) { t.skip('Reconecta só gera em dia útil'); return; }
+  await settings.updateSettings({ reconecta_cap_gestora: 3, reconecta_gestora_email: 'Gestora2@X.com', reconecta_gestora_name: 'Gestora 2' });
+  await customer('cli_ra2', 'Oficina Estratégica 2', { abc: 'A', band: 'P1', value: 80000, rdays: 200 });
+  await ops.generateReconectaTasks();
+  const t2 = (await db.query("SELECT assigned_to, assigned_name FROM crm_tasks WHERE customer_id = 'cli_ra2' AND task_category = 'reconecta'")).rows[0];
+  assert.equal(t2.assigned_to, 'gestora2@x.com');
+  assert.equal(t2.assigned_name, 'Gestora 2');
+  await settings.resetSetting('reconecta_gestora_email');
+});
+
+test('venda cruzada: quem tem elevador recebe sugestão de macaco e cavaletes que ainda não comprou', async () => {
+  const cs = require(path.join(CRM, 'crmCrossSellService'));
+  await customer('cli_x1', 'Oficina Parque');
+  await order('ord_x1', 'cli_x1', day(-30), 20000);
+  await db.query(`INSERT INTO crm_order_items (id, order_id, product_name, quantity, unit_price, total_price) VALUES
+                  ('it_x1','ord_x1','Elevador Automotivo 4t Trifásico',1,18000,18000),
+                  ('it_x2','ord_x1','Cavalete de Segurança 3t',1,2000,2000)`);
+  const r = await cs.getCrossSellForCustomer('cli_x1');
+  assert.equal(r.blocked, null);
+  const el = r.suggestions.find((x) => x.base === 'Elevador');
+  assert.deepEqual(el.ofertas, ['Macaco de transmissão'], 'cavalete já comprado não é sugerido');
+  assert.equal(el.evidence, 'comprou');
+  // necessidade em aberto para o macaco tira a sugestão
+  await ops.createHandoffOpportunity({ customer_id: 'cli_x1', desired_product: 'Macaco de transmissão 500kg', created_by: 'Nathália' });
+  assert.equal((await cs.getCrossSellForCustomer('cli_x1')).suggestions.find((x) => x.base === 'Elevador'), undefined);
+  // pendência aberta bloqueia oferta
+  await db.query(`INSERT INTO crm_interactions (id, customer_id, author_name, channel, summary, is_issue, issue_status, occurred_at)
+                  VALUES ('int_x1','cli_r1','T','whatsapp','problema',true,'aberta',NOW())`);
+  assert.match((await cs.getCrossSellForCustomer('cli_r1')).blocked || '', /Pendência/);
+  const list = await cs.listCrossSell();
+  assert.ok(Array.isArray(list.items));
+});
+
+test('avisos: transferência, vencimento hoje e atraso, sem repetir no mesmo dia', async () => {
+  const nt = require(path.join(CRM, 'crmNotificationService'));
+  await customer('cli_n1', 'Oficina Aviso');
+  await db.query(`INSERT INTO crm_tasks (id, customer_id, task_type, task_category, title, due_date, assigned_to, status) VALUES
+                  ('tsk_n1','cli_n1','manual','manual','Ligar hoje', (NOW() AT TIME ZONE 'America/Sao_Paulo')::date, 'pessoa@x.com', 'pendente'),
+                  ('tsk_n2','cli_n1','manual','manual','Atrasada', (NOW() AT TIME ZONE 'America/Sao_Paulo')::date - 2, 'pessoa@x.com', 'pendente')`);
+  await nt.notifyTransfer({ id: 'tsk_n1', assigned_to: 'pessoa@x.com', title: 'Ligar hoje' }, 'Gestora', 'gestora@x.com');
+  assert.equal(await nt.notifyTransfer({ id: 'tsk_n1', assigned_to: 'pessoa@x.com', title: 'x' }, 'Pessoa', 'pessoa@x.com'), null, 'assumir para si não avisa');
+  const l1 = await nt.listNotifications('pessoa@x.com');
+  assert.deepEqual(l1.map((n) => n.kind).sort(), ['atraso', 'transferencia', 'vencimento']);
+  await nt.listNotifications('pessoa@x.com');
+  assert.equal((await nt.listNotifications('PESSOA@x.com')).length, 3, 'não repete no mesmo dia');
+  assert.equal(await nt.markRead('pessoa@x.com'), 3);
+  assert.equal(await nt.markRead('outra@x.com'), 0);
+});
+
+test('indicadores aceitam filtro de período, modalidade e fornecedor', async () => {
+  const all = await ops.getDashboardOverview({ isAdmin: true, filters: {} });
+  const rep = await ops.getDashboardOverview({ isAdmin: true, filters: { modality: 'representacao' } });
+  const future = await ops.getDashboardOverview({ isAdmin: true, filters: { from: day(400), to: day(500) } });
+  assert.ok(all.financials.totalOrders > 0);
+  assert.equal(rep.financials.totalOrders, 0, 'nenhum pedido de representação nos dados de teste');
+  assert.equal(future.financials.totalVolume, 0);
+  assert.equal(future.planoDiretor.conversion.pct, null, 'sem dados no período: mostra ausência, sem dividir por zero');
+  assert.equal(rep.planoDiretor.demand.items.every((i) => i), true);
+  assert.deepEqual(rep.filters, { from: null, to: null, modality: 'representacao', supplier: null });
+  const member = await ops.getDashboardOverview({ isAdmin: false, userEmail: 'x@x', filters: { modality: 'representacao' } });
+  assert.equal(member.planoDiretor, null, 'membro da equipe não vê indicadores gerenciais');
+});

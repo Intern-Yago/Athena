@@ -678,6 +678,25 @@ async function initCrmSchema() {
       ALTER TABLE crm_opportunities ADD COLUMN IF NOT EXISTS context TEXT;
       ALTER TABLE crm_opportunities ADD COLUMN IF NOT EXISTS closed_at TIMESTAMP WITH TIME ZONE;
       CREATE INDEX IF NOT EXISTS idx_crm_opportunities_lead ON crm_opportunities(lead_id);
+      CREATE TABLE IF NOT EXISTS crm_settings (
+        key VARCHAR(80) PRIMARY KEY,
+        value JSONB NOT NULL,
+        updated_by VARCHAR(120),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS crm_notifications (
+        id VARCHAR(64) PRIMARY KEY,
+        user_email VARCHAR(160) NOT NULL,
+        kind VARCHAR(40) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        message TEXT,
+        task_id VARCHAR(64),
+        route VARCHAR(200),
+        dedup_key VARCHAR(200) UNIQUE,
+        read_at TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_notifications_user ON crm_notifications(user_email, read_at, created_at);
 
       CREATE TABLE IF NOT EXISTS crm_message_templates (
         id VARCHAR(64) PRIMARY KEY,

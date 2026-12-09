@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const { crmPool, recordAuditLog } = require('./db');
+const crmSettings = require('./crmSettingsService');
+const crmNotifications = require('./crmNotificationService');
 
 const NATHALIA_EMAIL = 'admathenas2026@gmail.com';
 const NATHALIA_NAME = 'Nathália (Pós-Venda)';
@@ -1073,9 +1075,10 @@ async function processAwaitingResponseTimeouts() {
 /**
  * Reconecta (Plano Diretor, seções 03 e 07): Nathalia inicia cinco abordagens por dia útil e a gestora
  * assume os estratégicos (Curva A). Fila por prioridade P0→P3 e valor; respeita recusa, pausa de 90 dias,
- * pendência aberta e quem já tem abordagem em aberto. Limite da gestora: RECONECTA_CAP_GESTORA (padrão 5).
+ * pendência aberta e quem já tem abordagem em aberto. Limites e responsável pelos estratégicos vêm do painel
+ * de configurações do CRM (Central de Tarefas → Configurações).
  */
-async function generateReconectaTasks({ dailyCap = 5, gestoraCap = Number(process.env.RECONECTA_CAP_GESTORA) || 5 } = {}) {
+async function generateReconectaTasks({ dailyCap, gestoraCap } = {}) {
   if (!crmPool) return { created: 0 };
   // CRM 2.0 ligado: régua e Reconecta são geradas só pelo 2.0 (schema crm2), sem contato duplicado
   if (process.env.CRM2_ENABLED === '1') return { created: 0, skipped: 'crm2' };
@@ -1090,10 +1093,15 @@ async function generateReconectaTasks({ dailyCap = 5, gestoraCap = Number(proces
 
   const ym = now.toISOString().slice(0, 7); // YYYY-MM
   const todayStr = now.toISOString().slice(0, 10);
-  const gestora = await resolveCommercialOwner();
+  const cfg = await crmSettings.getSettings();
+  const gestora = cfg.reconecta_gestora_email
+    ? { email: cfg.reconecta_gestora_email, name: cfg.reconecta_gestora_name || cfg.reconecta_gestora_email }
+    : await resolveCommercialOwner();
+  const capN = dailyCap ?? cfg.reconecta_cap_nathalia;
+  const capG = gestoraCap ?? cfg.reconecta_cap_gestora;
   const queues = [
-    { key: 'nathalia', email: NATHALIA_EMAIL, name: NATHALIA_NAME, cap: Number(dailyCap) || 5, strategic: false },
-    { key: 'gestora', email: gestora.email, name: gestora.name, cap: Math.max(0, Number(gestoraCap) || 0), strategic: true },
+    { key: 'nathalia', email: NATHALIA_EMAIL, name: NATHALIA_NAME, cap: Math.max(0, Number(capN) || 0), strategic: false },
+    { key: 'gestora', email: gestora.email, name: gestora.name, cap: Math.max(0, Number(capG) || 0), strategic: true },
   ];
 
   let created = 0;
@@ -1344,9 +1352,23 @@ async function getTaskSummary({ assignedTo = '', includeOpenAssistencia = false 
 
 const dashboardOverviewCache = new Map();
 
-async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
+/** Filtros dos indicadores (Plano Diretor, seção 10): período, modalidade e fornecedor. */
+function normalizeOverviewFilters({ from = null, to = null, modality = null, supplier = null } = {}) {
+  const d = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  const mod = ['distribuicao', 'representacao'].includes(modality) ? modality : null;
+  const sup = supplier && String(supplier).trim() ? String(supplier).trim().slice(0, 120) : null;
+  return { from: d(from), to: d(to), modality: mod, supplier: sup };
+}
+
+async function getDashboardOverview({ isAdmin = false, userEmail = '', filters: rawFilters = {} } = {}) {
   if (!crmPool) return {};
-  const cacheKey = isAdmin ? 'admin' : `member:${String(userEmail || '').toLowerCase()}`;
+  const filters = normalizeOverviewFilters(isAdmin ? rawFilters : {});
+  // Pedidos válidos dentro dos filtros: $1 de, $2 até, $3 modalidade, $4 fornecedor
+  const ORD = `status IN ('valido', 'confirmado')
+        AND ($1::date IS NULL OR order_date >= $1::date) AND ($2::date IS NULL OR order_date <= $2::date)
+        AND ($3::text IS NULL OR origin = $3::text) AND ($4::text IS NULL OR COALESCE(NULLIF(supplier, ''), 'Athena') = $4::text)`;
+  const fp = [filters.from, filters.to, filters.modality, filters.supplier];
+  const cacheKey = `${isAdmin ? 'admin' : `member:${String(userEmail || '').toLowerCase()}`}:${fp.join('|')}`;
   const cached = dashboardOverviewCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 60000) {
     return cached.data;
@@ -1395,14 +1417,12 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
         COALESCE(SUM(commission_amount) FILTER (WHERE origin = 'representacao'), 0) AS rep_commission,
         COUNT(*) AS total_orders
       FROM crm_orders
-      WHERE status IN ('valido', 'confirmado')
-    `),
+      WHERE ${ORD}
+    `, fp),
     crmPool.query(`
-      SELECT
-        COUNT(*) FILTER (WHERE rfv_f_count >= 1) AS buyers_count,
-        COUNT(*) FILTER (WHERE rfv_f_count >= 2) AS recurrent_count
-      FROM crm_customers
-    `),
+      SELECT COUNT(*) AS buyers_count, COUNT(*) FILTER (WHERE n >= 2) AS recurrent_count
+      FROM (SELECT customer_id, COUNT(*) AS n FROM crm_orders WHERE ${ORD} AND customer_id IS NOT NULL GROUP BY customer_id) x
+    `, fp),
     crmPool.query(`
       SELECT
         COUNT(*) AS risk_count,
@@ -1431,28 +1451,30 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
              COUNT(*) AS orders,
              COALESCE(SUM(net_amount), 0) AS revenue
       FROM crm_orders
-      WHERE status IN ('valido', 'confirmado') AND order_date IS NOT NULL
+      WHERE ${ORD} AND order_date IS NOT NULL
       GROUP BY 1
       ORDER BY 1 DESC
       LIMIT 6
-    `),
+    `, fp),
     crmPool.query(`
-      SELECT id, name, abc_class, rfv_f_count, rfv_r_days, COALESCE(rfv_v_total, 0) AS total
-      FROM crm_customers
-      WHERE rfv_v_total > 0
-      ORDER BY rfv_v_total DESC
+      SELECT c.id, c.name, c.abc_class, COUNT(*) AS rfv_f_count, c.rfv_r_days, COALESCE(SUM(o.net_amount), 0) AS total
+      FROM crm_orders o JOIN crm_customers c ON c.id = o.customer_id
+      WHERE ${ORD.replace(/\b(status|order_date|origin|supplier)\b/g, 'o.$1')}
+      GROUP BY c.id, c.name, c.abc_class, c.rfv_r_days
+      HAVING SUM(o.net_amount) > 0
+      ORDER BY total DESC
       LIMIT 5
-    `),
+    `, fp),
     crmPool.query(`
       SELECT COALESCE(NULLIF(supplier, ''), 'Athena') AS supplier,
              COUNT(*) AS orders,
              COALESCE(SUM(net_amount), 0) AS revenue
       FROM crm_orders
-      WHERE status IN ('valido', 'confirmado')
+      WHERE ${ORD}
       GROUP BY 1
       ORDER BY revenue DESC
       LIMIT 6
-    `),
+    `, fp),
     crmPool.query(`
       SELECT
         COUNT(*) FILTER (WHERE rfv_r_days <= 30) AS r_0_30,
@@ -1521,7 +1543,12 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
     originBreakdown: originRes.rows.map((r) => ({ origin: r.origin, count: Number(r.count), revenue: Number(r.revenue || 0) })),
     teamTasks: isAdmin ? teamTasksRes.rows.map((r) => ({ owner: r.owner, pendentes: Number(r.pendentes), concluidas: Number(r.concluidas) })) : [],
     handoffsByFunnel: handoffRes.rows.map((r) => ({ funnel: r.funnel_slug, count: Number(r.count) })),
-    planoDiretor: isAdmin ? await getPlanoDiretorIndicators({ overdueTasks: Number(taskSummary?.atrasadas || 0) }).catch((e) => ({ error: e.message })) : null,
+    planoDiretor: isAdmin ? await getPlanoDiretorIndicators({ overdueTasks: Number(taskSummary?.atrasadas || 0), filters }).catch((e) => ({ error: e.message })) : null,
+    filters,
+    filterOptions: isAdmin ? {
+      suppliers: (await crmPool.query(`SELECT DISTINCT COALESCE(NULLIF(supplier, ''), 'Athena') AS s FROM crm_orders WHERE status IN ('valido','confirmado') ORDER BY 1`).catch(() => ({ rows: [] }))).rows.map((r) => r.s),
+    } : null,
+    updatedAt: new Date().toISOString(),
   };
   dashboardOverviewCache.set(cacheKey, { ts: Date.now(), data: payload });
   return payload;
@@ -1531,12 +1558,22 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
  * Indicadores gerenciais e alertas do Plano Diretor (seção 10) que dependem de oportunidades e da Reconecta.
  * Sem dados, os números ficam 0/null (ausência de dados apresentada como tal, sem divisão por zero).
  */
-async function getPlanoDiretorIndicators({ overdueTasks = 0 } = {}) {
+async function getPlanoDiretorIndicators({ overdueTasks = 0, filters = {} } = {}) {
   if (!crmPool) return null;
+  const f = normalizeOverviewFilters(filters);
+  const slug = f.modality === 'distribuicao' ? 'comercial_dist' : f.modality === 'representacao' ? 'comercial_rep' : null;
+  // $1 de, $2 até, $3 modalidade (pedido), $4 fornecedor, $5 funil da modalidade (oportunidade)
+  const P = [f.from, f.to, f.modality, f.supplier, slug];
+  const ORDF = (a) => `${a}.status IN ('valido','confirmado','devolvido_parcial')
+       AND ($1::date IS NULL OR ${a}.order_date >= $1::date) AND ($2::date IS NULL OR ${a}.order_date <= $2::date)
+       AND ($3::text IS NULL OR ${a}.origin = $3::text) AND ($4::text IS NULL OR COALESCE(NULLIF(${a}.supplier, ''), 'Athena') = $4::text)`;
+  const OPPF = `($5::text IS NULL OR funnel_slug = $5::text)`;
+  const PERIOD = (col) => `($1::date IS NULL OR ${col} >= $1::date) AND ($2::date IS NULL OR ${col} < $2::date + 1)`;
   const OPEN = "('pendente','em_andamento','aguardando_resposta','reagendada')";
   const [conv, react, origin, demand, demandList, demandByOwner, aNoContact, oppDue, quotesStale, issues, mapped] = await Promise.all([
     crmPool.query(`SELECT COUNT(*) FILTER (WHERE status = 'ganha')::int AS won, COUNT(*) FILTER (WHERE status = 'perdida')::int AS lost
-                     FROM crm_opportunities`),
+                     FROM crm_opportunities
+                    WHERE ${OPPF} AND ${PERIOD('COALESCE(closed_at, updated_at)')} AND ($3::text IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)`, P),
     // Reativados: compradores antigos (90+ dias sem comprar antes da 1ª abordagem da Reconecta) que voltaram a comprar
     crmPool.query(`
       WITH ap AS (SELECT customer_id, MIN(created_at)::date AS first_at FROM crm_tasks WHERE task_category = 'reconecta' GROUP BY 1),
@@ -1545,29 +1582,30 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0 } = {}) {
                (SELECT MAX(o.order_date) FROM crm_orders o WHERE o.customer_id = ap.customer_id
                   AND o.status IN ('valido','confirmado','devolvido_parcial') AND o.order_date < ap.first_at) AS before_at,
                (SELECT SUM(o.net_amount) FROM crm_orders o WHERE o.customer_id = ap.customer_id
-                  AND o.status IN ('valido','confirmado','devolvido_parcial') AND o.order_date >= ap.first_at) AS after_value
+                  AND ${ORDF('o')} AND o.order_date >= ap.first_at) AS after_value
           FROM ap)
       SELECT COUNT(*)::int AS customers, COALESCE(SUM(after_value), 0) AS volume,
              (SELECT COUNT(*)::int FROM ap) AS approached
-        FROM x WHERE after_value IS NOT NULL AND before_at IS NOT NULL AND before_at < x.first_at - 90`),
+        FROM x WHERE after_value IS NOT NULL AND before_at IS NOT NULL AND before_at < x.first_at - 90 AND ($5::text IS NULL OR TRUE)`, P),
     // Vendas originadas no pós-vendas/Reconecta: pedido vinculado ao card ganho da oportunidade (sem dupla atribuição)
     crmPool.query(`
       SELECT COUNT(*)::int AS orders, COALESCE(SUM(ord.net_amount), 0) AS volume
         FROM crm_orders ord
-       WHERE ord.status IN ('valido','confirmado','devolvido_parcial')
+       WHERE ${ORDF('ord')}
          AND ord.id IN (SELECT l.source_order_id FROM crm_opportunities op JOIN crm_leads l ON l.id = op.lead_id
-                         WHERE op.origin IN ('handoff_pos_venda','reconecta') AND l.source_order_id IS NOT NULL)`),
+                         WHERE op.origin IN ('handoff_pos_venda','reconecta') AND l.source_order_id IS NOT NULL)
+         AND ($5::text IS NULL OR TRUE)`, P),
     crmPool.query(`SELECT COUNT(*)::int AS open, COALESCE(SUM(quantity), 0) AS quantity, COALESCE(SUM(estimated_value), 0) AS value,
                           COUNT(*) FILTER (WHERE estimated_value IS NULL)::int AS without_value
-                     FROM crm_opportunities WHERE status = 'aberta'`),
+                     FROM crm_opportunities WHERE status = 'aberta' AND ($1::text IS NULL OR funnel_slug = $1::text)`, [slug]),
     crmPool.query(`SELECT op.id, op.desired_product, op.quantity, op.expected_date, op.estimated_value, op.assigned_name, op.lead_id,
                           c.id AS customer_id, c.name AS customer_name
                      FROM crm_opportunities op JOIN crm_customers c ON c.id = op.customer_id
-                    WHERE op.status = 'aberta'
-                    ORDER BY op.expected_date ASC NULLS LAST, op.created_at DESC LIMIT 8`),
+                    WHERE op.status = 'aberta' AND ($1::text IS NULL OR op.funnel_slug = $1::text)
+                    ORDER BY op.expected_date ASC NULLS LAST, op.created_at DESC LIMIT 8`, [slug]),
     crmPool.query(`SELECT COALESCE(NULLIF(assigned_name, ''), assigned_to, 'Sem responsável') AS owner, COUNT(*)::int AS open,
                           COALESCE(SUM(estimated_value), 0) AS value
-                     FROM crm_opportunities WHERE status = 'aberta' GROUP BY 1 ORDER BY 2 DESC`),
+                     FROM crm_opportunities WHERE status = 'aberta' AND ($1::text IS NULL OR funnel_slug = $1::text) GROUP BY 1 ORDER BY 2 DESC`, [slug]),
     crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_customers c
                     WHERE c.abc_class = 'A' AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
                       AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
@@ -1579,7 +1617,9 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0 } = {}) {
                     WHERE st.title ~* 'or[cç]amento|proposta' AND NOT st.is_won AND NOT st.is_lost
                       AND l.updated_at < NOW() - INTERVAL '7 days'`),
     crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_interactions WHERE is_issue IS TRUE AND COALESCE(issue_status, 'aberta') <> 'resolvida'`),
-    crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_opportunities WHERE created_at >= date_trunc('month', NOW())`),
+    (f.from || f.to)
+      ? crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_opportunities WHERE ${PERIOD('created_at')} AND ${OPPF} AND ($3::text IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)`, P)
+      : crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_opportunities WHERE created_at >= date_trunc('month', NOW()) AND ($1::text IS NULL OR funnel_slug = $1::text)`, [slug]),
   ]);
   const c = conv.rows[0];
   const closed = c.won + c.lost;
@@ -1599,6 +1639,7 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0 } = {}) {
       byOwner: demandByOwner.rows.map((x) => ({ owner: x.owner, open: x.open, value: Number(x.value) })),
     },
     needsMappedThisMonth: mapped.rows[0].n,
+    needsMappedLabel: (f.from || f.to) ? 'no período' : 'no mês',
     alerts: [
       { key: 'clientes_a_sem_contato', label: 'Clientes Curva A sem contato previsto', count: aNoContact.rows[0].n, route: '/clientes' },
       { key: 'oportunidades_proximas', label: 'Oportunidades com data desejada nos próximos 7 dias', count: oppDue.rows[0].soon, route: '/funis' },
@@ -2057,7 +2098,9 @@ async function createHandoffOpportunity({
     [`tsk_${crypto.randomBytes(6).toString('hex')}`, customer_id, oppId,
       `Oportunidade: ${product} — ${cust.name}`.slice(0, 200), due, owner.email, owner.name, priority || 'P1',
       notes.slice(0, 1000), `handoff:${oppId}`]
-  ).catch((e) => console.warn('[Handoff] tarefa da gestora não criada:', e.message));
+  ).then(() => crmNotifications.notifyTransfer({
+    id: null, assigned_to: owner.email, title: `Nova oportunidade de ${created_by}: ${product} — ${cust.name}`,
+  }, created_by)).catch((e) => console.warn('[Handoff] tarefa da gestora não criada:', e.message));
 
   if (task_id) {
     await updateTask(task_id, { status: 'concluida', outcome: `Necessidade mapeada e enviada para ${targetFunnel.name}: ${product}` }, created_by).catch(() => {});
@@ -2192,7 +2235,8 @@ function startDailyOperationsScheduler() {
       await ensurePlanoDiretorFunnels();
       await seedDefaultTemplates();
       const [reg, rec] = await Promise.all([generateReguaTasks(), generateReconectaTasks()]);
-      console.log(`[CRM Operations] Scheduler diário executado: régua=${reg.created}, reconecta=${rec.created}`);
+      const ntf = await crmNotifications.generateDueNotificationsForAll().catch(() => ({ created: 0 }));
+      console.log(`[CRM Operations] Scheduler diário executado: régua=${reg.created}, reconecta=${rec.created}, avisos=${ntf.created}`);
     } catch (err) {
       console.error('[CRM Operations] Erro no scheduler diário:', err.message);
     }

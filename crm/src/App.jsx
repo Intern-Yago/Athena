@@ -69,12 +69,24 @@ function CRMContent() {
   const loadSubscriptionNotifications = useCallback(async () => {
     if (!user) return;
     try {
-      const [nRes, pRes] = await Promise.all([
+      const [nRes, pRes, cRes] = await Promise.all([
         fetch(`${API_BASE_URL}/crm/subscriptions/notifications?_t=${Date.now()}`, { headers: getAuthHeaders() }),
         fetch(`${API_BASE_URL}/crm/my-permissions?_t=${Date.now()}`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/crm/notifications?_t=${Date.now()}`, { headers: getAuthHeaders() }).catch(() => null),
       ]);
-      const [nData, pData] = await Promise.all([nRes.json(), pRes.json()]);
-      if (nData.success && Array.isArray(nData.data)) setSubNotifications(nData.data);
+      const [nData, pData, cData] = await Promise.all([nRes.json(), pRes.json(), cRes ? cRes.json().catch(() => ({})) : {}]);
+      // Avisos da equipe (vencimento, atraso, transferência) + alertas de visitas técnicas, no mesmo sino
+      const crmNotifs = (cData?.success && Array.isArray(cData.data) ? cData.data : [])
+        .filter((n) => !n.read_at)
+        .map((n) => ({
+          id: `crm:${n.id}`,
+          title: n.title,
+          message: n.message || '',
+          alert_level: n.kind === 'atraso' ? 'overdue' : 'info',
+          route: n.route || '/tarefas',
+        }));
+      if (nData.success && Array.isArray(nData.data)) setSubNotifications([...crmNotifs, ...nData.data]);
+      else setSubNotifications(crmNotifs);
       if (pData.success && pData.data) setCrmPermissions(pData.data);
     } catch (_) {}
   }, [user, API_BASE_URL, getAuthHeaders]);
@@ -115,6 +127,13 @@ function CRMContent() {
 
   const handleDismissSubNotification = async (notifId) => {
     setSubNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    if (String(notifId).startsWith('crm:')) {
+      fetch(`${API_BASE_URL}/crm/notifications/${encodeURIComponent(String(notifId).slice(4))}/read`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      }).catch(() => {});
+      return;
+    }
     try {
       await fetch(`${API_BASE_URL}/crm/subscriptions/notifications/${notifId}/dismiss`, {
         method: 'POST',

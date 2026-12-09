@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import CrossSellHint from './CrossSellHint';
+import CrmSettingsPanel from './CrmSettingsPanel';
 
 const BRL = (v) =>
   Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -24,6 +26,7 @@ export default function TasksCenterView() {
   const isHenrique = String(user?.email || '').toLowerCase().includes('henrique') || String(user?.name || '').toLowerCase().includes('henrique');
   const isManager = ['admin', 'gestor'].includes(String(user?.role || '').toLowerCase()) || isHenrique;
   const isTech = String(user?.role || '').toLowerCase() === 'tecnico';
+  const canConfigure = ['admin', 'gestor'].includes(String(user?.role || '').toLowerCase());
 
   const [activeTab, setActiveTab] = useState(() => (String(user?.role || '').toLowerCase() === 'tecnico' ? 'assistencia' : 'tasks')); // 'tasks' | 'assistencia' | 'scripts'
   const [summary, setSummary] = useState({ pendentes: 0, aguardandoResposta: 0, filaAtiva: 0, atrasadas: 0, p0Abertas: 0, concluidasHoje: 0, concluidasTotal: 0 });
@@ -539,6 +542,7 @@ export default function TasksCenterView() {
           { id: 'tasks', label: `Pós-Venda & Reconecta (${tasks.length})`, show: !isTech },
           { id: 'assistencia', label: `Assistência & Montagem (${sectorTickets.length + assistVisits.length})`, show: isManager || isTech },
           { id: 'scripts', label: `Roteiros Prontos (${scripts.length})`, show: !isTech },
+          { id: 'settings', label: 'Configurações', show: canConfigure },
         ].filter((tab) => tab.show).map((tab) => (
           <button
             key={tab.id}
@@ -984,6 +988,17 @@ export default function TasksCenterView() {
                       )}
                     </div>
 
+                    {selectedTask.status !== 'concluida' && (
+                      <CrossSellHint
+                        customerId={selectedTask.customer_id}
+                        isDark={isDark}
+                        onRegister={(product) => {
+                          setHandoffProduct(product);
+                          setHandoffTask(selectedTask);
+                        }}
+                      />
+                    )}
+
                     {/* Accordion: Histórico / Auditoria da Tarefa */}
                     <div className={`pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
                       <button
@@ -1354,6 +1369,10 @@ export default function TasksCenterView() {
       )}
 
       {/* TAB: HANDOFFS */}
+      {activeTab === 'settings' && canConfigure && (
+        <CrmSettingsPanel isDark={isDark} cardBg={cardBg} muted={muted} />
+      )}
+
       {activeTab === 'handoffs' && (
         <div className="space-y-2">
           {handoffs.length === 0 ? (
@@ -1451,7 +1470,7 @@ export default function TasksCenterView() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setHandoffTask(null)}
+                onClick={() => { setHandoffTask(null); setHandoffProduct(''); }}
                 className={`px-3 py-2 rounded-xl text-xs font-bold border ${cardBg} cursor-pointer`}
               >
                 Cancelar

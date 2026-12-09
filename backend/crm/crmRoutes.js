@@ -102,6 +102,7 @@ router.post('/jobs/daily', async (req, res) => {
       ? await crm2Mod.runDailyJob(getCrm2Db()).catch((e) => ({ error: e.message }))
       : { skipped: 'desligado' };
     const google = await googleCalendar.syncAll().catch((e) => ({ error: e.message }));
+    const avisos = await require('./crmNotificationService').generateDueNotificationsForAll().catch((e) => ({ error: e.message }));
     res.json({
       success: true,
       elapsedMs: Date.now() - started,
@@ -111,6 +112,7 @@ router.post('/jobs/daily', async (req, res) => {
       reconecta,
       crm2,
       google,
+      avisos,
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1361,9 +1363,11 @@ router.get('/dashboard/overview', async (req, res) => {
   try {
     const role = String(req.crmUser?.role || '').toLowerCase();
     const isAdmin = role === 'admin' || role === 'gestor';
+    const { from, to, modality, supplier } = req.query || {};
     const data = await crmOperationsService.getDashboardOverview({
       isAdmin,
       userEmail: req.crmUser?.email || '',
+      filters: { from, to, modality, supplier },
     });
     res.json({ success: true, data });
   } catch (err) {
@@ -1775,6 +1779,9 @@ router.patch('/tasks/:id', async (req, res) => {
       body.claimOnly = true;
     }
     const data = await crmOperationsService.updateTask(req.params.id, body, actor);
+    if (body.assigned_to && !body.claimOnly) {
+      await require('./crmNotificationService').notifyTransfer(data, actor, userEmail).catch(() => {});
+    }
     res.json({ success: true, data });
   } catch (err) {
     res.status(err.status || 400).json({ success: false, error: err.message });
@@ -1873,6 +1880,77 @@ router.post('/sector-tickets/:id/complete', async (req, res) => {
     res.json({ success: true, data });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ── Configurações do CRM (painel; só admin/gestor alteram) ──
+const isManagerUser = (u) => {
+  const role = String(u?.role || '').toLowerCase();
+  return role === 'admin' || role === 'gestor';
+};
+router.get('/settings', async (req, res) => {
+  try {
+    res.json({ success: true, data: await require('./crmSettingsService').getSettings() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+router.put('/settings', async (req, res) => {
+  try {
+    if (!isManagerUser(req.crmUser)) return res.status(403).json({ success: false, error: 'Só admin ou gestor alteram as configurações.' });
+    const data = await require('./crmSettingsService').updateSettings(req.body || {}, req.crmUser?.name || req.crmUser?.email);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+router.delete('/settings/:key', async (req, res) => {
+  try {
+    if (!isManagerUser(req.crmUser)) return res.status(403).json({ success: false, error: 'Só admin ou gestor alteram as configurações.' });
+    const data = await require('./crmSettingsService').resetSetting(req.params.key, req.crmUser?.name || req.crmUser?.email);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ── Venda cruzada pelo parque de equipamentos ──
+router.get('/cross-sell', async (req, res) => {
+  try {
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 8));
+    res.json({ success: true, data: await require('./crmCrossSellService').listCrossSell({ limit }) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+router.get('/customers/:id/cross-sell', async (req, res) => {
+  try {
+    res.json({ success: true, data: await require('./crmCrossSellService').getCrossSellForCustomer(req.params.id) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ── Avisos da equipe (sino) ──
+router.get('/notifications', async (req, res) => {
+  try {
+    res.json({ success: true, data: await require('./crmNotificationService').listNotifications(req.crmUser?.email) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+router.post('/notifications/read-all', async (req, res) => {
+  try {
+    res.json({ success: true, data: { updated: await require('./crmNotificationService').markRead(req.crmUser?.email) } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+router.post('/notifications/:id/read', async (req, res) => {
+  try {
+    res.json({ success: true, data: { updated: await require('./crmNotificationService').markRead(req.crmUser?.email, req.params.id) } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

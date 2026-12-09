@@ -31,6 +31,12 @@ export default function HomeDashboard({
   const { API_BASE_URL, getAuthHeaders, user } = useAuth();
   const [overview, setOverview] = useState(null);
   const [pendingTasksPreview, setPendingTasksPreview] = useState([]);
+  const [crossSell, setCrossSell] = useState(null);
+  const [period, setPeriod] = useState('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [modality, setModality] = useState('');
+  const [supplier, setSupplier] = useState('');
 
   const r = String(userRole || user?.role || crmPermissions?.role || '').toLowerCase();
   const isAdmin = r === 'admin' || r === 'gestor';
@@ -47,13 +53,41 @@ export default function HomeDashboard({
     : (!isAdminFin || isAdmin);
   const canSeeAI = typeof crmPermissions?.canAccessAI === 'boolean' ? crmPermissions.canAccessAI : isAdmin;
 
+  // Período dos indicadores (Plano Diretor, seção 10)
+  const range = (() => {
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const now = new Date();
+    if (period === 'month') return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
+    if (period === '30' || period === '90') return { from: iso(new Date(Date.now() - Number(period) * 86400000)), to: iso(now) };
+    if (period === 'year') return { from: `${now.getFullYear()}-01-01`, to: iso(now) };
+    if (period === 'custom') return { from: customFrom, to: customTo };
+    return { from: '', to: '' };
+  })();
+
   useEffect(() => {
-    fetch(`${API_BASE_URL}/crm/dashboard/overview`, { headers: getAuthHeaders() })
+    const q = new URLSearchParams();
+    if (range.from) q.set('from', range.from);
+    if (range.to) q.set('to', range.to);
+    if (modality) q.set('modality', modality);
+    if (supplier) q.set('supplier', supplier);
+    fetch(`${API_BASE_URL}/crm/dashboard/overview?${q.toString()}`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((j) => {
         if (j.success && j.data) setOverview(j.data);
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [API_BASE_URL, getAuthHeaders, range.from, range.to, modality, supplier]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch(`${API_BASE_URL}/crm/cross-sell?limit=6`, { headers: getAuthHeaders() })
+      .then((res) => res.json())
+      .then((j) => { if (j.success) setCrossSell(j.data); })
+      .catch(() => {});
+  }, [API_BASE_URL, getAuthHeaders, isAdmin]);
+
+  useEffect(() => {
     fetch(`${API_BASE_URL}/crm/tasks?status=pendente&limit=6`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((j) => {
@@ -125,6 +159,48 @@ export default function HomeDashboard({
             Abrir central de tarefas
           </button>
         </div>
+
+        {/* Filtros dos indicadores (Admin) */}
+        {isAdmin && (
+          <section className="space-y-2" aria-label="Filtros dos indicadores">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                ['all', 'Todo o histórico'], ['month', 'Este mês'], ['30', '30 dias'], ['90', '90 dias'], ['year', 'Este ano'], ['custom', 'Personalizado'],
+              ].map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setPeriod(k)}
+                  aria-pressed={period === k}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    period === k ? 'bg-amber-500 border-amber-500 text-slate-950' : `${surface} ${muted} hover:text-amber-400`
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {period === 'custom' && (
+                <>
+                  <input type="date" aria-label="De" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className={`px-2 py-1.5 rounded-lg text-xs border ${surface}`} />
+                  <input type="date" aria-label="Até" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className={`px-2 py-1.5 rounded-lg text-xs border ${surface}`} />
+                </>
+              )}
+              <select aria-label="Modalidade" value={modality} onChange={(e) => setModality(e.target.value)} className={`px-2 py-1.5 rounded-lg text-xs border ${surface}`}>
+                <option value="">Distribuição + representação</option>
+                <option value="distribuicao">Só distribuição</option>
+                <option value="representacao">Só representação</option>
+              </select>
+              <select aria-label="Fornecedor" value={supplier} onChange={(e) => setSupplier(e.target.value)} className={`px-2 py-1.5 rounded-lg text-xs border ${surface}`}>
+                <option value="">Todos os fornecedores</option>
+                {(overview?.filterOptions?.suppliers || []).map((sp) => <option key={sp} value={sp}>{sp}</option>)}
+              </select>
+            </div>
+            <p className={`text-xs ${muted}`}>
+              Os filtros valem para vendas, conversão, reativação e demanda. Recência, curva ABC e carteira em risco mostram a situação atual.
+              {overview?.updatedAt && ` Atualizado às ${new Date(overview.updatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`}
+            </p>
+          </section>
+        )}
 
         {/* Faixa Financeira Contínua (Admin) */}
         {isAdmin && overview?.financials && (
@@ -391,7 +467,7 @@ export default function HomeDashboard({
                   <p className={`text-xs mt-1 ${muted}`}>{pd.postSaleOrigin.orders} pedidos de oportunidades do pós-venda ou Reconecta</p>
                 </div>
                 <div className="p-5">
-                  <p className={`text-xs ${muted}`}>Necessidades mapeadas no mês</p>
+                  <p className={`text-xs ${muted}`}>Necessidades mapeadas {pd.needsMappedLabel || 'no mês'}</p>
                   <p className="text-2xl font-semibold tabular-nums mt-1.5">{pd.needsMappedThisMonth}</p>
                   <p className={`text-xs mt-1 ${muted}`}>{pd.demand.open} oportunidades em aberto</p>
                 </div>
@@ -453,6 +529,34 @@ export default function HomeDashboard({
                   )}
                 </section>
               </div>
+
+              {crossSell && crossSell.customers > 0 && (
+                <section className={`p-5 rounded-xl border space-y-3 ${surface}`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h2 className="text-sm font-semibold">Venda cruzada pelo parque</h2>
+                    <span className={`text-xs tabular-nums ${muted}`}>{crossSell.customers} clientes com complemento a oferecer</span>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <ul className={`divide-y ${divider}`}>
+                      {crossSell.byOffer.slice(0, 6).map((o) => (
+                        <li key={o.label} className="py-2 flex justify-between gap-3 text-xs">
+                          <span className="truncate">{o.label}</span>
+                          <span className="font-semibold tabular-nums shrink-0">{o.count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <ul className={`divide-y ${divider}`}>
+                      {crossSell.items.map((c) => (
+                        <li key={c.customer_id} className="py-2 text-xs">
+                          <p className="font-semibold truncate">{c.name} <span className={muted}>· Curva {c.abc_class || '—'}</span></p>
+                          <p className={`truncate ${muted}`}>{c.suggestions.map((sg) => `${sg.base}: ${sg.ofertas.join(', ')}`).join(' · ')}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p className={`text-xs ${muted}`}>Sugestão a partir do que o cliente comprou ou tem cadastrado. Confirmar a necessidade antes de ofertar. As regras ficam em Central de Tarefas → Configurações.</p>
+                </section>
+              )}
             </div>
           );
         })()}
