@@ -10,8 +10,8 @@
  * - O id do evento de cada pessoa fica em crm_google_event_links e o evento leva o id da visita
  *   (extendedProperties), então nunca duplica: edita o mesmo evento e apaga quando a visita some.
  *
- * Configuração: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_OAUTH_REDIRECT_URI (URL pública de
- * /api/crm/google/callback, cadastrada no Google Cloud), CRM_APP_URL (para voltar à Agenda depois do login).
+ * Configuração: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e, opcionalmente, GOOGLE_OAUTH_REDIRECT_URI (no Render o padrão é
+ * RENDER_EXTERNAL_URL + /api/crm/google/callback, que precisa estar cadastrada no Google Cloud) e CRM_APP_URL.
  */
 const crypto = require('crypto');
 
@@ -27,7 +27,9 @@ function config() {
   return {
     clientId: process.env.GOOGLE_CLIENT_ID || DEFAULT_CLIENT_ID,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    redirectUri: process.env.GOOGLE_OAUTH_REDIRECT_URI || '',
+    // Endereço de volta do login: explícito ou o próprio serviço no Render (RENDER_EXTERNAL_URL é preenchida pelo Render)
+    redirectUri: process.env.GOOGLE_OAUTH_REDIRECT_URI
+      || (process.env.RENDER_EXTERNAL_URL ? `${process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '')}/api/crm/google/callback` : ''),
     appUrl: (process.env.CRM_APP_URL || 'https://interno.athenaconsultoria.com.br').replace(/\/$/, ''),
   };
 }
