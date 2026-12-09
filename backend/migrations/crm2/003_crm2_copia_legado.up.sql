@@ -6,7 +6,7 @@
 --   no 2.0 (valor líquido, comissão, categoria do modelo, setor da tarefa...).
 -- * Idempotente: só insere o que ainda não foi copiado (ON CONFLICT DO NOTHING). Pode ser rodada de novo
 --   com backend/scripts/crm2_copiar_legado.cjs até o CRM antigo ser desligado.
--- * Pedidos copiados entram como históricos (is_historical = true): não disparam régua retroativa.
+-- * Pedidos anteriores à instalação entram como históricos (is_historical = true): não disparam régua retroativa.
 
 ALTER TABLE crm2.crm_import_batches    ADD COLUMN IF NOT EXISTS legado JSONB;
 ALTER TABLE crm2.crm_orders            ADD COLUMN IF NOT EXISTS legado JSONB;
@@ -59,7 +59,10 @@ BEGIN
          COALESCE(o.needs_installation, false),
          o.delivery_date,
          o.installation_date,
-         true,
+         -- histórico = tudo o que já existia quando o 2.0 foi instalado (sem régua retroativa). Pedido que entra
+         -- depois pelo CRM antigo/Omie durante a convivência segue a régua normal do 2.0.
+         COALESCE(COALESCE(o.order_date, o.created_at::date) < (SELECT applied_at::date FROM crm2.crm2_schema_migrations
+                                                                WHERE version = '003'), true),
          CASE WHEN o.import_batch_id IN (SELECT id FROM crm2.crm_import_batches) THEN o.import_batch_id END,
          o.notes,
          o.created_at,
@@ -105,7 +108,12 @@ BEGIN
   WHERE NOT EXISTS (SELECT 1 FROM crm2.crm_message_templates x WHERE x.id = m.id);
 
   -- 6. Tarefas --------------------------------------------------------------------------------------------
-  INSERT INTO crm2.crm_tasks (id, customer_id, order_id, lead_id, type, kind, title, channel, assignee_user_id, due_at,
+  CREATE TEMP TABLE IF NOT EXISTS _crm2_legado_usuarios (email TEXT PRIMARY KEY, id TEXT) ON COMMIT DROP;
+  IF to_regclass('public.users') IS NOT NULL THEN
+    EXECUTE 'INSERT INTO _crm2_legado_usuarios SELECT DISTINCT ON (lower(email)) lower(email), id::text
+             FROM public.users WHERE email IS NOT NULL ON CONFLICT DO NOTHING';
+  END IF;
+  INSERT INTO crm2.crm_tasks (id, customer_id, order_id, lead_id, type, kind, title, channel, assignee_role, assignee_user_id, due_at,
                               priority, status, template_code, template_version, result, next_action, completed_at,
                               dedupe_key, created_at, updated_at, legado)
   SELECT t.id,
@@ -116,7 +124,11 @@ BEGIN
          CASE WHEN t.customer_id IN (SELECT id FROM public.crm_customers) THEN 'contato' ELSE 'interno' END,
          COALESCE(NULLIF(t.title, ''), t.task_type, 'Tarefa'),
          t.channel,
-         t.assigned_to,
+         -- a fila do 2.0 é por papel: tarefa antiga do comercial vai para 'comercial', o resto (régua e Reconecta) é pós-venda
+         CASE WHEN COALESCE(t.assigned_sector, '') || ' ' || COALESCE(t.assigned_name, '') ILIKE '%comercial%' THEN 'comercial'
+              ELSE 'posvenda' END,
+         -- o antigo guarda o e-mail do responsável; o 2.0 usa o id do usuário (fica o e-mail se não achar)
+         COALESCE((SELECT u.id FROM _crm2_legado_usuarios u WHERE u.email = lower(t.assigned_to)), t.assigned_to),
          COALESCE(t.due_date::timestamptz, t.created_at, now()),
          CASE WHEN t.priority ~ '^[Pp][0-4]$' THEN substring(t.priority, 2)::smallint ELSE 4 END,
          CASE WHEN t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'concluida', 'reagendada', 'cancelada')

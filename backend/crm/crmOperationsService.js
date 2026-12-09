@@ -811,6 +811,8 @@ async function completeSectorTicket(ticketId, { installation_date, notes = '' } 
 
 async function generateReguaTasks() {
   if (!crmPool) return { created: 0 };
+  // CRM 2.0 ligado: régua e Reconecta são geradas só pelo 2.0 (schema crm2), sem contato duplicado
+  if (process.env.CRM2_ENABLED === '1') return { created: 0, skipped: 'crm2' };
   await seedDefaultTemplates();
 
   // 1. Cancela tarefas futuras abertas de pedidos cancelados ou devolvidos (Plano Diretor — Teste 3)
@@ -1054,6 +1056,8 @@ async function processAwaitingResponseTimeouts() {
 
 async function generateReconectaTasks({ dailyCap = 5 } = {}) {
   if (!crmPool) return { created: 0 };
+  // CRM 2.0 ligado: régua e Reconecta são geradas só pelo 2.0 (schema crm2), sem contato duplicado
+  if (process.env.CRM2_ENABLED === '1') return { created: 0, skipped: 'crm2' };
   await seedDefaultTemplates();
   await processAwaitingResponseTimeouts().catch(() => {});
 

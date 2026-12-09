@@ -29,6 +29,14 @@ function parseBrDate(dStr) {
   return new Date().toISOString().slice(0, 10);
 }
 
+
+// Com o CRM 2.0 ligado (CRM2_ENABLED=1), quem gera régua/Reconecta é o 2.0: o antigo só grava o pedido e a
+// ponte (v2/legacySync) leva o pedido para o schema crm2. Evita duas mensagens para o mesmo cliente.
+const crm2Ativo = () => process.env.CRM2_ENABLED === '1';
+function avisarCrm2(reason) {
+  try { require('./v2/legacySync').scheduleLegacySync(() => crmPool, reason); } catch (_) { /* ponte opcional */ }
+}
+
 async function syncIncrementalOmieOrders({ maxPages = 3 } = {}) {
   if (!crmPool) return { imported: 0, skipped: 0, errors: 0 };
   if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) {
@@ -141,7 +149,8 @@ async function syncIncrementalOmieOrders({ maxPages = 3 } = {}) {
 
   if (imported > 0) {
     await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
-    await crmOperationsService.generateReguaTasks().catch(() => {});
+    if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
+    avisarCrm2('omie incremental');
   }
 
   return { imported, skipped, errors };
@@ -227,7 +236,8 @@ async function createManualOrder({
   }
 
   await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
-  await crmOperationsService.generateReguaTasks().catch(() => {});
+  if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
+  avisarCrm2('pedido manual');
   return persistedOrder;
 }
 
@@ -293,8 +303,9 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
       });
 
       await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
-      await crmOperationsService.generateReguaTasks().catch(() => {});
+      if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
     }
+    avisarCrm2('webhook omie (status)');
     return { handled: true, action: nextStatus, updatedOrders: affectedIds.length };
   }
 
@@ -430,7 +441,8 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
   });
 
   await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
-  await crmOperationsService.generateReguaTasks().catch(() => {});
+  if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
+  avisarCrm2('webhook omie (pedido)');
 
   return { handled: true, action: 'upserted', orderId: persistedOrderId, customerId };
 }

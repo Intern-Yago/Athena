@@ -307,6 +307,27 @@ test('Reconecta: 5 abordagens por dia útil, D7 sem resposta, pausa de 90 dias e
   assert.ok(await count(db, 'SELECT COUNT(*) FROM crm2.crm_stage_transitions WHERE lead_id = (SELECT lead_id FROM crm2.crm_campaign_members WHERE id = $1)', [t2.campaign_member_id]) >= 2);
 });
 
+test('Reconecta não aborda quem já tem contato em aberto (ex.: tarefa copiada do CRM antigo)', async () => {
+  const docs = ['48173025000113', '59028416000160'];
+  for (const [i, d] of docs.entries()) {
+    await importOrders(db, { source: 'rc2', historical: true, rows: [row({ ref: `rc2-${i}`, doc: d, name: `Oficina Aberta ${i}`, value: 50000 + i, date: '2025-01-10' })] });
+  }
+  const { rows: cs } = await db.query('SELECT id, document_norm FROM crm_customers WHERE document_norm = ANY($1)', [docs]);
+  const busy = cs.find((c) => c.document_norm === docs[0]).id;
+  const free = cs.find((c) => c.document_norm === docs[1]).id;
+  await db.query(`INSERT INTO crm2.crm_tasks (customer_id, type, kind, title, assignee_role, due_at, status)
+                  VALUES ($1, 'reconecta_e', 'contato', 'Tarefa antiga em aberto', 'posvenda', '2026-11-20', 'pendente')`, [busy]);
+  await engine.setSetting(db, 'reconecta_daily_capacity', 100, 'admin');
+  await engine.setSetting(db, 'reconecta_daily_capacity_comercial', 100, 'admin');
+  const camp = await engine.createReconectaCampaign(db, { name: 'Reconecta contato aberto', minDays: 200 }, 'admin');
+  await engine.selectReconectaDaily(db, camp.id, { date: '2026-12-08' }, 'admin');
+  const st = async (cid) => (await db.query('SELECT status FROM crm2.crm_campaign_members WHERE campaign_id = $1 AND customer_id = $2', [camp.id, cid])).rows[0]?.status;
+  assert.equal(await st(busy), 'fila', 'cliente com tarefa aberta fica na fila');
+  assert.equal(await st(free), 'selecionado');
+  await engine.setSetting(db, 'reconecta_daily_capacity', 5, 'admin');
+  await engine.setSetting(db, 'reconecta_daily_capacity_comercial', 3, 'admin');
+});
+
 test('funis: venda perdida exige motivo e venda ganha exige pedido válido', async () => {
   const { id: cust } = await newCustomer(db, '50746577000115', 'Cliente Funil');
   const taskId = await engine.createManualTask(db, { customer_id: cust, title: 'Contato', due_at: new Date().toISOString() }, 'u1');
@@ -335,4 +356,32 @@ test('mensagens: variáveis ausentes ficam visíveis e impedem o envio', async (
   await engine.markSent(db, t.id, { message: again.message, userId: 'n' });
   const { rows: [after] } = await db.query('SELECT status FROM crm2.crm_tasks WHERE id = $1', [t.id]);
   assert.equal(after.status, 'aguardando_resposta');
+});
+
+test('ponte CRM antigo/Omie → 2.0: pedido novo gera régua, antigo fica histórico, cancelamento propaga', async () => {
+  const { syncLegacy } = require(path.join(B, 'legacySync'));
+  const { id: cid } = await newCustomer(db, '37291584000101', 'Oficina Ponte');
+  const ins = (id, date, status = 'valido') => db.query(`
+    INSERT INTO public.crm_orders (id, customer_id, origin, supplier, external_id, dedup_key, order_date, status, gross_amount, net_amount)
+    VALUES ($1, $2, 'distribuicao', 'Athena', $1, $3, $4, $5, 2500, 2500)`, [id, cid, `ponte:${id}`, date, status]);
+  await ins('ord_ponte_novo', today);
+  await ins('ord_ponte_antigo', '2025-06-01');
+
+  const r1 = await syncLegacy(db);
+  assert.equal(r1.new_orders, 2);
+  const { rows: os } = await db.query("SELECT id, is_historical, source FROM crm2.crm_orders WHERE id LIKE 'ord_ponte_%' ORDER BY id");
+  assert.deepEqual(os.map((o) => [o.id, o.is_historical]), [['ord_ponte_antigo', true], ['ord_ponte_novo', false]]);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = 'ord_ponte_novo' AND type LIKE '%24h'"), 1, 'régua do pedido novo');
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = 'ord_ponte_antigo'"), 0, 'sem régua retroativa');
+
+  assert.equal((await syncLegacy(db)).new_orders, 0, 'rodar de novo não duplica');
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = 'ord_ponte_novo' AND type LIKE '%24h'"), 1);
+
+  await db.query("UPDATE public.crm_orders SET status = 'cancelado' WHERE id = 'ord_ponte_novo'");
+  const r3 = await syncLegacy(db);
+  assert.equal(r3.updated_orders, 1);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_orders WHERE id = 'ord_ponte_novo' AND status = 'cancelado'"), 1);
+  assert.equal(await count(db, `SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = 'ord_ponte_novo' AND status = ANY($1)`, [engine.OPEN]), 0,
+    'cancelamento no Omie cancela as tarefas do 2.0');
+  assert.equal(await count(db, "SELECT COUNT(*) FROM public.crm_orders WHERE id LIKE 'ord_ponte_%'"), 2, 'antigo intacto');
 });

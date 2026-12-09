@@ -17,6 +17,7 @@ import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
 import AgentAgencyView from './components/AgentAgencyView';
 import TasksCenterView from './components/TasksCenterView';
+import Crm2Hub from './components/crm2/Crm2Hub';
 import CatalogSalesView from './components/CatalogSalesView';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import SubscriptionsView from './components/SubscriptionsView';
@@ -747,7 +748,7 @@ function CRMContent() {
             onConvertWorkshopToLead={handleConvertWorkshopToLead}
           />
         ) : currentPath.startsWith('/crm2') ? (
-          <TasksCenterView />
+          <Crm2Hub currentPath={currentPath} onNavigate={navigateTo} crmPermissions={crmPermissions} />
         ) : currentPath.startsWith('/clientes') ? (
           <CustomersView />
         ) : currentPath === '/equipamentos' ? (

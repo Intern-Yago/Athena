@@ -581,6 +581,9 @@ async function selectReconectaDaily(db, campaignId, { date = isoDate(new Date())
        WHERE m.campaign_id = $1 AND m.assignee_role = $2
          AND (m.status = 'fila' OR (m.status = 'sem_resposta' AND m.paused_until <= $3::date))
          AND COALESCE(c.contact_preference,'permitido') <> 'nao_contatar'
+         -- já tem contato em aberto (tarefa antiga, régua de compra nova...): não abordar duas vezes; a vaga vai para o próximo
+         AND NOT EXISTS (SELECT 1 FROM crm2.crm_tasks t WHERE t.customer_id = m.customer_id AND t.kind = 'contato'
+                          AND t.status IN ('pendente','em_andamento','aguardando_resposta','reagendada'))
        ORDER BY m.priority ASC, m.score DESC NULLS LAST, m.customer_id
        LIMIT $4`, [campaignId, role, date, free]);
     for (const m of rows) {
@@ -681,6 +684,10 @@ async function advanceReconecta(db, task, result, userId) {
 
 async function runDailyJob(db, { date = isoDate(new Date()) } = {}) {
   const started = Date.now();
+  // Ponte com o CRM antigo/Omie: traz pedidos e mudanças novas antes de gerar a régua. Falha fica registrada
+  // no resumo (e em last_daily_job) e o restante do job segue; a próxima execução recupera.
+  let legacy;
+  try { legacy = await require('./legacySync').syncLegacy(db); } catch (err) { legacy = { error: err.message }; }
   await refreshMetrics(db);
   const { rows: orders } = await db.query(`
     SELECT id FROM crm2.crm_orders WHERE NOT is_historical AND status IN ('valido','devolvido_parcial')
@@ -693,7 +700,7 @@ async function runDailyJob(db, { date = isoDate(new Date()) } = {}) {
   const overdue = await db.query(`
     SELECT COALESCE(assignee_role,'sem_responsavel') AS role, COUNT(*)::int AS n FROM crm2.crm_tasks
      WHERE status = ANY($1) AND due_at < (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo') GROUP BY 1`, [OPEN]);
-  const summary = { date, orders_checked: orders.length, tasks_created: created, reconecta_selected: selected,
+  const summary = { date, legacy, orders_checked: orders.length, tasks_created: created, reconecta_selected: selected,
     overdue_by_role: Object.fromEntries(overdue.rows.map((r) => [r.role, r.n])), ms: Date.now() - started };
   await setSetting(db, 'last_daily_job', summary, 'cron');
   return summary;

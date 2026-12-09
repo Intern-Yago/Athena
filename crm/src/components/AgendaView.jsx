@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { crmApiFetch } from '../utils/api';
-import { autoSyncEventToGoogle, autoRemoveEventFromGoogle, shouldAutoSyncAppointment } from '../utils/googleCalendarSync';
+import { autoSyncEventToGoogle, autoRemoveEventFromGoogle, fetchGoogleStatus } from '../utils/googleCalendarSync';
 import CustomerProfilePage from './CustomerProfilePage';
 import { 
   Calendar as CalendarIcon, 
@@ -292,72 +292,61 @@ export default function AgendaView({ onNavigate }) {
     }
   };
 
-  // Sincronização Google Agenda Pessoal
+  // Agenda Google pessoal: conexão e sincronização feitas pelo servidor (renova o acesso sozinho)
   const [syncingGoogle, setSyncingGoogle] = useState(false);
   const [googleSyncSuccess, setGoogleSyncSuccess] = useState(false);
-  const [googleAccount, setGoogleAccount] = useState(() => {
-    return localStorage.getItem('athena_google_sync_email') || user?.email || 'admathenas2026@gmail.com';
-  });
-  const [googleAccessToken, setGoogleAccessToken] = useState(() => {
-    return localStorage.getItem('athena_google_token') || null;
-  });
-  const [googleSyncScope, setGoogleSyncScope] = useState(() => {
-    return localStorage.getItem('athena_google_sync_scope') || 'mine';
-  });
+  const [googleStatus, setGoogleStatus] = useState({ configured: false, connected: false, scope: 'mine' });
+  const [googleNotice, setGoogleNotice] = useState('');
+  const googleAccessToken = Boolean(googleStatus.connected);
+  const googleAccount = googleStatus.google_email || '';
+  const googleSyncScope = googleStatus.scope || 'mine';
+
+  const refreshGoogleStatus = () => fetchGoogleStatus().then(setGoogleStatus).catch(() => {});
 
   useEffect(() => {
-    if (user?.email && !localStorage.getItem('athena_google_sync_email')) {
-      setGoogleAccount(user.email);
+    refreshGoogleStatus();
+    // Volta do login do Google (?google=conectado|erro|cancelado)
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('google');
+    if (result) {
+      if (result === 'conectado') {
+        setGoogleNotice('Agenda Google conectada. As visitas passam a ir para o Google automaticamente.');
+        setGoogleSyncSuccess(true);
+        setTimeout(() => setGoogleSyncSuccess(false), 4000);
+      } else if (result === 'erro') {
+        setGoogleNotice(`Não foi possível conectar o Google: ${params.get('motivo') || 'tente de novo'}`);
+      }
+      params.delete('google');
+      params.delete('motivo');
+      const qs = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''));
     }
-  }, [user]);
-
-  // Captura o token retornado pelo Google OAuth na URL (#access_token=...)
-  useEffect(() => {
-    if (window.location.hash && window.location.hash.includes('access_token=')) {
-      try {
-        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-        const token = hashParams.get('access_token');
-        if (token) {
-          localStorage.setItem('athena_google_token', token);
-          setGoogleAccessToken(token);
-
-          // Obtém e-mail e nome da conta conectada via Google UserInfo API
-          fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-            headers: { Authorization: `Bearer ${token}` }
-          })
-            .then(res => res.json())
-            .then(info => {
-              if (info?.email) {
-                setGoogleAccount(info.email);
-                localStorage.setItem('athena_google_sync_email', info.email);
-              }
-            })
-            .catch(() => {});
-
-          // Limpa a URL hash silenciosamente
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-          setGoogleSyncSuccess(true);
-          setTimeout(() => setGoogleSyncSuccess(false), 4000);
-        }
-      } catch (_) {}
-    }
+    // limpa o token antigo do navegador (modelo anterior, expirava em 1 hora)
+    localStorage.removeItem('athena_google_token');
   }, []);
 
-  const handleConnectGoogleOAuth = () => {
-    const defaultClientId = '140959731847-hhe81mqovj34413roo2nbqt394aku5g9.apps.googleusercontent.com';
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || defaultClientId;
-    const redirectUri = window.location.origin + window.location.pathname;
-    const scope = encodeURIComponent('https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email');
-    const loginHint = googleAccount ? `&login_hint=${encodeURIComponent(googleAccount)}` : '';
-
-    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${scope}&prompt=consent&access_type=online${loginHint}`;
-
-    window.location.href = authUrl;
+  const handleConnectGoogleOAuth = async () => {
+    try {
+      const res = await crmApiFetch('/crm/google/auth-url');
+      const json = await res.json().catch(() => ({}));
+      if (json?.authUrl) window.location.href = json.authUrl;
+      else setGoogleNotice(json?.error || 'Não foi possível iniciar a conexão com o Google.');
+    } catch (_) {
+      setGoogleNotice('Não foi possível iniciar a conexão com o Google.');
+    }
   };
 
-  const handleDisconnectGoogle = () => {
-    localStorage.removeItem('athena_google_token');
-    setGoogleAccessToken(null);
+  const handleDisconnectGoogle = async () => {
+    await crmApiFetch('/crm/google', { method: 'DELETE' }).catch(() => {});
+    refreshGoogleStatus();
+  };
+
+  const handleGoogleScope = async (next) => {
+    setGoogleStatus((g) => ({ ...g, scope: next }));
+    await crmApiFetch('/crm/google/settings', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: next }),
+    }).catch(() => {});
+    refreshGoogleStatus();
   };
 
   // Modal Detalhes / Edição / Exclusão de Agendamento
@@ -493,51 +482,25 @@ export default function AgendaView({ onNavigate }) {
     setShowEventModal(true);
   };
 
-  // Sincronizar com Google Agenda Diretamente (respeitando permissões e filtro Minhas vs Equipe)
+  // Rodada completa agora (o servidor já sincroniza sozinho a cada alteração e a cada 10 minutos)
   const handleSyncGoogle = async () => {
     if (!canUseAgendaSync) return;
     setSyncingGoogle(true);
     try {
-      if (googleAccessToken && appointments && appointments.length > 0) {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const eligible = appointments
-          .filter((apt) => {
-            if (!apt?.start_time || apt.status === 'cancelado') return false;
-            if (new Date(apt.start_time) < startOfToday) return false;
-            return shouldAutoSyncAppointment(apt, {
-              user,
-              hasAssinaturasPerm: canAccessAssinaturas,
-              scope: googleSyncScope,
-            });
-          })
-          .sort((a, b) => new Date(a.start_time) - new Date(b.start_time))
-          .slice(0, 25);
-
-        for (const apt of eligible) {
-          await autoSyncEventToGoogle(apt, {
-            user,
-            hasAssinaturasPerm: canAccessAssinaturas,
-            scope: googleSyncScope,
-          });
-        }
+      const res = await crmApiFetch('/crm/appointments/sync-google', { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setGoogleNotice('');
+        setGoogleSyncSuccess(true);
+        setTimeout(() => setGoogleSyncSuccess(false), 3500);
+      } else {
+        setGoogleNotice(json?.error || 'Falha ao sincronizar com o Google.');
       }
-
-      await crmApiFetch('/crm/appointments/sync-google', {
-        method: 'POST'
-      }).catch(() => {});
-
-      setGoogleSyncSuccess(true);
-      setTimeout(() => {
-        setGoogleSyncSuccess(false);
-      }, 3500);
     } catch (_) {
-      setGoogleSyncSuccess(true);
-      setTimeout(() => {
-        setGoogleSyncSuccess(false);
-      }, 3000);
+      setGoogleNotice('Falha ao sincronizar com o Google.');
     } finally {
       setSyncingGoogle(false);
+      refreshGoogleStatus();
     }
   };
 
@@ -846,17 +809,13 @@ export default function AgendaView({ onNavigate }) {
               {googleAccessToken && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = googleSyncScope === 'mine' ? 'all' : 'mine';
-                    setGoogleSyncScope(next);
-                    localStorage.setItem('athena_google_sync_scope', next);
-                  }}
+                  onClick={() => handleGoogleScope(googleSyncScope === 'mine' ? 'all' : 'mine')}
                   className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
                     googleSyncScope === 'mine'
                       ? (isDark ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-800 border-amber-200')
                       : (isDark ? 'bg-slate-900 text-slate-300 border-slate-700' : 'bg-white text-slate-700 border-slate-300')
                   }`}
-                  title="Define se a sincronização puxa apenas suas visitas ou de toda a equipe"
+                  title="Escolha se vão para o seu Google só as suas visitas ou as de toda a equipe"
                 >
                   {googleSyncScope === 'mine' ? 'Só minhas visitas' : 'Toda equipe'}
                 </button>
@@ -874,7 +833,10 @@ export default function AgendaView({ onNavigate }) {
                     ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700' 
                     : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300')
             }`}
-            title={googleAccount ? `Conta Google vinculada: ${googleAccount}. Cada novo agendamento, edição ou exclusão reflete automaticamente em tempo real!` : 'Clique para conectar sua conta Google e ativar sincronização automática'}
+            title={googleAccessToken
+              ? `Conta Google: ${googleAccount}. Cada visita criada, editada ou apagada vai para o Google automaticamente, sem precisar abrir o CRM.${googleStatus.last_sync_at ? ` Última atualização: ${new Date(googleStatus.last_sync_at).toLocaleString('pt-BR')}.` : ''} Clique para atualizar agora.`
+              : googleStatus.needs_reconnect ? 'O acesso ao Google foi revogado. Clique para conectar de novo.'
+              : 'Clique para conectar sua conta Google (uma vez só) e ativar a sincronização automática'}
           >
             {syncingGoogle ? (
               <RefreshCw className="w-4 h-4 animate-spin text-amber-400" />
@@ -898,9 +860,24 @@ export default function AgendaView({ onNavigate }) {
                 ? 'Sincronizando...' 
                 : (googleSyncSuccess 
                     ? 'Google Agenda Atualizado!' 
-                    : (googleAccessToken ? 'Google Agenda Conectado (Auto-Sync)' : 'Conectar Google Agenda'))}
+                    : (googleAccessToken ? 'Google Agenda conectado' : (googleStatus.needs_reconnect ? 'Reconectar Google Agenda' : 'Conectar Google Agenda')))}
             </span>
           </button>
+              {googleAccessToken && (
+                <button
+                  type="button"
+                  onClick={handleDisconnectGoogle}
+                  className={`px-2 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer ${isDark ? 'text-slate-400 hover:text-red-300' : 'text-slate-500 hover:text-red-600'}`}
+                  title="Desconectar a Agenda Google (os eventos já criados ficam no Google)"
+                >
+                  Desconectar
+                </button>
+              )}
+              {(googleNotice || googleStatus.last_error) && (
+                <span role="status" className={`max-w-xs text-[11px] font-semibold ${googleNotice && !googleStatus.last_error && googleAccessToken ? 'text-emerald-500' : 'text-amber-500'}`}>
+                  {googleNotice || `Google: ${googleStatus.last_error}`}
+                </span>
+              )}
             </div>
           )}
 

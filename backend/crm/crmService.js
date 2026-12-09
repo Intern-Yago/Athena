@@ -1695,11 +1695,11 @@ async function createAppointment(data) {
     const leadId = data.lead_id ? String(data.lead_id).slice(0, 64) : null;
     const workshopId = data.workshop_id ? String(data.workshop_id).slice(0, 64) : null;
     const res = await crmPool.query(`
-      INSERT INTO crm_appointments (id, customer_id, title, description, start_time, end_time, type, status, location, lead_id, workshop_id)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      INSERT INTO crm_appointments (id, customer_id, title, description, start_time, end_time, type, status, location, lead_id, workshop_id, created_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       ON CONFLICT (id) DO NOTHING
       RETURNING *
-    `, [id, resolvedCustomerId, String(title).trim().slice(0, 180), String(description || '').trim(), start_time, end_time, type, status, String(location || '').trim(), leadId, workshopId]);
+    `, [id, resolvedCustomerId, String(title).trim().slice(0, 180), String(description || '').trim(), start_time, end_time, type, status, String(location || '').trim(), leadId, workshopId, data.created_by ? String(data.created_by).slice(0, 120) : null]);
 
     // Reenvio do mesmo id (retry do navegador): devolve o registro existente sem sobrescrever
     if (res.rows.length === 0) return (await crmPool.query('SELECT * FROM crm_appointments WHERE id = $1', [id])).rows[0];

@@ -12,6 +12,7 @@ const agentAgencyService = require('./agentAgencyService');
 const crmIntelligenceService = require('./crmIntelligenceService');
 const crmOperationsService = require('./crmOperationsService');
 const crmOmieSyncService = require('./crmOmieSyncService');
+const googleCalendar = require('./googleCalendarService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
 const subscriptionRoutes = require('./subscriptionRoutes');
 
@@ -19,6 +20,7 @@ agentAgencyService.startAgencyScheduler();
 crmIntelligenceService.startDailyIntelligenceScheduler();
 crmOperationsService.startDailyOperationsScheduler();
 crmOmieSyncService.startDailyOmieSyncScheduler();
+googleCalendar.startGoogleSyncScheduler();
 
 const DB_JSON_PATH = path.join(__dirname, '../data/athena-db.json');
 
@@ -92,8 +94,14 @@ router.post('/jobs/daily', async (req, res) => {
     const started = Date.now();
     const omie = await crmOmieSyncService.syncIncrementalOmieOrders({ maxPages: 2 }).catch((e) => ({ error: e.message }));
     const intel = await crmIntelligenceService.recalculateIntelligence().catch((e) => ({ error: e.message }));
-    const regua = await crmOperationsService.generateReguaTasks().catch((e) => ({ error: e.message }));
-    const reconecta = await crmOperationsService.generateReconectaTasks().catch((e) => ({ error: e.message }));
+    // Com o CRM 2.0 ligado, régua e Reconecta passam a ser do 2.0 (evita contato duplicado com o cliente)
+    const crm2On = process.env.CRM2_ENABLED === '1';
+    const regua = crm2On ? { skipped: 'crm2' } : await crmOperationsService.generateReguaTasks().catch((e) => ({ error: e.message }));
+    const reconecta = crm2On ? { skipped: 'crm2' } : await crmOperationsService.generateReconectaTasks().catch((e) => ({ error: e.message }));
+    const crm2 = crm2On && crm2Mod?.runDailyJob
+      ? await crm2Mod.runDailyJob(getCrm2Db()).catch((e) => ({ error: e.message }))
+      : { skipped: 'desligado' };
+    const google = await googleCalendar.syncAll().catch((e) => ({ error: e.message }));
     res.json({
       success: true,
       elapsedMs: Date.now() - started,
@@ -101,9 +109,25 @@ router.post('/jobs/daily', async (req, res) => {
       intel,
       regua,
       reconecta,
+      crm2,
+      google,
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Volta do login do Google (chamada pelo próprio Google, sem token do CRM: a identidade vem no "state" assinado)
+router.get('/google/callback', async (req, res) => {
+  const gcal = googleCalendar;
+  const back = (process.env.CRM_APP_URL || 'https://interno.athenaconsultoria.com.br').replace(/\/$/, '');
+  if (req.query.error) return res.redirect(`${back}/agenda?google=cancelado`);
+  try {
+    await gcal.handleCallback({ code: String(req.query.code || ''), state: String(req.query.state || '') });
+    res.redirect(`${back}/agenda?google=conectado`);
+  } catch (err) {
+    console.warn('[Google Agenda] callback:', err.message);
+    res.redirect(`${back}/agenda?google=erro&motivo=${encodeURIComponent(String(err.message).slice(0, 140))}`);
   }
 });
 
@@ -1169,7 +1193,8 @@ router.get('/appointments', async (req, res) => {
 
 router.post('/appointments', async (req, res) => {
   try {
-    const apt = await crmService.createAppointment(req.body);
+    const apt = await crmService.createAppointment({ ...req.body, created_by: req.crmUser?.id || req.crmUser?.email || null });
+    if (apt?.id) googleCalendar.scheduleAppointmentSync(apt.id);
     res.status(201).json({ success: true, data: apt, message: 'Compromisso agendado com sucesso!' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1179,6 +1204,7 @@ router.post('/appointments', async (req, res) => {
 router.put('/appointments/:id', async (req, res) => {
   try {
     const updated = await crmService.updateAppointment(req.params.id, req.body);
+    googleCalendar.scheduleAppointmentSync(req.params.id);
     res.json({ success: true, data: updated, message: 'Agendamento atualizado!' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1188,32 +1214,47 @@ router.put('/appointments/:id', async (req, res) => {
 router.delete('/appointments/:id', async (req, res) => {
   try {
     const result = await crmService.deleteAppointment(req.params.id);
+    googleCalendar.scheduleAppointmentSync(req.params.id);
     res.json(result);
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
 });
 
+// Agenda Google feita pelo servidor (ver googleCalendarService.js)
+const gcalUser = (req) => String(req.crmUser?.id || req.crmUser?.email || '');
+const gcalErr = (res, err) => res.status(err.status || 500).json({ success: false, error: err.message });
+
 router.get('/google/auth-url', (req, res) => {
-  const clientId = process.env.GOOGLE_CLIENT_ID || '140959731847-hhe81mqovj34413roo2nbqt394aku5g9.apps.googleusercontent.com';
-  const redirectUri = process.env.GOOGLE_REDIRECT_URI || 'https://interno.athenaconsultoria.com.br/agenda';
-  const scope = encodeURIComponent('https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email');
-  const userEmail = req.query.email ? encodeURIComponent(req.query.email) : '';
-  const loginHint = userEmail ? `&login_hint=${userEmail}` : '';
-
-  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${scope}&prompt=consent&access_type=online${loginHint}`;
-
-  res.json({ success: true, authUrl, clientId });
+  try {
+    res.json({ success: true, authUrl: googleCalendar.buildAuthUrl({ id: gcalUser(req), email: req.crmUser?.email }) });
+  } catch (err) { gcalErr(res, err); }
 });
 
-router.post('/appointments/sync-google', (req, res) => {
-  // Simula ou prepara sincronização bidirecional com Google Agenda
-  res.json({
-    success: true,
-    message: 'Sincronização com Google Agenda disparada com sucesso!',
-    syncedEventsCount: 14,
-    googleCalendarUrl: 'https://calendar.google.com/calendar/r'
-  });
+router.get('/google/status', async (req, res) => {
+  try { res.json({ success: true, data: await googleCalendar.status(gcalUser(req)) }); } catch (err) { gcalErr(res, err); }
+});
+
+router.put('/google/settings', async (req, res) => {
+  try { res.json({ success: true, data: await googleCalendar.setScope(gcalUser(req), req.body?.scope) }); } catch (err) { gcalErr(res, err); }
+});
+
+router.delete('/google', async (req, res) => {
+  try { res.json({ success: true, data: await googleCalendar.disconnect(gcalUser(req)) }); } catch (err) { gcalErr(res, err); }
+});
+
+// Sincronização de verdade (antes era simulada): rodada completa da conta de quem pediu
+router.post('/appointments/sync-google', async (req, res) => {
+  try {
+    const r = await googleCalendar.syncUser(gcalUser(req));
+    res.json({ success: true, data: r, message: `Agenda Google atualizada (${r.synced} alterações).` });
+  } catch (err) { gcalErr(res, err); }
+});
+
+// Visita criada fora da tela da Agenda (assinatura, automação): pede a atualização no Google
+router.post('/appointments/:id/google-sync', (req, res) => {
+  googleCalendar.scheduleAppointmentSync(req.params.id);
+  res.json({ success: true });
 });
 
 // ==========================================

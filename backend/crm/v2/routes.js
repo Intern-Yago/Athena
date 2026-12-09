@@ -191,4 +191,4 @@ function createCrm2JobHandler(getDb) {
   };
 }
 
-module.exports = { createCrm2Router, createCrm2JobHandler };
+module.exports = { createCrm2Router, createCrm2JobHandler, runDailyJob: (db) => engine.runDailyJob(db) };

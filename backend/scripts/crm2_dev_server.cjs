@@ -42,15 +42,28 @@ if (!local) {
 
 // Ambiente isolado: nada de .env, só o banco local.
 for (const k of ['CRM_DATABASE_URL', 'SUPABASE_DB_URL', 'OMIE_APP_KEY', 'OMIE_APP_SECRET']) delete process.env[k];
-process.env.DATABASE_URL = 'postgresql://localhost/pglite';
+// CRM2_LOCAL_PG=postgresql://...@127.0.0.1:porta/banco → usa um Postgres local de verdade (ex.: cópia de ensaio
+// da produção num container) em vez do PGlite. Só aceita localhost: nunca aponta para a produção.
+const LOCAL_PG = process.env.CRM2_LOCAL_PG || '';
+if (LOCAL_PG && !/@(localhost|127\.0\.0\.1)(:|\/)/.test(LOCAL_PG)) {
+  console.error('CRM2_LOCAL_PG precisa apontar para localhost/127.0.0.1.');
+  process.exit(1);
+}
+process.env.DATABASE_URL = LOCAL_PG || 'postgresql://localhost/pglite';
 process.env.JWT_SECRET = local.jwt_secret;
 process.env.CRM2_ENABLED = '1';
 process.env.CRM2_JOB_TOKEN = local.job_token;
 
-const { createPglitePool } = require('../crm/v2/dev/pglitePool');
-const pool = createPglitePool(DATA);
-const pgPath = require.resolve('pg', { paths: [ROOT] });
-require.cache[pgPath] = { id: pgPath, filename: pgPath, loaded: true, exports: { Pool: function Pool() { return pool; } } };
+let pool;
+if (LOCAL_PG) {
+  const { Pool } = require(require.resolve('pg', { paths: [ROOT] }));
+  pool = new Pool({ connectionString: LOCAL_PG, ssl: false });
+} else {
+  const { createPglitePool } = require('../crm/v2/dev/pglitePool');
+  pool = createPglitePool(DATA);
+  const pgPath = require.resolve('pg', { paths: [ROOT] });
+  require.cache[pgPath] = { id: pgPath, filename: pgPath, loaded: true, exports: { Pool: function Pool() { return pool; } } };
+}
 
 function signJwt(payload) {
   const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -70,7 +83,7 @@ async function bootstrap() {
   if (!contacts) await engine.setSetting(pool, 'contacts', { telefone_posvenda: '(61) 98488-4099', nome_comercial: 'Comercial Athena' }, 'dev');
 
   const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM crm2.crm_orders');
-  if (n === 0 && fs.existsSync(LOTE)) {
+  if (n === 0 && !LOCAL_PG && fs.existsSync(LOTE)) {
     const buf = fs.readFileSync(LOTE);
     const { importOrders } = require('../crm/v2/importService');
     const { loteToRows } = require('../crm/v2/loteAdapter');
