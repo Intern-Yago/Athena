@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
-  RefreshCcw,
   X,
   Home,
   Layers,
@@ -46,7 +45,6 @@ function useNavItems(crmPermissions, taskSummary) {
   return [
     { route: '/', label: 'Início', icon: Home, show: true },
     { route: '/tarefas', label: 'Central de Tarefas', icon: ListChecks, show: true, badge: taskSummary?.pendentes || 0, critical: (taskSummary?.p0Abertas || 0) > 0 },
-    { route: '/crm2', label: 'Pós-vendas 2.0', icon: RefreshCcw, show: crmPermissions?.canUseCrm2 !== false },
     { route: '/clientes', label: 'Clientes', icon: Users, show: true },
     { route: '/produtos', label: 'Produtos e vendas', icon: Package, show: !isTech },
     { route: '/equipamentos', label: 'Equipamentos e valores', icon: Wrench, show: !isTech },

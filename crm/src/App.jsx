@@ -17,7 +17,6 @@ import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
 import AgentAgencyView from './components/AgentAgencyView';
 import TasksCenterView from './components/TasksCenterView';
-import Crm2Hub from './components/crm2/Crm2Hub';
 import CatalogSalesView from './components/CatalogSalesView';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import SubscriptionsView from './components/SubscriptionsView';
@@ -656,7 +655,7 @@ function CRMContent() {
   // Define título do Header de acordo com a tela
   const getHeaderTitle = () => {
     if (currentPath === '/') return 'Painel de Controle';
-    if (currentPath.startsWith('/crm2')) return 'CRM 2.0 · Pós-vendas & Relacionamento';
+    if (currentPath.startsWith('/crm2')) return 'Central de Tarefas & Pós-Venda';
     if (currentPath === '/radar') return 'Radar de Expansão DF';
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
     if (currentPath === '/tarefas') return 'Central de Tarefas & Pós-Venda';
@@ -748,7 +747,8 @@ function CRMContent() {
             onConvertWorkshopToLead={handleConvertWorkshopToLead}
           />
         ) : currentPath.startsWith('/crm2') ? (
-          <Crm2Hub currentPath={currentPath} onNavigate={navigateTo} crmPermissions={crmPermissions} />
+          // Decisão do Yago (07/12/2026): não há "CRM 2.0" separado; o endereço antigo abre a Central de Tarefas.
+          <TasksCenterView />
         ) : currentPath.startsWith('/clientes') ? (
           <CustomersView />
         ) : currentPath === '/equipamentos' ? (

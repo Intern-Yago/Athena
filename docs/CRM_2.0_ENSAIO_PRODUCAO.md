@@ -2,6 +2,9 @@
 
 Ensaio feito em 09/12/2026. A produção foi apenas lida. Todos os testes rodaram numa cópia restaurada num Postgres 17 local, a mesma versão da produção.
 
+> **Decisão do Yago (07/12/2026, confirmada em 09/12/2026): não existe "CRM 2.0" separado.** As regras do Plano Diretor e as combinadas com ele vivem na **Central de Tarefas** (`/tarefas`; `/crm2` abre a mesma tela): cada um vê as próprias tarefas, admin e gestor veem as de todos, página inicial por perfil, central de Assistência & Montagem do Henrique, "aguardando resposta" automático, D7 → pausa de 90 dias, roteiros versionados.
+> O motor paralelo no schema `crm2` (este documento) fica **desligado e não deve ser ligado**: `CRM2_ENABLED=1` faria a Central de Tarefas parar de gerar régua e Reconecta. O roteiro da seção 4 só vale se essa decisão mudar.
+
 ## 1. Ensaio com a cópia da produção
 
 | Verificação | Resultado |
