@@ -79,13 +79,15 @@ Ensaio feito em 09/12/2026. A produção foi apenas lida. Todos os testes rodara
 - **Na Agenda do CRM** aparecem a conta conectada, a hora da última atualização, os erros e os botões "Desconectar" e "Atualizar agora".
 
 **Configuração necessária (uma vez)**
-1. No Google Cloud, no cliente OAuth do CRM:
-   - em "URIs de redirecionamento autorizados", adicionar `https://<backend>/api/crm/google/callback` (por exemplo `https://athena-backend-hu1m.onrender.com/api/crm/google/callback`);
-   - deixar a API Google Calendar ativada.
+1. No Google Cloud (projeto `calcium-market-507318-r7`, cliente "CRM ATHENA"):
+   - em "URIs de redirecionamento autorizados", adicionar `https://interno.athenaconsultoria.com.br/api/crm/google/callback` (o domínio interno repassa `/api` ao Render);
+   - deixar a API Google Calendar ativada;
+   - público **Externo** e **Em produção** (há gente que usa Gmail). O branding usa a página inicial `https://www.athenaconsultoria.com.br/athena-crm.html` (explica o app e o uso dos dados do Google) e a política de privacidade, que tem a seção "Athena CRM e integração com o Google Agenda";
+   - escopos: `calendar.events` e `userinfo.email`. Sem a verificação do Google, o login mostra "app não verificado" (Avançado → Acessar) e o limite é de 100 usuários.
 2. No Render (backend), definir:
    - `GOOGLE_CLIENT_ID` (o mesmo cliente);
    - `GOOGLE_CLIENT_SECRET`;
-   - `GOOGLE_OAUTH_REDIRECT_URI` (a URL acima);
+   - `GOOGLE_OAUTH_REDIRECT_URI` (a URL acima, idêntica);
    - `CRM_APP_URL=https://interno.athenaconsultoria.com.br`;
    - opcional: `GOOGLE_TOKEN_KEY`, uma chave própria para criptografar o acesso. Sem ela, usa o `JWT_SECRET`.
 3. Cada pessoa clica em **Conectar Google Agenda** uma vez. Quem estava conectado no modelo antigo precisa conectar de novo.

@@ -744,11 +744,43 @@ export default function LegalPage({ initialTab = 'terms', onNavigate }) {
                 </section>
               )}
 
-              {/* 3. Direitos do Titular LGPD Art. 18 */}
+              {/* 3. Athena CRM e Google Agenda */}
+              {matchesSearch('Athena CRM Google Agenda Calendar API Uso Limitado OAuth') && (
+                <section className="space-y-3">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-700 flex items-center justify-center text-xs font-black">3</span>
+                    Athena CRM e integração com o Google Agenda
+                  </h3>
+                  <div className="space-y-2 text-xs sm:text-sm text-slate-700">
+                    <p>
+                      O <a href="/athena-crm.html" className="text-amber-700 underline">Athena CRM</a> é o sistema interno da nossa equipe. Quem o usa pode conectar, por opção própria, a sua conta Google para que as visitas marcadas no CRM apareçam no seu Google Agenda.
+                    </p>
+                    <ul className="space-y-2 pl-1">
+                      <li className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <strong className="text-slate-900">Dados acessados:</strong> permissão para criar, atualizar e apagar eventos da agenda (somente os eventos das visitas do CRM) e o endereço de e-mail da conta conectada.
+                      </li>
+                      <li className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <strong className="text-slate-900">Dados armazenados:</strong> a autorização de acesso (criptografada), o e-mail da conta e o identificador de cada evento criado pelo CRM. Os demais eventos, e-mails, contatos e arquivos da conta não são lidos nem guardados.
+                      </li>
+                      <li className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <strong className="text-slate-900">Compartilhamento:</strong> os dados do Google não são vendidos, compartilhados com terceiros, usados para publicidade nem para treinar modelos de inteligência artificial.
+                      </li>
+                      <li className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <strong className="text-slate-900">Revogação:</strong> pelo botão "Desconectar" na Agenda do CRM ou em myaccount.google.com/permissions. A autorização é então revogada e apagada dos nossos servidores.
+                      </li>
+                    </ul>
+                    <p>
+                      O uso e a transferência de informações recebidas das APIs do Google seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" className="text-amber-700 underline">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.
+                    </p>
+                  </div>
+                </section>
+              )}
+
+              {/* 4. Direitos do Titular LGPD Art. 18 */}
               {matchesSearch('Direitos Titular Artigo 18 LGPD Acesso Correção Anonimização Eliminação') && (
                 <section className="space-y-4">
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-700 flex items-center justify-center text-xs font-black">3</span>
+                    <span className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-700 flex items-center justify-center text-xs font-black">4</span>
                     Seus Direitos Fundamentais como Titular de Dados (Art. 18 da LGPD)
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-700">

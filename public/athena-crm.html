@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Athena CRM: sistema interno da Athena Soluções Automotivas</title>
+  <meta name="description" content="O Athena CRM é o sistema interno da equipe da Athena Soluções Automotivas para clientes, pós-venda e agenda de visitas técnicas, com sincronização opcional com o Google Agenda.">
+  <link rel="canonical" href="https://www.athenaconsultoria.com.br/athena-crm.html">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root { --ink: #0f172a; --muted: #475569; --line: #e2e8f0; --accent: #b45309; --soft: #fffbeb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #f8fafc; }
+    header { background: var(--ink); color: #fff; padding: 20px 24px; }
+    header a { color: #fff; text-decoration: none; font-weight: 700; }
+    main { max-width: 760px; margin: 0 auto; padding: 40px 24px 64px; }
+    h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 12px; }
+    h2 { font-size: 1.2rem; margin: 36px 0 8px; }
+    p, li { color: var(--muted); }
+    ul { padding-left: 20px; }
+    .lead { font-size: 1.1rem; color: var(--ink); }
+    .box { background: var(--soft); border: 1px solid #fde68a; border-radius: 12px; padding: 16px 20px; margin-top: 24px; }
+    a { color: var(--accent); }
+    footer { border-top: 1px solid var(--line); padding: 24px; text-align: center; font-size: .9rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header><a href="https://www.athenaconsultoria.com.br">Athena Soluções Automotivas</a></header>
+  <main>
+    <h1>Athena CRM</h1>
+    <p class="lead">O Athena CRM é o sistema interno de gestão de clientes da Athena Soluções Automotivas, distribuidora de equipamentos automotivos em Brasília (DF). Ele é usado apenas pela equipe da empresa e por técnicos parceiros autorizados.</p>
+
+    <h2>Para que serve</h2>
+    <ul>
+      <li>Cadastro de clientes (oficinas e auto centers) e histórico de pedidos.</li>
+      <li>Pós-venda: tarefas de acompanhamento depois de cada venda, como confirmação de entrega, instalação e treinamento.</li>
+      <li>Agenda de visitas técnicas e comerciais da equipe.</li>
+      <li>Indicadores comerciais internos.</li>
+    </ul>
+    <p>O acesso é feito em <a href="https://interno.athenaconsultoria.com.br">interno.athenaconsultoria.com.br</a>, com login e senha fornecidos pela empresa. Não há cadastro aberto ao público.</p>
+
+    <h2>Integração com o Google Agenda</h2>
+    <p>Cada pessoa da equipe pode, se quiser, conectar a própria conta Google para que as visitas marcadas no CRM apareçam no seu Google Agenda. A conexão é opcional e pode ser desfeita a qualquer momento.</p>
+    <ul>
+      <li><strong>O que o CRM faz com a conta Google:</strong> cria, atualiza e apaga, na agenda principal da própria pessoa, somente os eventos das visitas agendadas no CRM. Quando uma visita é remarcada ou cancelada no CRM, o evento correspondente é atualizado ou removido.</li>
+      <li><strong>Permissões pedidas:</strong> gerenciar eventos da agenda (<code>calendar.events</code>) e ver o endereço de e-mail da conta (<code>userinfo.email</code>), usado só para mostrar qual conta está conectada.</li>
+      <li><strong>O que o CRM não faz:</strong> não lê, copia nem guarda os outros eventos da agenda; não acessa e-mails, contatos ou arquivos; não compartilha dados do Google com terceiros; não usa esses dados para publicidade nem para treinar modelos de inteligência artificial.</li>
+      <li><strong>Armazenamento:</strong> o CRM guarda apenas a autorização de acesso (criptografada), o e-mail da conta conectada e o identificador de cada evento criado por ele, para não duplicar eventos.</li>
+      <li><strong>Como desconectar:</strong> pelo botão "Desconectar" na Agenda do CRM, ou em <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Ao desconectar, a autorização é revogada e apagada dos nossos servidores.</li>
+    </ul>
+    <div class="box">
+      <p>O uso e a transferência de informações recebidas das APIs do Google pelo Athena CRM seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.</p>
+    </div>
+
+    <h2>Privacidade e contato</h2>
+    <p>Veja a <a href="https://www.athenaconsultoria.com.br/politica-de-privacidade">Política de Privacidade</a> e os <a href="https://www.athenaconsultoria.com.br/termos-de-uso">Termos de Uso</a> da Athena Soluções Automotivas. Dúvidas sobre o Athena CRM ou sobre seus dados: <a href="mailto:lidiane@athenaconsultoria.com.br">lidiane@athenaconsultoria.com.br</a>.</p>
+  </main>
+  <footer>Athena Soluções Automotivas · Brasília (DF)</footer>
+</body>
+</html>
