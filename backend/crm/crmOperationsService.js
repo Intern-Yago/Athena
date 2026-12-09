@@ -827,6 +827,22 @@ async function generateReguaTasks() {
       AND t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
   `).catch(() => {});
 
+  // 1b. Compra nova de cliente em Reconecta: a régua oficial assume e a abordagem de resgate é conciliada
+  //     (Plano Diretor 07: "Se houver compra nova, iniciar régua oficial e conciliar tarefas").
+  await crmPool.query(`
+    UPDATE crm_tasks t
+    SET status = 'cancelada',
+        outcome = 'Conciliada: cliente voltou a comprar (régua oficial assume)',
+        updated_at = NOW()
+    WHERE t.task_category = 'reconecta'
+      AND t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+      AND EXISTS (
+        SELECT 1 FROM crm_orders o
+        WHERE o.customer_id = t.customer_id AND o.status IN ('valido', 'confirmado')
+          AND o.import_batch_id IS NULL AND o.order_date >= t.created_at::date
+      )
+  `).catch(() => {});
+
   const ordersRes = await crmPool.query(`
     SELECT o.id AS order_id, o.customer_id, o.order_date, o.delivery_date, o.installation_date,
            o.origin, o.net_amount, c.name AS customer_name, c.priority_band, c.contact_preference, c.is_inactive
@@ -1054,14 +1070,18 @@ async function processAwaitingResponseTimeouts() {
   return { timedOut };
 }
 
-async function generateReconectaTasks({ dailyCap = 5 } = {}) {
+/**
+ * Reconecta (Plano Diretor, seções 03 e 07): Nathalia inicia cinco abordagens por dia útil e a gestora
+ * assume os estratégicos (Curva A). Fila por prioridade P0→P3 e valor; respeita recusa, pausa de 90 dias,
+ * pendência aberta e quem já tem abordagem em aberto. Limite da gestora: RECONECTA_CAP_GESTORA (padrão 5).
+ */
+async function generateReconectaTasks({ dailyCap = 5, gestoraCap = Number(process.env.RECONECTA_CAP_GESTORA) || 5 } = {}) {
   if (!crmPool) return { created: 0 };
   // CRM 2.0 ligado: régua e Reconecta são geradas só pelo 2.0 (schema crm2), sem contato duplicado
   if (process.env.CRM2_ENABLED === '1') return { created: 0, skipped: 'crm2' };
   await seedDefaultTemplates();
   await processAwaitingResponseTimeouts().catch(() => {});
 
-  // Respeita dias úteis (seg-sex) e lote controlado de até 5 contatos/dia útil (Plano Diretor)
   const now = new Date();
   const dow = now.getDay();
   if (dow === 0 || dow === 6) {
@@ -1070,73 +1090,82 @@ async function generateReconectaTasks({ dailyCap = 5 } = {}) {
 
   const ym = now.toISOString().slice(0, 7); // YYYY-MM
   const todayStr = now.toISOString().slice(0, 10);
-
-  const todayCountRes = await crmPool.query(
-    `SELECT COUNT(*) AS cnt FROM crm_tasks WHERE task_category = 'reconecta' AND due_date = $1`,
-    [todayStr]
-  );
-  const alreadyToday = Number(todayCountRes.rows[0]?.cnt || 0);
-  const remainingSlots = Math.max(0, Number(dailyCap || 5) - alreadyToday);
-  if (remainingSlots === 0) {
-    return { created: 0, skippedReason: 'daily_cap_reached', alreadyToday };
-  }
-
-  const custRes = await crmPool.query(`
-    SELECT c.id, c.name, c.abc_class, c.priority_band, c.rfv_r_days, c.commercial_origin
-    FROM crm_customers c
-    WHERE c.priority_band IN ('P0', 'P1', 'P2')
-      AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
-      AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
-      AND (c.reconecta_paused_until IS NULL OR c.reconecta_paused_until <= CURRENT_DATE)
-      AND NOT EXISTS (
-        SELECT 1 FROM crm_interactions i
-        WHERE i.customer_id = c.id AND i.is_issue IS TRUE AND COALESCE(i.issue_status, 'aberta') <> 'resolvida'
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM crm_tasks open_t
-        WHERE open_t.customer_id = c.id
-          AND open_t.task_category = 'reconecta'
-          AND open_t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM crm_tasks t
-        WHERE t.customer_id = c.id AND t.task_category = 'reconecta' AND t.dedup_key = 'reconecta:' || c.id || ':' || $1
-      )
-    ORDER BY c.priority_band ASC, c.rfv_v_total DESC NULLS LAST
-    LIMIT $2
-  `, [ym, remainingSlots]);
+  const gestora = await resolveCommercialOwner();
+  const queues = [
+    { key: 'nathalia', email: NATHALIA_EMAIL, name: NATHALIA_NAME, cap: Number(dailyCap) || 5, strategic: false },
+    { key: 'gestora', email: gestora.email, name: gestora.name, cap: Math.max(0, Number(gestoraCap) || 0), strategic: true },
+  ];
 
   let created = 0;
-  for (const c of custRes.rows) {
-    const code = selectReconectaTemplateCode({
-      commercial_origin: c.commercial_origin,
-      rfv_r_days: c.rfv_r_days,
-      priority_band: c.priority_band,
-    });
-    const dedupKey = `reconecta:${c.id}:${ym}`;
-    const id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
-    const res = await crmPool.query(
-      `INSERT INTO crm_tasks (
-         id, customer_id, task_type, task_category, campaign, channel,
-         template_id, title, due_date, assigned_to, assigned_name, priority, status, dedup_key
-       ) VALUES ($1,$2,$3,'reconecta','Operação Reconecta','whatsapp',$4,$5,$6,$7,$8,$9,'pendente',$10)
-       ON CONFLICT (dedup_key) DO NOTHING`,
-      [
-        id,
-        c.id,
-        code,
-        `tpl_${code}`,
-        `Reconecta ${c.priority_band} (Curva ${c.abc_class || '-'}) — ${c.name}`,
-        todayStr,
-        NATHALIA_EMAIL,
-        NATHALIA_NAME,
-        c.priority_band,
-        dedupKey,
-      ]
+  let eligible = 0;
+  const byQueue = {};
+  for (const q of queues) {
+    const todayCountRes = await crmPool.query(
+      `SELECT COUNT(*) AS cnt FROM crm_tasks WHERE task_category = 'reconecta' AND due_date = $1 AND LOWER(COALESCE(assigned_to, '')) = LOWER($2)`,
+      [todayStr, q.email]
     );
-    if (res.rowCount > 0) created++;
+    const remainingSlots = Math.max(0, q.cap - Number(todayCountRes.rows[0]?.cnt || 0));
+    byQueue[q.key] = 0;
+    if (remainingSlots === 0) continue;
+
+    const custRes = await crmPool.query(`
+      SELECT c.id, c.name, c.abc_class, c.priority_band, c.rfv_r_days, c.commercial_origin
+      FROM crm_customers c
+      WHERE c.priority_band IN ('P0', 'P1', 'P2', 'P3')
+        AND (c.abc_class = 'A') = $3
+        AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
+        AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
+        AND (c.reconecta_paused_until IS NULL OR c.reconecta_paused_until <= CURRENT_DATE)
+        AND NOT EXISTS (
+          SELECT 1 FROM crm_interactions i
+          WHERE i.customer_id = c.id AND i.is_issue IS TRUE AND COALESCE(i.issue_status, 'aberta') <> 'resolvida'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM crm_tasks open_t
+          WHERE open_t.customer_id = c.id
+            AND open_t.task_category IN ('reconecta', 'regua', 'contato')
+            AND open_t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM crm_tasks t
+          WHERE t.customer_id = c.id AND t.task_category = 'reconecta' AND t.dedup_key = 'reconecta:' || c.id || ':' || $1
+        )
+      ORDER BY c.priority_band ASC, c.rfv_v_total DESC NULLS LAST
+      LIMIT $2
+    `, [ym, remainingSlots, q.strategic]);
+    eligible += custRes.rows.length;
+
+    for (const c of custRes.rows) {
+      const code = selectReconectaTemplateCode({
+        commercial_origin: c.commercial_origin,
+        rfv_r_days: c.rfv_r_days,
+        priority_band: c.priority_band,
+      });
+      const dedupKey = `reconecta:${c.id}:${ym}`;
+      const id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+      const res = await crmPool.query(
+        `INSERT INTO crm_tasks (
+           id, customer_id, task_type, task_category, campaign, channel,
+           template_id, title, due_date, assigned_to, assigned_name, priority, status, dedup_key
+         ) VALUES ($1,$2,$3,'reconecta','Operação Reconecta','whatsapp',$4,$5,$6,$7,$8,$9,'pendente',$10)
+         ON CONFLICT (dedup_key) DO NOTHING`,
+        [
+          id,
+          c.id,
+          code,
+          `tpl_${code}`,
+          `Reconecta ${c.priority_band} (Curva ${c.abc_class || '-'})${q.strategic ? ' · estratégico' : ''} — ${c.name}`,
+          todayStr,
+          q.email,
+          q.name,
+          c.priority_band,
+          dedupKey,
+        ]
+      );
+      if (res.rowCount > 0) { created++; byQueue[q.key]++; }
+    }
   }
-  return { created, eligibleCustomers: custRes.rows.length };
+  return { created, eligibleCustomers: eligible, byQueue };
 }
 
 async function createTask({
@@ -1492,9 +1521,95 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
     originBreakdown: originRes.rows.map((r) => ({ origin: r.origin, count: Number(r.count), revenue: Number(r.revenue || 0) })),
     teamTasks: isAdmin ? teamTasksRes.rows.map((r) => ({ owner: r.owner, pendentes: Number(r.pendentes), concluidas: Number(r.concluidas) })) : [],
     handoffsByFunnel: handoffRes.rows.map((r) => ({ funnel: r.funnel_slug, count: Number(r.count) })),
+    planoDiretor: isAdmin ? await getPlanoDiretorIndicators({ overdueTasks: Number(taskSummary?.atrasadas || 0) }).catch((e) => ({ error: e.message })) : null,
   };
   dashboardOverviewCache.set(cacheKey, { ts: Date.now(), data: payload });
   return payload;
+}
+
+/**
+ * Indicadores gerenciais e alertas do Plano Diretor (seção 10) que dependem de oportunidades e da Reconecta.
+ * Sem dados, os números ficam 0/null (ausência de dados apresentada como tal, sem divisão por zero).
+ */
+async function getPlanoDiretorIndicators({ overdueTasks = 0 } = {}) {
+  if (!crmPool) return null;
+  const OPEN = "('pendente','em_andamento','aguardando_resposta','reagendada')";
+  const [conv, react, origin, demand, demandList, demandByOwner, aNoContact, oppDue, quotesStale, issues, mapped] = await Promise.all([
+    crmPool.query(`SELECT COUNT(*) FILTER (WHERE status = 'ganha')::int AS won, COUNT(*) FILTER (WHERE status = 'perdida')::int AS lost
+                     FROM crm_opportunities`),
+    // Reativados: compradores antigos (90+ dias sem comprar antes da 1ª abordagem da Reconecta) que voltaram a comprar
+    crmPool.query(`
+      WITH ap AS (SELECT customer_id, MIN(created_at)::date AS first_at FROM crm_tasks WHERE task_category = 'reconecta' GROUP BY 1),
+      x AS (
+        SELECT ap.customer_id, ap.first_at,
+               (SELECT MAX(o.order_date) FROM crm_orders o WHERE o.customer_id = ap.customer_id
+                  AND o.status IN ('valido','confirmado','devolvido_parcial') AND o.order_date < ap.first_at) AS before_at,
+               (SELECT SUM(o.net_amount) FROM crm_orders o WHERE o.customer_id = ap.customer_id
+                  AND o.status IN ('valido','confirmado','devolvido_parcial') AND o.order_date >= ap.first_at) AS after_value
+          FROM ap)
+      SELECT COUNT(*)::int AS customers, COALESCE(SUM(after_value), 0) AS volume,
+             (SELECT COUNT(*)::int FROM ap) AS approached
+        FROM x WHERE after_value IS NOT NULL AND before_at IS NOT NULL AND before_at < x.first_at - 90`),
+    // Vendas originadas no pós-vendas/Reconecta: pedido vinculado ao card ganho da oportunidade (sem dupla atribuição)
+    crmPool.query(`
+      SELECT COUNT(*)::int AS orders, COALESCE(SUM(ord.net_amount), 0) AS volume
+        FROM crm_orders ord
+       WHERE ord.status IN ('valido','confirmado','devolvido_parcial')
+         AND ord.id IN (SELECT l.source_order_id FROM crm_opportunities op JOIN crm_leads l ON l.id = op.lead_id
+                         WHERE op.origin IN ('handoff_pos_venda','reconecta') AND l.source_order_id IS NOT NULL)`),
+    crmPool.query(`SELECT COUNT(*)::int AS open, COALESCE(SUM(quantity), 0) AS quantity, COALESCE(SUM(estimated_value), 0) AS value,
+                          COUNT(*) FILTER (WHERE estimated_value IS NULL)::int AS without_value
+                     FROM crm_opportunities WHERE status = 'aberta'`),
+    crmPool.query(`SELECT op.id, op.desired_product, op.quantity, op.expected_date, op.estimated_value, op.assigned_name, op.lead_id,
+                          c.id AS customer_id, c.name AS customer_name
+                     FROM crm_opportunities op JOIN crm_customers c ON c.id = op.customer_id
+                    WHERE op.status = 'aberta'
+                    ORDER BY op.expected_date ASC NULLS LAST, op.created_at DESC LIMIT 8`),
+    crmPool.query(`SELECT COALESCE(NULLIF(assigned_name, ''), assigned_to, 'Sem responsável') AS owner, COUNT(*)::int AS open,
+                          COALESCE(SUM(estimated_value), 0) AS value
+                     FROM crm_opportunities WHERE status = 'aberta' GROUP BY 1 ORDER BY 2 DESC`),
+    crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_customers c
+                    WHERE c.abc_class = 'A' AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
+                      AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
+                      AND NOT EXISTS (SELECT 1 FROM crm_tasks t WHERE t.customer_id = c.id AND t.status IN ${OPEN})`),
+    crmPool.query(`SELECT COUNT(*) FILTER (WHERE expected_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7)::int AS soon,
+                          COUNT(*) FILTER (WHERE expected_date < CURRENT_DATE)::int AS past
+                     FROM crm_opportunities WHERE status = 'aberta'`),
+    crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_leads l JOIN crm_stages st ON st.id = l.stage_id
+                    WHERE st.title ~* 'or[cç]amento|proposta' AND NOT st.is_won AND NOT st.is_lost
+                      AND l.updated_at < NOW() - INTERVAL '7 days'`),
+    crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_interactions WHERE is_issue IS TRUE AND COALESCE(issue_status, 'aberta') <> 'resolvida'`),
+    crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_opportunities WHERE created_at >= date_trunc('month', NOW())`),
+  ]);
+  const c = conv.rows[0];
+  const closed = c.won + c.lost;
+  let syncHealth = null;
+  try { syncHealth = require('./crmOmieSyncService').getOmieSyncHealth(); } catch (_) { /* sem módulo */ }
+  const r = react.rows[0];
+  const o = origin.rows[0];
+  const d = demand.rows[0];
+  return {
+    updated_at: new Date().toISOString(),
+    conversion: { won: c.won, lost: c.lost, closed, pct: closed ? Math.round((1000 * c.won) / closed) / 10 : null },
+    reactivated: { customers: r.customers, approached: r.approached, volume: Number(r.volume) },
+    postSaleOrigin: { orders: o.orders, volume: Number(o.volume) },
+    demand: {
+      open: d.open, quantity: Number(d.quantity), value: Number(d.value), withoutValue: d.without_value,
+      items: demandList.rows.map((x) => ({ ...x, quantity: Number(x.quantity), estimated_value: x.estimated_value == null ? null : Number(x.estimated_value) })),
+      byOwner: demandByOwner.rows.map((x) => ({ owner: x.owner, open: x.open, value: Number(x.value) })),
+    },
+    needsMappedThisMonth: mapped.rows[0].n,
+    alerts: [
+      { key: 'clientes_a_sem_contato', label: 'Clientes Curva A sem contato previsto', count: aNoContact.rows[0].n, route: '/clientes' },
+      { key: 'oportunidades_proximas', label: 'Oportunidades com data desejada nos próximos 7 dias', count: oppDue.rows[0].soon, route: '/funis' },
+      { key: 'oportunidades_vencidas', label: 'Oportunidades com data desejada já passada', count: oppDue.rows[0].past, route: '/funis' },
+      { key: 'orcamentos_sem_retorno', label: 'Orçamentos/propostas sem retorno há 7+ dias', count: quotesStale.rows[0].n, route: '/funis' },
+      { key: 'pendencias_abertas', label: 'Pendências de atendimento abertas', count: issues.rows[0].n, route: '/tarefas' },
+      { key: 'tarefas_vencidas', label: 'Tarefas vencidas', count: overdueTasks, route: '/tarefas' },
+      { key: 'falha_sincronizacao', label: syncHealth?.last_error ? `Falha na sincronização do Omie: ${syncHealth.last_error}` : 'Falhas de sincronização do Omie',
+        count: syncHealth?.last_error ? 1 : 0, route: null },
+    ],
+  };
 }
 
 async function updateTask(id, { status, outcome, result_type, script_sent, next_action, due_date, assigned_to, assigned_name, claimOnly = false } = {}, actorName = 'Equipe CRM') {
@@ -1864,64 +1979,126 @@ async function ensurePlanoDiretorFunnels() {
   }
 }
 
-async function createHandoffOpportunity({ customer_id, task_id, funnel_slug = 'comercial_dist', desired_product, estimated_value = null, priority = 'P1', next_action = '', created_by = 'Nathália' }) {
+/**
+ * Handoff Nathalia → comercial (Plano Diretor, seção 05): registra a necessidade (produto, quantidade,
+ * prazo desejado, orçamento informado e contexto), cria a oportunidade, o card no funil de destino e a
+ * tarefa para a gestora (ou para o setor de assistência, no funil de assistência).
+ */
+async function createHandoffOpportunity({
+  customer_id, task_id = null, funnel_slug = 'comercial_dist', desired_product,
+  quantity = null, expected_date = null, estimated_value = null, context = '', next_action = '',
+  priority = 'P1', created_by = 'Nathália', origin = null,
+}) {
   if (!crmPool) throw new Error('Banco CRM indisponível');
-  if (!customer_id || !desired_product) throw new Error('customer_id e desired_product são obrigatórios');
+  if (!customer_id || !String(desired_product || '').trim()) throw new Error('Cliente e produto/necessidade são obrigatórios.');
+  const product = String(desired_product).trim();
+  const qty = quantity === '' || quantity == null ? 1 : Math.max(0, Number(quantity) || 1);
+  const value = estimated_value === '' || estimated_value == null ? null : Number(estimated_value);
+  const desiredDate = expected_date ? String(expected_date).slice(0, 10) : null;
+  const ctx = String(context || next_action || '').trim();
 
   await ensurePlanoDiretorFunnels();
-  const id = `opp_${crypto.randomBytes(6).toString('hex')}`;
-  const res = await crmPool.query(
-    `INSERT INTO crm_opportunities (
-       id, customer_id, funnel_slug, stage, desired_product, estimated_value,
-       priority, origin, next_action, status, created_by
-     ) VALUES ($1,$2,$3,'novo_lead',$4,$5,$6,'handoff_pos_venda',$7,'aberta',$8)
-     RETURNING *`,
-    [id, customer_id, funnel_slug, desired_product, estimated_value, priority, next_action, created_by]
+  const targetFunnel = PLANO_DIRETOR_FUNNELS.find((f) => f.slug === funnel_slug) || PLANO_DIRETOR_FUNNELS[0];
+  const isAssist = targetFunnel.slug === 'assistencia';
+
+  // Quem assume: gestora/comercial (funis comerciais) ou o setor de assistência
+  let owner = null;
+  if (isAssist) {
+    const sec = await resolveSectorAssignee('assistencia_montagem').catch(() => null);
+    if (sec?.assigned_to) owner = { email: sec.assigned_to, name: sec.assigned_name || 'Assistência & Montagem' };
+  }
+  if (!owner) owner = await resolveCommercialOwner();
+
+  // Origem: pós-venda ou Reconecta (para o indicador "vendas originadas no pós-vendas")
+  let originTag = origin;
+  if (!originTag && task_id) {
+    const t = (await crmPool.query('SELECT task_category FROM crm_tasks WHERE id = $1', [task_id]).catch(() => ({ rows: [] }))).rows[0];
+    originTag = t?.task_category === 'reconecta' ? 'reconecta' : 'handoff_pos_venda';
+  }
+  originTag = originTag || 'handoff_pos_venda';
+
+  const cust = (await crmPool.query('SELECT name, phone FROM crm_customers WHERE id = $1', [customer_id])).rows[0];
+  if (!cust) throw new Error('Cliente não encontrado.');
+
+  const oppId = `opp_${crypto.randomBytes(6).toString('hex')}`;
+  const leadId = `lead_hnd_${crypto.randomBytes(5).toString('hex')}`;
+  const fmtVal = value != null ? ` · orçamento informado R$ ${value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : '';
+  const notes = [
+    `Handoff de ${created_by} (${originTag === 'reconecta' ? 'Reconecta' : 'pós-venda'}).`,
+    `Necessidade: ${product} · quantidade ${qty}${desiredDate ? ` · prazo desejado ${desiredDate.split('-').reverse().join('/')}` : ''}${fmtVal}.`,
+    ctx ? `Contexto: ${ctx}` : null,
+  ].filter(Boolean).join('\n');
+
+  // Card no funil de destino, vinculado ao cliente (sem criar cliente novo)
+  await crmPool.query(
+    `INSERT INTO crm_leads (id, funnel_id, stage_id, name, phone, estimated_value, priority, status, notes, assigned_to, source, customer_id, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,'high','active',$7,$8,$9,$10,NOW(),NOW())`,
+    [leadId, targetFunnel.id, targetFunnel.stages[0].id, `${cust.name} — ${product}`.slice(0, 180), cust.phone || '',
+      value || 0, notes, owner.email, originTag, customer_id]
   );
 
-  // Cria também o card real na 1ª coluna do funil fixo em crm_leads
-  const targetFunnel = PLANO_DIRETOR_FUNNELS.find((f) => f.slug === funnel_slug) || PLANO_DIRETOR_FUNNELS[0];
-  const custRes = await crmPool.query('SELECT name, phone FROM crm_customers WHERE id = $1', [customer_id]).catch(() => ({ rows: [] }));
-  const cust = custRes.rows[0] || {};
-  const leadId = `lead_hnd_${crypto.randomBytes(5).toString('hex')}`;
+  const { rows: [created] } = await crmPool.query(
+    `INSERT INTO crm_opportunities (
+       id, customer_id, funnel_slug, stage, desired_product, quantity, estimated_value, expected_date,
+       priority, origin, assigned_to, assigned_name, next_action, context, status, created_by, lead_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'aberta',$15,$16)
+     RETURNING *`,
+    [oppId, customer_id, targetFunnel.slug, targetFunnel.stages[0].id, product, qty, value, desiredDate,
+      priority || 'P1', originTag, owner.email, owner.name, ctx || null, ctx || null, created_by, leadId]
+  );
+
+  // Tarefa para quem assume a negociação
+  const due = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   await crmPool.query(
-    `INSERT INTO crm_leads (id, funnel_id, stage_id, title, customer_name, customer_phone, estimated_value, notes, origin, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'handoff_pos_venda',NOW(),NOW())`,
-    [
-      leadId,
-      targetFunnel.id,
-      targetFunnel.stages[0].id,
-      `${cust.name || 'Cliente'} — ${desired_product}`,
-      cust.name || 'Cliente',
-      cust.phone || '',
-      estimated_value || 0,
-      `Handoff de ${created_by}: ${next_action || desired_product}`,
-    ]
-  ).catch(() => {});
+    `INSERT INTO crm_tasks (id, customer_id, opportunity_id, task_type, task_category, campaign, channel, title, due_date,
+                            assigned_to, assigned_name, priority, status, next_action, dedup_key)
+     VALUES ($1,$2,$3,'oportunidade_handoff','comercial','Handoff pós-venda','whatsapp',$4,$5,$6,$7,$8,'pendente',$9,$10)
+     ON CONFLICT (dedup_key) DO NOTHING`,
+    [`tsk_${crypto.randomBytes(6).toString('hex')}`, customer_id, oppId,
+      `Oportunidade: ${product} — ${cust.name}`.slice(0, 200), due, owner.email, owner.name, priority || 'P1',
+      notes.slice(0, 1000), `handoff:${oppId}`]
+  ).catch((e) => console.warn('[Handoff] tarefa da gestora não criada:', e.message));
 
   if (task_id) {
-    await updateTask(task_id, { status: 'concluida', outcome: `Enviado para ${targetFunnel.name}: ${desired_product}` }, created_by).catch(() => {});
+    await updateTask(task_id, { status: 'concluida', outcome: `Necessidade mapeada e enviada para ${targetFunnel.name}: ${product}` }, created_by).catch(() => {});
   }
-  const created = res.rows[0];
   await crmPool.query(
-    `INSERT INTO crm_interactions (id, customer_id, task_id, author_name, channel, summary, occurred_at)
-     VALUES ($1, $2, $3, $4, 'interno', $5, NOW())`,
-    [
-      `int_${crypto.randomBytes(6).toString('hex')}`,
-      created.customer_id || null,
-      created.id,
-      created_by,
-      `Tarefa criada por ${created_by} e atribuída para ${created.assigned_name || created.assigned_to}`,
-    ]
+    `INSERT INTO crm_interactions (id, customer_id, author_name, channel, summary, occurred_at)
+     VALUES ($1, $2, $3, 'interno', $4, NOW())`,
+    [`int_${crypto.randomBytes(6).toString('hex')}`, customer_id, created_by,
+      `Necessidade mapeada: ${product} (qtd ${qty}). Oportunidade enviada para ${targetFunnel.name}, responsável ${owner.name}.`]
   ).catch(() => {});
   recordAuditLog({
     actor: { name: created_by },
-    action: 'task_created',
+    action: 'opportunity_created',
     targetId: created.id,
-    targetName: created.title,
-    details: { assigned_to: created.assigned_to, assigned_name: created.assigned_name, priority: created.priority, due_date: created.due_date },
+    targetName: product,
+    details: { funnel: targetFunnel.slug, assigned_to: owner.email, quantity: qty, expected_date: desiredDate, estimated_value: value, origin: originTag },
   });
-  return created;
+  dashboardOverviewCache.clear();
+  return { ...created, lead_id: leadId, funnel_id: targetFunnel.id };
+}
+
+/** Card do funil ganho/perdido/reaberto: mantém a oportunidade em sincronia (conversão comercial e demanda). */
+async function syncOpportunityFromLead(leadId, { won = false, lost = false, reason = null } = {}) {
+  if (!crmPool || !leadId) return null;
+  const status = won ? 'ganha' : lost ? 'perdida' : 'aberta';
+  const { rows: [opp] } = await crmPool.query(
+    `UPDATE crm_opportunities
+        SET status = $2::text, loss_reason = CASE WHEN $2::text = 'perdida' THEN COALESCE($3::text, loss_reason) ELSE loss_reason END,
+            closed_at = CASE WHEN $2::text = 'aberta' THEN NULL ELSE COALESCE(closed_at, NOW()) END, updated_at = NOW()
+      WHERE lead_id = $1 RETURNING id`,
+    [leadId, status, reason]
+  );
+  if (opp && status !== 'aberta') {
+    await crmPool.query(
+      `UPDATE crm_tasks SET status = 'concluida', outcome = $2, completed_at = NOW(), updated_at = NOW()
+        WHERE opportunity_id = $1 AND status IN ('pendente','em_andamento','aguardando_resposta','reagendada')`,
+      [opp.id, status === 'ganha' ? 'Oportunidade ganha' : `Oportunidade perdida${reason ? `: ${reason}` : ''}`]
+    ).catch(() => {});
+  }
+  dashboardOverviewCache.clear();
+  return opp || null;
 }
 
 async function listOpportunities({ funnelSlug = 'all', status = 'aberta' } = {}) {
@@ -2229,6 +2406,8 @@ module.exports = {
   renderTemplateBody,
   getTaskOperationalGuidance,
   resolveCommercialOwner,
+  syncOpportunityFromLead,
+  getPlanoDiretorIndicators,
   resolveSectorAssignee,
   ensureOrderInstallationTicket,
   listSectorTickets,

@@ -37,7 +37,7 @@ function avisarCrm2(reason) {
   try { require('./v2/legacySync').scheduleLegacySync(() => crmPool, reason); } catch (_) { /* ponte opcional */ }
 }
 
-async function syncIncrementalOmieOrders({ maxPages = 3 } = {}) {
+async function runIncrementalOmieOrders({ maxPages = 3 } = {}) {
   if (!crmPool) return { imported: 0, skipped: 0, errors: 0 };
   if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) {
     return { imported: 0, skipped: 0, errors: 0, reason: 'omie_env_missing' };
@@ -464,7 +464,31 @@ function startDailyOmieSyncScheduler() {
   if (typeof timer.unref === 'function') timer.unref();
 }
 
+// Saúde da sincronização (alerta gerencial "falhas de sincronização", Plano Diretor seção 10)
+const omieSyncHealth = { last_run_at: null, last_ok_at: null, last_error: null, last_error_at: null, last_result: null };
+async function syncIncrementalOmieOrders(opts = {}) {
+  omieSyncHealth.last_run_at = new Date().toISOString();
+  try {
+    const r = await runIncrementalOmieOrders(opts);
+    omieSyncHealth.last_result = r;
+    if (r && r.errors > 0) {
+      omieSyncHealth.last_error = `${r.errors} pedido(s) com erro na última sincronização`;
+      omieSyncHealth.last_error_at = omieSyncHealth.last_run_at;
+    } else if (!r?.reason) {
+      omieSyncHealth.last_ok_at = omieSyncHealth.last_run_at;
+      omieSyncHealth.last_error = null;
+    }
+    return r;
+  } catch (err) {
+    omieSyncHealth.last_error = err.message;
+    omieSyncHealth.last_error_at = omieSyncHealth.last_run_at;
+    throw err;
+  }
+}
+const getOmieSyncHealth = () => ({ ...omieSyncHealth });
+
 module.exports = {
+  getOmieSyncHealth,
   syncIncrementalOmieOrders,
   createManualOrder,
   handleOmieSaleWebhook,

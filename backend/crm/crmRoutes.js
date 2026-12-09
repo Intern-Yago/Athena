@@ -533,6 +533,12 @@ router.put('/leads/:id/stage', async (req, res) => {
           [req.params.id, Boolean(targetStage?.is_lost), reason || null, linkedOrderId, Boolean(targetStage?.is_won)]
         ).catch(() => {});
       }
+      // Card que veio de um handoff/necessidade: a oportunidade acompanha (conversão comercial e demanda futura)
+      if (!prev || prev.stage_id !== stageId) {
+        await crmOperationsService.syncOpportunityFromLead(req.params.id, {
+          won: Boolean(targetStage?.is_won), lost: Boolean(targetStage?.is_lost), reason: reason || null,
+        }).catch((e) => console.warn('[CRM] oportunidade não sincronizada:', e.message));
+      }
 
       if (!prev || prev.stage_id !== stageId) {
         await crmPool.query(

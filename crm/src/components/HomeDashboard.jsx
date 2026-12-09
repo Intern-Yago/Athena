@@ -367,6 +367,96 @@ export default function HomeDashboard({
           )}
         </div>
 
+        {/* Indicadores do Plano Diretor (seção 10) e alertas gerenciais (Admin) */}
+        {isAdmin && overview?.planoDiretor && !overview.planoDiretor.error && (() => {
+          const pd = overview.planoDiretor;
+          const activeAlerts = (pd.alerts || []).filter((a) => a.count > 0);
+          const fmtDate = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : 'sem data');
+          return (
+            <div className="space-y-6">
+              <section className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 rounded-xl border divide-y sm:divide-y-0 lg:divide-x ${surface} ${divider}`}>
+                <div className="p-5">
+                  <p className={`text-xs ${muted}`}>Conversão comercial</p>
+                  <p className="text-2xl font-semibold tabular-nums mt-1.5">{pd.conversion.pct != null ? `${pd.conversion.pct}%` : '—'}</p>
+                  <p className={`text-xs mt-1 ${muted}`}>{pd.conversion.won} ganhas de {pd.conversion.closed} encerradas</p>
+                </div>
+                <div className="p-5">
+                  <p className={`text-xs ${muted}`}>Clientes reativados</p>
+                  <p className="text-2xl font-semibold tabular-nums mt-1.5">{pd.reactivated.customers}</p>
+                  <p className={`text-xs mt-1 ${muted}`}>{BRL(pd.reactivated.volume)} após a Reconecta, de {pd.reactivated.approached} abordados</p>
+                </div>
+                <div className="p-5">
+                  <p className={`text-xs ${muted}`}>Vendas originadas no pós-vendas</p>
+                  <p className="text-2xl font-semibold tabular-nums mt-1.5">{BRL(pd.postSaleOrigin.volume)}</p>
+                  <p className={`text-xs mt-1 ${muted}`}>{pd.postSaleOrigin.orders} pedidos de oportunidades do pós-venda ou Reconecta</p>
+                </div>
+                <div className="p-5">
+                  <p className={`text-xs ${muted}`}>Necessidades mapeadas no mês</p>
+                  <p className="text-2xl font-semibold tabular-nums mt-1.5">{pd.needsMappedThisMonth}</p>
+                  <p className={`text-xs mt-1 ${muted}`}>{pd.demand.open} oportunidades em aberto</p>
+                </div>
+              </section>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <section className={`p-5 rounded-xl border space-y-3 ${surface}`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h2 className="text-sm font-semibold">Demanda futura</h2>
+                    <span className={`text-xs tabular-nums ${muted}`}>
+                      {pd.demand.quantity} un. · {BRL(pd.demand.value)}{pd.demand.withoutValue > 0 ? ` · ${pd.demand.withoutValue} sem valor` : ''}
+                    </span>
+                  </div>
+                  {pd.demand.items.length === 0 ? (
+                    <p className={`text-xs ${muted}`}>Nenhuma necessidade em aberto. Elas entram pelo botão Handoff da Central de Tarefas.</p>
+                  ) : (
+                    <ul className={`divide-y ${divider}`}>
+                      {pd.demand.items.map((it) => (
+                        <li key={it.id} className="py-2 flex items-start justify-between gap-3 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-semibold truncate">{it.desired_product} <span className={muted}>× {it.quantity}</span></p>
+                            <p className={`truncate ${muted}`}>{it.customer_name} · {it.assigned_name || 'sem responsável'}</p>
+                          </div>
+                          <div className="text-right shrink-0 tabular-nums">
+                            <p>{it.estimated_value != null ? BRL(it.estimated_value) : '—'}</p>
+                            <p className={muted}>{fmtDate(it.expected_date)}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {pd.demand.byOwner.length > 1 && (
+                    <p className={`text-xs ${muted}`}>
+                      Por responsável: {pd.demand.byOwner.map((o) => `${o.owner} ${o.open}`).join(' · ')}
+                    </p>
+                  )}
+                </section>
+
+                <section className={`p-5 rounded-xl border space-y-3 ${surface}`}>
+                  <h2 className="text-sm font-semibold">Alertas gerenciais</h2>
+                  {activeAlerts.length === 0 ? (
+                    <p className={`text-xs ${muted}`}>Nenhum alerta agora.</p>
+                  ) : (
+                    <ul className={`divide-y ${divider}`}>
+                      {activeAlerts.map((a) => (
+                        <li key={a.key}>
+                          <button
+                            type="button"
+                            disabled={!a.route}
+                            onClick={() => a.route && onNavigate(a.route)}
+                            className={`w-full py-2 flex items-center justify-between gap-3 text-left text-xs ${a.route ? 'cursor-pointer hover:text-amber-400' : 'cursor-default'}`}
+                          >
+                            <span className="min-w-0 truncate">{a.label}</span>
+                            <span className="font-semibold tabular-nums text-rose-400 shrink-0">{a.count}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Evolução Mensal, Saúde de Recência, Fornecedores e Top 5 Clientes (Admin) */}
         {isAdmin && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

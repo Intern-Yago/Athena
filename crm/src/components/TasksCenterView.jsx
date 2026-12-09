@@ -80,6 +80,9 @@ export default function TasksCenterView() {
   const [handoffFunnel, setHandoffFunnel] = useState('comercial_dist');
   const [handoffProduct, setHandoffProduct] = useState('');
   const [handoffNotes, setHandoffNotes] = useState('');
+  const [handoffQty, setHandoffQty] = useState('1');
+  const [handoffDate, setHandoffDate] = useState('');
+  const [handoffBudget, setHandoffBudget] = useState('');
 
   // Plano Diretor: conclusão estruturada, pendências e ciclo de entrega/instalação
   const completeDialogRef = useRef(null);
@@ -374,15 +377,21 @@ export default function TasksCenterView() {
           funnel_slug: handoffFunnel,
           desired_product: handoffProduct.trim(),
           priority: handoffTask.priority || 'P1',
-          next_action: handoffNotes.trim(),
+          quantity: handoffQty,
+          expected_date: handoffDate || null,
+          estimated_value: handoffBudget === '' ? null : Number(String(handoffBudget).replace(/\./g, '').replace(',', '.')),
+          context: handoffNotes.trim(),
         }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
-      showBanner('Handoff enviado para o funil de destino!');
+      showBanner(`Necessidade registrada: oportunidade criada no funil e tarefa enviada para ${json.data?.assigned_name || 'a gestora'}.`);
       setHandoffTask(null);
       setHandoffProduct('');
       setHandoffNotes('');
+      setHandoffQty('1');
+      setHandoffDate('');
+      setHandoffBudget('');
       await loadAll();
     } catch (err) {
       showBanner(err.message, 'error');
@@ -606,7 +615,7 @@ export default function TasksCenterView() {
           {tasks.length === 0 ? (
             <div className={`p-8 rounded-2xl border text-center ${cardBg}`}>
               <p className={`text-sm font-bold ${muted}`}>
-                Nenhuma tarefa neste filtro. Clique em <strong>Gerar Fila Reconecta</strong> ou <strong>Gerar Régua 24h–365d</strong> acima.
+                Nenhuma tarefa neste filtro. A fila da Reconecta e a régua pós-venda são geradas automaticamente todo dia útil; troque o filtro para ver as demais.
               </p>
             </div>
           ) : (
@@ -1398,13 +1407,44 @@ export default function TasksCenterView() {
                 className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
               />
             </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <label className="text-xs font-bold block">Quantidade</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={handoffQty}
+                  onChange={(e) => setHandoffQty(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold block">Prazo desejado</label>
+                <input
+                  type="date"
+                  value={handoffDate}
+                  onChange={(e) => setHandoffDate(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold block">Orçamento informado (R$)</label>
+                <input
+                  inputMode="decimal"
+                  value={handoffBudget}
+                  onChange={(e) => setHandoffBudget(e.target.value)}
+                  placeholder="Ex.: 15.000"
+                  className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+                />
+              </div>
+            </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold block">Observação para o Consultor / Técnico</label>
+              <label className="text-xs font-bold block">Contexto da necessidade</label>
               <textarea
                 rows={3}
                 value={handoffNotes}
                 onChange={(e) => setHandoffNotes(e.target.value)}
-                placeholder="Contexto do contato, urgência, melhor horário..."
+                placeholder="O que o cliente contou, urgência, melhor horário..."
                 className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
               />
             </div>
