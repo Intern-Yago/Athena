@@ -62,7 +62,7 @@ test('1. mesmo cliente em duas origens e vários funis mantém um único cadastr
     row({ ref: 'a2', doc: '11222333000181', modality: 'representacao', supplier: 'EAATA', value: 5000, date: '2025-06-01' }),
   ] });
   assert.equal(await count(db, 'SELECT COUNT(*) FROM crm_customers WHERE document_norm = $1', [CNPJ_A]), 1);
-  const { rows: [m] } = await db.query(`SELECT s.modality_mix FROM crm_customer_scores s JOIN crm_customers c ON c.id = s.customer_id WHERE c.document_norm = $1`, [CNPJ_A]);
+  const { rows: [m] } = await db.query(`SELECT s.modality_mix FROM crm2.crm_customer_scores s JOIN crm_customers c ON c.id = s.customer_id WHERE c.document_norm = $1`, [CNPJ_A]);
   assert.equal(m.modality_mix, 'ambos');
 
   // Handoff para o funil Comercial e seleção no Reconecta não criam outro cliente.
@@ -73,7 +73,7 @@ test('1. mesmo cliente em duas origens e vários funis mantém um único cadastr
   await engine.selectReconectaDaily(db, camp.id, { force: true, date: today }, 'u1');
   assert.equal(await count(db, 'SELECT COUNT(*) FROM crm_customers WHERE document_norm = $1', [CNPJ_A]), 1);
   assert.ok(await count(db, "SELECT COUNT(*) FROM crm_leads WHERE customer_id = $1 AND funnel_id = 'crm2-comercial'", [c.id]) >= 1);
-  await db.query("UPDATE crm_campaigns SET status = 'encerrada' WHERE id = $1", [camp.id]);
+  await db.query("UPDATE crm2.crm_campaigns SET status = 'encerrada' WHERE id = $1", [camp.id]);
 });
 
 test('2. reimportação não duplica pedidos', async () => {
@@ -83,7 +83,7 @@ test('2. reimportação não duplica pedidos', async () => {
   assert.equal(first.summary.aceito, 2);
   assert.equal(second.summary.duplicado, 2);
   assert.equal(second.summary.aceito, 0);
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_orders o JOIN crm_customers c ON c.id = o.customer_id WHERE c.document_norm = $1", [CNPJ_B]), 2);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_orders o JOIN crm_customers c ON c.id = o.customer_id WHERE c.document_norm = $1", [CNPJ_B]), 2);
 });
 
 test('3. cancelamento e devolução recalculam os indicadores', async () => {
@@ -98,8 +98,8 @@ test('3. cancelamento e devolução recalculam os indicadores', async () => {
   const res = await engine.updateOrderStatus(db, orderId, { status: 'cancelado' }, 'u1');
   assert.equal(Number((await metrics.getCustomerSummary(db, cust)).metrics.total_value), before);
   assert.ok(res.cancelled > 0, 'tarefas futuras do pedido cancelado devem ser canceladas');
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND status <> 'cancelada'", [orderId]), 0);
-  assert.ok(await count(db, 'SELECT COUNT(*) FROM crm_task_events e JOIN crm_tasks t ON t.id = e.task_id WHERE t.order_id = $1', [orderId]) > 0,
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND status <> 'cancelada'", [orderId]), 0);
+  assert.ok(await count(db, 'SELECT COUNT(*) FROM crm2.crm_task_events e JOIN crm2.crm_tasks t ON t.id = e.task_id WHERE t.order_id = $1', [orderId]) > 0,
     'o histórico das tarefas é preservado');
 });
 
@@ -109,48 +109,48 @@ test('4. venda nova cria a tarefa de 24h uma única vez', async () => {
   await engine.generateOrderCadence(db, orderId);
   await engine.generateOrderCadence(db, orderId);
   await engine.runDailyJob(db, { date: today });
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]), 1);
-  const { rows: [t] } = await db.query("SELECT due_at FROM crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]), 1);
+  const { rows: [t] } = await db.query("SELECT due_at FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]);
   assert.equal(isoDate(new Date(t.due_at)), addDays(today, 1));
 });
 
 test('pedidos históricos importados não disparam régua retroativa', async () => {
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks t JOIN crm_orders o ON o.id = t.order_id WHERE o.is_historical"), 0);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks t JOIN crm2.crm_orders o ON o.id = t.order_id WHERE o.is_historical"), 0);
 });
 
 test('5. a entrega real dispara os prazos corretos (sem presumir entrega)', async () => {
   const { id: cust } = await newCustomer(db, '11144477735', 'Cliente Entrega');
   const { id: orderId } = await engine.registerOrder(db, { customer_id: cust, gross_value: 3000, ordered_at: today }, 'u1');
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND type IN ('posvenda:entrega7','posvenda:entrega15')", [orderId]), 0);
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND type = 'confirmar_entrega' AND status = 'pendente'", [orderId]), 1);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND type IN ('posvenda:entrega7','posvenda:entrega15')", [orderId]), 0);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'confirmar_entrega' AND status = 'pendente'", [orderId]), 1);
 
   const delivered = addDays(today, 4);
   await engine.updateOrderStatus(db, orderId, { delivered_at: delivered }, 'u1');
-  const { rows } = await db.query("SELECT type, due_at FROM crm_tasks WHERE order_id = $1 AND type IN ('posvenda:entrega7','posvenda:entrega15') ORDER BY type", [orderId]);
+  const { rows } = await db.query("SELECT type, due_at FROM crm2.crm_tasks WHERE order_id = $1 AND type IN ('posvenda:entrega7','posvenda:entrega15') ORDER BY type", [orderId]);
   assert.deepEqual(rows.map((r) => [r.type, isoDate(new Date(r.due_at))]),
     [['posvenda:entrega15', addDays(delivered, 15)], ['posvenda:entrega7', addDays(delivered, 7)]]);
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND type = 'confirmar_entrega' AND status = 'concluida'", [orderId]), 1);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'confirmar_entrega' AND status = 'concluida'", [orderId]), 1);
   // Instalação só quando aplicável.
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND type = 'posvenda:instalacao'", [orderId]), 0);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'posvenda:instalacao'", [orderId]), 0);
 });
 
 test('6. pendência aberta bloqueia oferta', async () => {
   const { id: cust } = await newCustomer(db, '39053344705', 'Cliente Pendência');
   const { id: orderId } = await engine.registerOrder(db, { customer_id: cust, gross_value: 1200, ordered_at: today }, 'u1');
-  const { rows: [t24] } = await db.query("SELECT id FROM crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]);
+  const { rows: [t24] } = await db.query("SELECT id FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]);
   await engine.completeTask(db, t24.id, { result: 'pendencia', notes: 'produto chegou avariado' }, 'nathalia');
 
-  const { rows: [offer] } = await db.query("SELECT id FROM crm_tasks WHERE order_id = $1 AND type = 'posvenda:30d'", [orderId]);
+  const { rows: [offer] } = await db.query("SELECT id FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'posvenda:30d'", [orderId]);
   await assert.rejects(engine.markSent(db, offer.id, { message: 'Olá! Posso te apresentar opções?', userId: 'x' }), /pendência/);
   await assert.rejects(engine.completeTask(db, offer.id, { result: 'respondeu' }, 'x'), /pendência/);
   const opened = await engine.openTask(db, offer.id, 'x');
   assert.ok(opened.blocked);
   assert.ok((await engine.listTasks(db, { customer_id: cust })).some((t) => t.id === offer.id && t.blocked_by_issue));
 
-  const { rows: [issue] } = await db.query('SELECT id FROM crm_interactions WHERE customer_id = $1 AND is_issue', [cust]);
+  const { rows: [issue] } = await db.query('SELECT id FROM crm2.crm_interactions WHERE customer_id = $1 AND is_issue', [cust]);
   await engine.resolveIssue(db, issue.id, { resolution: 'troca realizada' }, 'nathalia');
   await engine.markSent(db, offer.id, { message: 'Olá! Posso te apresentar opções?', userId: 'x' });
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE customer_id = $1 AND type = 'retorno_pendencia'", [cust]), 1);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE customer_id = $1 AND type = 'retorno_pendencia'", [cust]), 1);
 });
 
 test('7. recusa de contato bloqueia campanhas e ofertas', async () => {
@@ -162,11 +162,11 @@ test('7. recusa de contato bloqueia campanhas e ofertas', async () => {
   assert.equal(c.allow_marketing_campaigns, false);
 
   const camp = await engine.createReconectaCampaign(db, { name: 'teste-7' }, 'u1');
-  assert.equal(await count(db, 'SELECT COUNT(*) FROM crm_campaign_members WHERE campaign_id = $1 AND customer_id = $2', [camp.id, cust]), 0);
-  await db.query("UPDATE crm_campaigns SET status = 'encerrada' WHERE id = $1", [camp.id]);
+  assert.equal(await count(db, 'SELECT COUNT(*) FROM crm2.crm_campaign_members WHERE campaign_id = $1 AND customer_id = $2', [camp.id, cust]), 0);
+  await db.query("UPDATE crm2.crm_campaigns SET status = 'encerrada' WHERE id = $1", [camp.id]);
 
   const { id: orderId, cadence } = await engine.registerOrder(db, { customer_id: cust, gross_value: 100, ordered_at: today }, 'u1');
-  assert.equal(await count(db, "SELECT COUNT(*) FROM crm_tasks WHERE order_id = $1 AND kind = 'contato'", [orderId]), 0);
+  assert.equal(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = $1 AND kind = 'contato'", [orderId]), 0);
   assert.ok(cadence.skipped.some((s) => /não aceita contato/.test(s)));
 });
 
@@ -211,8 +211,8 @@ test('10. backup e restauração', async () => {
   const copy = new PGlite({ loadDataDir: dump });
   try {
     const q = async (sql) => Number(Object.values((await copy.query(sql)).rows[0])[0]);
-    assert.equal(await q('SELECT COUNT(*) FROM crm_orders'), await count(db, 'SELECT COUNT(*) FROM crm_orders'));
-    assert.equal(await q('SELECT COUNT(*) FROM crm_tasks'), await count(db, 'SELECT COUNT(*) FROM crm_tasks'));
+    assert.equal(await q('SELECT COUNT(*) FROM crm2.crm_orders'), await count(db, 'SELECT COUNT(*) FROM crm2.crm_orders'));
+    assert.equal(await q('SELECT COUNT(*) FROM crm2.crm_tasks'), await count(db, 'SELECT COUNT(*) FROM crm2.crm_tasks'));
     assert.equal(await q('SELECT COUNT(*) FROM crm_customers'), await count(db, 'SELECT COUNT(*) FROM crm_customers'));
   } finally { await copy.close(); }
 });
@@ -244,20 +244,20 @@ test('12. falha de integração é registrada e recuperável', async () => {
   const bad = row({ ref: 'f1', doc: '27865757000102', value: 'abc' });
   const r1 = await importOrders(db, { source: 't12', historical: true, rows: [bad] });
   assert.equal(r1.summary.rejeitado, 1);
-  const logged = await db.query("SELECT outcome, reason FROM crm_import_rows WHERE batch_id = $1", [r1.batchId]);
+  const logged = await db.query("SELECT outcome, reason FROM crm2.crm_import_rows WHERE batch_id = $1", [r1.batchId]);
   assert.equal(logged.rows[0].outcome, 'rejeitado');
   assert.ok(logged.rows[0].reason);
   const r2 = await importOrders(db, { source: 't12', historical: true, rows: [{ ...bad, value: 450 }] });
   assert.equal(r2.summary.aceito, 1);
 
   // Erro no meio do lote: transação inteira volta atrás e pode ser reprocessada.
-  const before = await count(db, 'SELECT COUNT(*) FROM crm_orders');
+  const before = await count(db, 'SELECT COUNT(*) FROM crm2.crm_orders');
   const fakeDb = { connect: async () => { const c = await db.connect(); let n = 0;
-    return { release: c.release, query: (s, p) => { if (/INSERT INTO crm_orders/.test(s) && ++n === 2) throw new Error('queda simulada'); return c.query(s, p); } }; },
+    return { release: c.release, query: (s, p) => { if (/INSERT INTO crm2.crm_orders/.test(s) && ++n === 2) throw new Error('queda simulada'); return c.query(s, p); } }; },
   query: (s, p) => db.query(s, p) };
   const rows = [row({ ref: 'g1', doc: '33000167000101', value: 10, date: '2026-04-01' }), row({ ref: 'g2', doc: '33000167000101', value: 20, date: '2026-04-02' })];
   await assert.rejects(importOrders(fakeDb, { source: 't12b', historical: true, rows }), /queda simulada/);
-  assert.equal(await count(db, 'SELECT COUNT(*) FROM crm_orders'), before);
+  assert.equal(await count(db, 'SELECT COUNT(*) FROM crm2.crm_orders'), before);
   const ok = await importOrders(db, { source: 't12b', historical: true, rows });
   assert.equal(ok.summary.aceito, 2);
 });
@@ -294,17 +294,17 @@ test('Reconecta: 5 abordagens por dia útil, D7 sem resposta, pausa de 90 dias e
   assert.ok(d7);
   assert.equal(isoDate(new Date(d7.due_at)), '2026-12-14');
   await engine.completeTask(db, d7.id, { result: 'sem_resposta' }, 'nathalia');
-  const { rows: [m1] } = await db.query('SELECT status, paused_until, attempts FROM crm_campaign_members WHERE id = $1', [t1.campaign_member_id]);
+  const { rows: [m1] } = await db.query('SELECT status, paused_until, attempts FROM crm2.crm_campaign_members WHERE id = $1', [t1.campaign_member_id]);
   assert.equal(m1.status, 'sem_resposta');
   assert.equal(m1.attempts, 2);
   assert.equal(dateText(m1.paused_until), addDays(today, 90));
 
   await engine.completeTask(db, t2.id, { result: 'respondeu' }, 'nathalia');
-  const follow = await db.query('SELECT type FROM crm_tasks WHERE campaign_member_id = $1 ORDER BY type', [t2.campaign_member_id]);
+  const follow = await db.query('SELECT type FROM crm2.crm_tasks WHERE campaign_member_id = $1 ORDER BY type', [t2.campaign_member_id]);
   assert.deepEqual(follow.rows.map((r) => r.type), ['reconecta:d0', 'reconecta:d180', 'reconecta:d30', 'reconecta:d60', 'reconecta:d90']);
-  const { rows: [lead] } = await db.query('SELECT l.stage_id FROM crm_leads l JOIN crm_campaign_members m ON m.lead_id = l.id WHERE m.id = $1', [t2.campaign_member_id]);
+  const { rows: [lead] } = await db.query('SELECT l.stage_id FROM crm_leads l JOIN crm2.crm_campaign_members m ON m.lead_id = l.id WHERE m.id = $1', [t2.campaign_member_id]);
   assert.equal(lead.stage_id, 'crm2-rec-recon');
-  assert.ok(await count(db, 'SELECT COUNT(*) FROM crm_stage_transitions WHERE lead_id = (SELECT lead_id FROM crm_campaign_members WHERE id = $1)', [t2.campaign_member_id]) >= 2);
+  assert.ok(await count(db, 'SELECT COUNT(*) FROM crm2.crm_stage_transitions WHERE lead_id = (SELECT lead_id FROM crm2.crm_campaign_members WHERE id = $1)', [t2.campaign_member_id]) >= 2);
 });
 
 test('funis: venda perdida exige motivo e venda ganha exige pedido válido', async () => {
@@ -316,7 +316,7 @@ test('funis: venda perdida exige motivo e venda ganha exige pedido válido', asy
   await assert.rejects(engine.moveOpportunity(db, lead.id, { stage_id: 'crm2-com-ganha' }, 'u1'), /pedido válido/);
   const { id: orderId } = await engine.registerOrder(db, { customer_id: cust, gross_value: 800, ordered_at: today }, 'u1');
   await engine.moveOpportunity(db, lead.id, { stage_id: 'crm2-com-ganha', order_id: orderId }, 'u1');
-  const tr = await db.query('SELECT from_stage_id, to_stage_id, user_id FROM crm_stage_transitions WHERE lead_id = $1 ORDER BY id', [lead.id]);
+  const tr = await db.query('SELECT from_stage_id, to_stage_id, user_id FROM crm2.crm_stage_transitions WHERE lead_id = $1 ORDER BY id', [lead.id]);
   assert.deepEqual(tr.rows.at(-1), { from_stage_id: 'crm2-com-novo', to_stage_id: 'crm2-com-ganha', user_id: 'u1' });
 });
 
@@ -324,7 +324,7 @@ test('mensagens: variáveis ausentes ficam visíveis e impedem o envio', async (
   const { id: cust } = await newCustomer(db, '76535764000143', 'Oficina Mensagem');
   const { id: orderId } = await engine.registerOrder(db, { customer_id: cust, gross_value: 100, ordered_at: today,
     items: [{ description: 'Elevador automotivo 4t', quantity: 1, total_value: 100 }] }, 'u1');
-  const { rows: [t] } = await db.query("SELECT id FROM crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]);
+  const { rows: [t] } = await db.query("SELECT id FROM crm2.crm_tasks WHERE order_id = $1 AND type = 'posvenda:24h'", [orderId]);
   const opened = await engine.openTask(db, t.id, 'nathalia');
   assert.match(opened.message, /Olá, Oficina Mensagem!/);
   assert.ok(opened.missing_vars.includes('telefone_posvenda'));
@@ -333,6 +333,6 @@ test('mensagens: variáveis ausentes ficam visíveis e impedem o envio', async (
   const again = await engine.openTask(db, t.id, 'nathalia');
   assert.deepEqual(again.missing_vars, []);
   await engine.markSent(db, t.id, { message: again.message, userId: 'n' });
-  const { rows: [after] } = await db.query('SELECT status FROM crm_tasks WHERE id = $1', [t.id]);
+  const { rows: [after] } = await db.query('SELECT status FROM crm2.crm_tasks WHERE id = $1', [t.id]);
   assert.equal(after.status, 'aguardando_resposta');
 });

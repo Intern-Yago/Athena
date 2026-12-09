@@ -3,7 +3,7 @@
 -- Variáveis dos modelos: {{nome}}, {{produto}}, {{telefone_posvenda}}, {{nome_comercial}}.
 
 -- Régua oficial de pós-vendas · v1 --------------------------------------------------------------
-INSERT INTO crm_cadence_rules (cadence, version, step_code, position, anchor, offset_days, offset_hours, action, role, channel, template_code, is_offer, only_if_installation) VALUES
+INSERT INTO crm2.crm_cadence_rules (cadence, version, step_code, position, anchor, offset_days, offset_hours, action, role, channel, template_code, is_offer, only_if_installation) VALUES
  ('posvenda',1,'24h',        1,'venda',      0, 24,'Agradecer e apresentar a Nathalia','posvenda','whatsapp_comercial','posvenda_24h',false,false),
  ('posvenda',1,'3d',         2,'venda',      3,  0,'Acompanhar entrega','posvenda','whatsapp_posvenda','posvenda_3d',false,false),
  ('posvenda',1,'instalacao', 3,'instalacao', 1,  0,'Confirmar funcionamento após instalação','posvenda','whatsapp_posvenda','posvenda_instalacao',false,true),
@@ -19,7 +19,7 @@ INSERT INTO crm_cadence_rules (cadence, version, step_code, position, anchor, of
 ON CONFLICT (cadence, version, step_code) DO NOTHING;
 
 -- Operação Reconecta · v1 (âncora = primeira abordagem da campanha) -----------------------------
-INSERT INTO crm_cadence_rules (cadence, version, step_code, position, anchor, offset_days, action, role, channel, template_code, is_offer) VALUES
+INSERT INTO crm2.crm_cadence_rules (cadence, version, step_code, position, anchor, offset_days, action, role, channel, template_code, is_offer) VALUES
  ('reconecta',1,'d0',  1,'campanha',  0,'Primeira abordagem conforme recência e origem','posvenda','whatsapp_comercial',NULL,false),
  ('reconecta',1,'d7',  2,'campanha',  7,'Tentativa adicional; apresentar contato da Nathalia','posvenda','whatsapp_posvenda','reconecta_sem_resposta',false),
  ('reconecta',1,'d30', 3,'campanha', 30,'Avaliar oferta relacionada à necessidade identificada','comercial','whatsapp_comercial',NULL,true),
@@ -29,7 +29,7 @@ INSERT INTO crm_cadence_rules (cadence, version, step_code, position, anchor, of
 ON CONFLICT (cadence, version, step_code) DO NOTHING;
 
 -- Biblioteca de mensagens oficiais (v1) ----------------------------------------------------------
-INSERT INTO crm_message_templates (code, version, title, channel, body) VALUES
+INSERT INTO crm2.crm_message_templates (code, version, title, channel, body) VALUES
 ('posvenda_24h',1,'24 horas — Agradecimento e apresentação','whatsapp_comercial',
 'Olá, {{nome}}! Tudo bem?
 

@@ -69,7 +69,7 @@ async function bootstrap() {
   const contacts = await engine.getSetting(pool, 'contacts', null);
   if (!contacts) await engine.setSetting(pool, 'contacts', { telefone_posvenda: '(61) 98488-4099', nome_comercial: 'Comercial Athena' }, 'dev');
 
-  const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM crm_orders');
+  const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM crm2.crm_orders');
   if (n === 0 && fs.existsSync(LOTE)) {
     const buf = fs.readFileSync(LOTE);
     const { importOrders } = require('../crm/v2/importService');

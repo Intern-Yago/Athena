@@ -1,14 +1,14 @@
 'use strict';
 /**
  * Métricas derivadas (seção 02/03/10 do Plano Diretor): ABC, RFV, recência, prioridade P0–P4 e indicadores.
- * Nada aqui é digitado: tudo vem de crm_orders através da visão materializada crm_customer_metrics.
+ * Nada aqui é digitado: tudo vem de crm2.crm_orders através da visão materializada crm2.crm_customer_metrics.
  */
 
 async function refreshMetrics(db) {
   try {
-    await db.query('REFRESH MATERIALIZED VIEW CONCURRENTLY crm_customer_metrics');
+    await db.query('REFRESH MATERIALIZED VIEW CONCURRENTLY crm2.crm_customer_metrics');
   } catch (_) {
-    await db.query('REFRESH MATERIALIZED VIEW crm_customer_metrics');
+    await db.query('REFRESH MATERIALIZED VIEW crm2.crm_customer_metrics');
   }
 }
 
@@ -24,12 +24,12 @@ const RECENCY_BANDS = [
  *  compra única de alto valor (>= ticket médio geral); P3 demais compradores >90d; P4 recentes. */
 const PRIORITY_SQL = `
   CASE
-    WHEN EXISTS (SELECT 1 FROM crm_interactions i WHERE i.customer_id = s.customer_id AND i.is_issue AND COALESCE(i.issue_status,'aberta') <> 'resolvida')
-      OR EXISTS (SELECT 1 FROM crm_tasks t WHERE t.customer_id = s.customer_id AND t.status IN ('pendente','em_andamento','aguardando_resposta','reagendada') AND t.due_at < (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'))
+    WHEN EXISTS (SELECT 1 FROM crm2.crm_interactions i WHERE i.customer_id = s.customer_id AND i.is_issue AND COALESCE(i.issue_status,'aberta') <> 'resolvida')
+      OR EXISTS (SELECT 1 FROM crm2.crm_tasks t WHERE t.customer_id = s.customer_id AND t.status IN ('pendente','em_andamento','aguardando_resposta','reagendada') AND t.due_at < (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'))
       THEN 0
     WHEN s.abc = 'A' AND s.frequency_type = 'recorrente' AND s.days_since_last > 90 THEN 1
     WHEN (s.abc = 'A' AND s.days_since_last > 90)
-      OR (s.frequency_type = 'unica' AND s.days_since_last > 90 AND s.total_value >= (SELECT AVG(ticket) FROM crm_customer_metrics)) THEN 2
+      OR (s.frequency_type = 'unica' AND s.days_since_last > 90 AND s.total_value >= (SELECT AVG(ticket) FROM crm2.crm_customer_metrics)) THEN 2
     WHEN s.days_since_last > 90 THEN 3
     ELSE 4
   END`;
@@ -50,10 +50,10 @@ function buildFilters(f = {}) {
   if (has(f.bond)) where.push(`COALESCE(c.bond,'prospect') = ${p(f.bond)}`);
   if (has(f.equipment)) {
     const x = p(`%${f.equipment}%`);
-    where.push(`EXISTS (SELECT 1 FROM crm_customer_equipments e WHERE e.customer_id = c.id AND (e.type ILIKE ${x} OR e.model ILIKE ${x}))`);
+    where.push(`EXISTS (SELECT 1 FROM crm2.crm_customer_equipments e WHERE e.customer_id = c.id AND (e.type ILIKE ${x} OR e.model ILIKE ${x}))`);
   }
   if (has(f.need)) {
-    where.push(`EXISTS (SELECT 1 FROM crm_customer_needs n WHERE n.customer_id = c.id AND n.status IN ('aberta','encaminhada') AND n.product ILIKE ${p(`%${f.need}%`)})`);
+    where.push(`EXISTS (SELECT 1 FROM crm2.crm_customer_needs n WHERE n.customer_id = c.id AND n.status IN ('aberta','encaminhada') AND n.product ILIKE ${p(`%${f.need}%`)})`);
   }
   if (has(f.search)) {
     const x = p(`%${f.search}%`);
@@ -81,7 +81,7 @@ async function listCustomers(db, filters = {}, { limit = 100, offset = 0, sort =
            s.abc, s.r_score, s.f_score, s.v_score, s.rfv_code,
            ${PRIORITY_SQL} AS priority,
            COUNT(*) OVER () AS total_count
-      FROM crm_customer_scores s
+      FROM crm2.crm_customer_scores s
       JOIN crm_customers c ON c.id = s.customer_id
      WHERE ${whereSql}
      ORDER BY ${order}
@@ -94,16 +94,16 @@ async function listCustomers(db, filters = {}, { limit = 100, offset = 0, sort =
 async function getCustomerSummary(db, customerId) {
   const [cust, score, orders, equipments, needs, lastInteraction, nextTask, openIssues, openTasks] = await Promise.all([
     db.query('SELECT * FROM crm_customers WHERE id = $1', [customerId]),
-    db.query(`SELECT s.*, ${PRIORITY_SQL} AS priority FROM crm_customer_scores s WHERE s.customer_id = $1`, [customerId]),
+    db.query(`SELECT s.*, ${PRIORITY_SQL} AS priority FROM crm2.crm_customer_scores s WHERE s.customer_id = $1`, [customerId]),
     db.query(`SELECT o.*, (o.gross_value - o.discount_value - o.returned_value) AS net_value
-                FROM crm_orders o WHERE o.customer_id = $1 ORDER BY o.ordered_at DESC`, [customerId]),
-    db.query('SELECT * FROM crm_customer_equipments WHERE customer_id = $1 ORDER BY created_at DESC', [customerId]),
-    db.query("SELECT * FROM crm_customer_needs WHERE customer_id = $1 AND status IN ('aberta','encaminhada') ORDER BY desired_date NULLS LAST", [customerId]),
-    db.query('SELECT * FROM crm_interactions WHERE customer_id = $1 ORDER BY occurred_at DESC LIMIT 1', [customerId]),
-    db.query(`SELECT * FROM crm_tasks WHERE customer_id = $1 AND status IN ('pendente','em_andamento','aguardando_resposta','reagendada')
+                FROM crm2.crm_orders o WHERE o.customer_id = $1 ORDER BY o.ordered_at DESC`, [customerId]),
+    db.query('SELECT * FROM crm2.crm_customer_equipments WHERE customer_id = $1 ORDER BY created_at DESC', [customerId]),
+    db.query("SELECT * FROM crm2.crm_customer_needs WHERE customer_id = $1 AND status IN ('aberta','encaminhada') ORDER BY desired_date NULLS LAST", [customerId]),
+    db.query('SELECT * FROM crm2.crm_interactions WHERE customer_id = $1 ORDER BY occurred_at DESC LIMIT 1', [customerId]),
+    db.query(`SELECT * FROM crm2.crm_tasks WHERE customer_id = $1 AND status IN ('pendente','em_andamento','aguardando_resposta','reagendada')
                ORDER BY due_at LIMIT 1`, [customerId]),
-    db.query("SELECT * FROM crm_interactions WHERE customer_id = $1 AND is_issue AND COALESCE(issue_status,'aberta') <> 'resolvida' ORDER BY occurred_at DESC", [customerId]),
-    db.query(`SELECT COUNT(*)::int AS n FROM crm_tasks WHERE customer_id = $1 AND status IN ('pendente','em_andamento','aguardando_resposta','reagendada')`, [customerId]),
+    db.query("SELECT * FROM crm2.crm_interactions WHERE customer_id = $1 AND is_issue AND COALESCE(issue_status,'aberta') <> 'resolvida' ORDER BY occurred_at DESC", [customerId]),
+    db.query(`SELECT COUNT(*)::int AS n FROM crm2.crm_tasks WHERE customer_id = $1 AND status IN ('pendente','em_andamento','aguardando_resposta','reagendada')`, [customerId]),
   ]);
   if (!cust.rows[0]) return null;
   return {
@@ -131,18 +131,18 @@ async function getIndicators(db, { from = null, to = null } = {}) {
            COUNT(DISTINCT o.id)::int AS orders,
            COUNT(DISTINCT o.customer_id)::int AS buyers,
            COALESCE(SUM(o.gross_value - o.discount_value - o.returned_value), 0) AS volume
-      FROM crm_orders o
+      FROM crm2.crm_orders o
      WHERE o.status IN ('valido','devolvido_parcial') ${periodSql}
      GROUP BY ROLLUP (o.modality)`, params);
   const dist = await db.query(`
-    SELECT abc, COUNT(*)::int AS customers, SUM(total_value) AS volume FROM crm_customer_metrics GROUP BY abc ORDER BY abc`);
+    SELECT abc, COUNT(*)::int AS customers, SUM(total_value) AS volume FROM crm2.crm_customer_metrics GROUP BY abc ORDER BY abc`);
   const rec = await db.query(`
     SELECT CASE WHEN days_since_last <= 30 THEN '0-30' WHEN days_since_last <= 90 THEN '31-90'
                 WHEN days_since_last <= 180 THEN '91-180' WHEN days_since_last <= 365 THEN '181-365' ELSE '366+' END AS band,
            COUNT(*)::int AS customers
-      FROM crm_customer_metrics GROUP BY 1`);
-  const freq = await db.query(`SELECT frequency_type, COUNT(*)::int AS customers FROM crm_customer_metrics GROUP BY 1`);
-  const mix = await db.query(`SELECT modality_mix, COUNT(*)::int AS customers FROM crm_customer_metrics GROUP BY 1`);
+      FROM crm2.crm_customer_metrics GROUP BY 1`);
+  const freq = await db.query(`SELECT frequency_type, COUNT(*)::int AS customers FROM crm2.crm_customer_metrics GROUP BY 1`);
+  const mix = await db.query(`SELECT modality_mix, COUNT(*)::int AS customers FROM crm2.crm_customer_metrics GROUP BY 1`);
   const conv = await db.query(`
     SELECT COUNT(*) FILTER (WHERE s.is_won)::int AS won, COUNT(*) FILTER (WHERE s.is_won OR s.is_lost)::int AS closed
       FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
@@ -152,17 +152,17 @@ async function getIndicators(db, { from = null, to = null } = {}) {
            COUNT(*) FILTER (WHERE status = 'concluida')::int AS done,
            COUNT(*) FILTER (WHERE status IN ('pendente','em_andamento','aguardando_resposta','reagendada') AND due_at < (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'))::int AS overdue,
            COUNT(*) FILTER (WHERE result IS NOT NULL AND result <> 'sem_resposta')::int AS answered
-      FROM crm_tasks`);
+      FROM crm2.crm_tasks`);
   const needs = await db.query(`
     SELECT COUNT(*)::int AS open_needs, COALESCE(SUM(estimated_value),0) AS estimated
-      FROM crm_customer_needs WHERE status IN ('aberta','encaminhada')`);
-  const issues = await db.query(`SELECT COUNT(*)::int AS n FROM crm_interactions WHERE is_issue AND COALESCE(issue_status,'aberta') <> 'resolvida'`);
+      FROM crm2.crm_customer_needs WHERE status IN ('aberta','encaminhada')`);
+  const issues = await db.query(`SELECT COUNT(*)::int AS n FROM crm2.crm_interactions WHERE is_issue AND COALESCE(issue_status,'aberta') <> 'resolvida'`);
   const reactivated = await db.query(`
     SELECT COUNT(DISTINCT m.customer_id)::int AS n
-      FROM crm_campaign_members m JOIN crm_campaigns c ON c.id = m.campaign_id
-      JOIN crm_orders o ON o.customer_id = m.customer_id AND o.status IN ('valido','devolvido_parcial')
+      FROM crm2.crm_campaign_members m JOIN crm2.crm_campaigns c ON c.id = m.campaign_id
+      JOIN crm2.crm_orders o ON o.customer_id = m.customer_id AND o.status IN ('valido','devolvido_parcial')
        AND o.ordered_at >= COALESCE(m.selected_at, c.started_at) AND NOT o.is_historical`);
-  const refRow = await db.query('SELECT MAX(computed_at) AS computed_at FROM crm_customer_metrics');
+  const refRow = await db.query('SELECT MAX(computed_at) AS computed_at FROM crm2.crm_customer_metrics');
 
   const byMod = {};
   let total = null;
@@ -172,7 +172,7 @@ async function getIndicators(db, { from = null, to = null } = {}) {
     if (r.modality) byMod[r.modality] = entry; else total = entry;
   }
   const recompra = await db.query(`
-    SELECT COUNT(*) FILTER (WHERE orders_count >= 2)::int AS rebuy, COUNT(*)::int AS buyers FROM crm_customer_metrics`);
+    SELECT COUNT(*) FILTER (WHERE orders_count >= 2)::int AS rebuy, COUNT(*)::int AS buyers FROM crm2.crm_customer_metrics`);
   const rb = recompra.rows[0];
   const c = conv.rows[0];
   return {

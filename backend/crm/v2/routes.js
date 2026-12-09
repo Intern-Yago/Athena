@@ -55,7 +55,7 @@ function createCrm2Router(getDb) {
        WHERE id = $1 RETURNING id, contact_preference, is_strategic, owner_user_id`,
     [req.params.id, pref || null, typeof strategic === 'boolean' ? strategic : null, owner || null]);
     if (pref === 'nao_contatar') {
-      await db().query(`UPDATE crm_tasks SET status = 'cancelada', result = 'cliente recusou contato', updated_at = now()
+      await db().query(`UPDATE crm2.crm_tasks SET status = 'cancelada', result = 'cliente recusou contato', updated_at = now()
                          WHERE customer_id = $1 AND kind = 'contato' AND status = ANY($2)`, [req.params.id, engine.OPEN]);
     }
     return rows[0];
@@ -66,7 +66,7 @@ function createCrm2Router(getDb) {
     if (!b.summary) throw new Error('Resumo é obrigatório.');
     const id = generateId('int');
     await db().query(`
-      INSERT INTO crm_interactions (id, customer_id, author_id, channel, summary, response, satisfaction, is_issue, issue_status)
+      INSERT INTO crm2.crm_interactions (id, customer_id, author_id, channel, summary, response, satisfaction, is_issue, issue_status)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [id, req.params.id, uid(req), b.channel || null, b.summary, b.response || null, b.satisfaction ?? null,
       !!b.is_issue, b.is_issue ? 'aberta' : null]);
@@ -84,7 +84,7 @@ function createCrm2Router(getDb) {
     if (!b.type) throw new Error('Tipo do equipamento é obrigatório.');
     const id = generateId('ceq');
     await db().query(`
-      INSERT INTO crm_customer_equipments (id, customer_id, branch_id, type, brand, model, quantity, year, origin, condition,
+      INSERT INTO crm2.crm_customer_equipments (id, customer_id, branch_id, type, brand, model, quantity, year, origin, condition,
                                            replace_forecast, confirmed, info_date)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,COALESCE($13, CURRENT_DATE))`,
     [id, req.params.id, b.branch_id || null, b.type, b.brand || null, b.model || null, b.quantity || 1, b.year || null,
@@ -96,7 +96,7 @@ function createCrm2Router(getDb) {
     if (!b.product) throw new Error('Produto é obrigatório.');
     const id = generateId('need');
     await db().query(`
-      INSERT INTO crm_customer_needs (id, customer_id, product, quantity, desired_date, estimated_value, source, owner_user_id, created_by)
+      INSERT INTO crm2.crm_customer_needs (id, customer_id, product, quantity, desired_date, estimated_value, source, owner_user_id, created_by)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [id, req.params.id, b.product, b.quantity || null, b.desired_date || null, b.estimated_value || null,
       b.source || 'comercial', b.owner_user_id || null, uid(req)]);
@@ -113,7 +113,7 @@ function createCrm2Router(getDb) {
   router.post('/tasks', h((req) => engine.createManualTask(db(), req.body || {}, uid(req))));
   router.get('/tasks/:id/open', h((req) => engine.openTask(db(), req.params.id, uid(req))));
   router.get('/tasks/:id/events', h(async (req) => (await db().query(
-    'SELECT * FROM crm_task_events WHERE task_id = $1 ORDER BY id', [req.params.id])).rows));
+    'SELECT * FROM crm2.crm_task_events WHERE task_id = $1 ORDER BY id', [req.params.id])).rows));
   router.post('/tasks/:id/sent', h((req) => engine.markSent(db(), req.params.id, { message: req.body?.message, userId: uid(req) })));
   router.post('/tasks/:id/complete', h((req) => engine.completeTask(db(), req.params.id, req.body || {}, uid(req))));
   router.post('/tasks/:id/reschedule', h((req) => engine.rescheduleTask(db(), req.params.id, req.body || {}, uid(req))));
@@ -123,38 +123,38 @@ function createCrm2Router(getDb) {
   // Funis -------------------------------------------------------------------------------------
   router.post('/opportunities/:id/move', h((req) => engine.moveOpportunity(db(), req.params.id, req.body || {}, uid(req))));
   router.get('/opportunities/:id/transitions', h(async (req) => (await db().query(
-    'SELECT * FROM crm_stage_transitions WHERE lead_id = $1 ORDER BY id', [req.params.id])).rows));
+    'SELECT * FROM crm2.crm_stage_transitions WHERE lead_id = $1 ORDER BY id', [req.params.id])).rows));
 
   // Reconecta ---------------------------------------------------------------------------------
   router.get('/campaigns', h(async () => (await db().query(`
     SELECT c.*, COUNT(m.id)::int AS members,
            COUNT(m.id) FILTER (WHERE m.status = 'fila')::int AS in_queue,
            COUNT(m.id) FILTER (WHERE m.status IN ('reconectado','necessidade_mapeada','oportunidade'))::int AS reconnected
-      FROM crm_campaigns c LEFT JOIN crm_campaign_members m ON m.campaign_id = c.id
+      FROM crm2.crm_campaigns c LEFT JOIN crm2.crm_campaign_members m ON m.campaign_id = c.id
      GROUP BY c.id ORDER BY c.created_at DESC`)).rows));
   router.post('/campaigns/reconecta', admin, h((req) => engine.createReconectaCampaign(db(), req.body || {}, uid(req))));
   router.post('/campaigns/:id/select', admin, h((req) => engine.selectReconectaDaily(db(), req.params.id,
     { force: !!req.body?.force }, uid(req))));
   router.post('/campaigns/:id/close', admin, h(async (req) => (await db().query(
-    "UPDATE crm_campaigns SET status = 'encerrada', ended_at = CURRENT_DATE WHERE id = $1 RETURNING *", [req.params.id])).rows[0]));
+    "UPDATE crm2.crm_campaigns SET status = 'encerrada', ended_at = CURRENT_DATE WHERE id = $1 RETURNING *", [req.params.id])).rows[0]));
 
   // Configuração (régua, modelos, contatos) ---------------------------------------------------
   router.get('/cadence', h(async () => (await db().query(
-    'SELECT * FROM crm_cadence_rules WHERE active ORDER BY cadence, version DESC, position')).rows));
+    'SELECT * FROM crm2.crm_cadence_rules WHERE active ORDER BY cadence, version DESC, position')).rows));
   router.get('/templates', h(async () => (await db().query(`
-    SELECT DISTINCT ON (code) * FROM crm_message_templates WHERE active ORDER BY code, version DESC`)).rows));
+    SELECT DISTINCT ON (code) * FROM crm2.crm_message_templates WHERE active ORDER BY code, version DESC`)).rows));
   router.post('/templates/:code', admin, h(async (req) => {
     const b = req.body || {};
     if (!b.body || !b.title) throw new Error('Título e texto são obrigatórios.');
     const { rows } = await db().query(`
-      INSERT INTO crm_message_templates (code, version, title, channel, body, created_by)
+      INSERT INTO crm2.crm_message_templates (code, version, title, channel, body, created_by)
       SELECT $1::varchar, COALESCE(MAX(version), 0) + 1, $2::text, $3::varchar, $4::text, $5::varchar
-        FROM crm_message_templates WHERE code = $1::varchar
+        FROM crm2.crm_message_templates WHERE code = $1::varchar
       RETURNING *`, [req.params.code, b.title, b.channel || null, b.body, uid(req)]);
     return rows[0];
   }));
   router.get('/settings', h(async () => {
-    const { rows } = await db().query('SELECT key, value, updated_at, updated_by FROM crm2_settings ORDER BY key');
+    const { rows } = await db().query('SELECT key, value, updated_at, updated_by FROM crm2.crm2_settings ORDER BY key');
     return Object.fromEntries(rows.map((r) => [r.key, r.value]));
   }));
   router.put('/settings/:key', admin, h(async (req) => {

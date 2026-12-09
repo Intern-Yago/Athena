@@ -2,14 +2,17 @@
 -- interações, equipamentos do cliente, importação, campanhas e métricas derivadas.
 -- Migração ADITIVA: não remove nem renomeia nada existente.
 
+-- Tudo do CRM 2.0 vive no schema crm2: não colide com as tabelas do CRM antigo (public), que seguem intactas.
+CREATE SCHEMA IF NOT EXISTS crm2;
+
 -- Configurações do CRM 2.0 -----------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm2_settings (
+CREATE TABLE IF NOT EXISTS crm2.crm2_settings (
   key VARCHAR(80) PRIMARY KEY,
   value JSONB NOT NULL,
   updated_at TIMESTAMPTZ DEFAULT now(),
   updated_by VARCHAR(100)
 );
-INSERT INTO crm2_settings (key, value) VALUES
+INSERT INTO crm2.crm2_settings (key, value) VALUES
   ('abc_thresholds', '{"a": 0.80, "b": 0.95}'),
   ('recency_bands',  '{"r5": 30, "r4": 90, "r3": 180, "r2": 365}'),
   ('reconecta_daily_capacity', '5'),
@@ -31,7 +34,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_customers_document_norm
 CREATE INDEX IF NOT EXISTS idx_crm_customers_phone_norm ON crm_customers (phone_norm);
 
 -- Importação ---------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_import_batches (
+CREATE TABLE IF NOT EXISTS crm2.crm_import_batches (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   source VARCHAR(40) NOT NULL,
   file_name TEXT,
@@ -40,9 +43,9 @@ CREATE TABLE IF NOT EXISTS crm_import_batches (
   created_at TIMESTAMPTZ DEFAULT now(),
   summary JSONB DEFAULT '{}'::jsonb
 );
-CREATE TABLE IF NOT EXISTS crm_import_rows (
+CREATE TABLE IF NOT EXISTS crm2.crm_import_rows (
   id BIGSERIAL PRIMARY KEY,
-  batch_id VARCHAR(64) NOT NULL REFERENCES crm_import_batches(id) ON DELETE CASCADE,
+  batch_id VARCHAR(64) NOT NULL REFERENCES crm2.crm_import_batches(id) ON DELETE CASCADE,
   row_ref TEXT,
   import_key VARCHAR(64),
   raw JSONB,
@@ -54,10 +57,10 @@ CREATE TABLE IF NOT EXISTS crm_import_rows (
   resolved_by VARCHAR(100),
   resolution TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_crm_import_rows_batch ON crm_import_rows (batch_id, outcome);
+CREATE INDEX IF NOT EXISTS idx_crm_import_rows_batch ON crm2.crm_import_rows (batch_id, outcome);
 
 -- Pedidos ------------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_orders (
+CREATE TABLE IF NOT EXISTS crm2.crm_orders (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id),
   modality VARCHAR(20) NOT NULL CHECK (modality IN ('distribuicao','representacao')),
@@ -75,21 +78,21 @@ CREATE TABLE IF NOT EXISTS crm_orders (
   delivered_at DATE,
   installed_at DATE,
   is_historical BOOLEAN NOT NULL DEFAULT false,   -- importado do histórico: não dispara régua retroativa
-  import_batch_id VARCHAR(64) REFERENCES crm_import_batches(id),
+  import_batch_id VARCHAR(64) REFERENCES crm2.crm_import_batches(id),
   notes TEXT,
   created_by VARCHAR(100),
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_orders_external
-  ON crm_orders (source, supplier, external_id) WHERE external_id IS NOT NULL;
+  ON crm2.crm_orders (source, supplier, external_id) WHERE external_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_orders_import_key
-  ON crm_orders (import_key) WHERE import_key IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_crm_orders_customer ON crm_orders (customer_id, ordered_at DESC);
+  ON crm2.crm_orders (import_key) WHERE import_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_crm_orders_customer ON crm2.crm_orders (customer_id, ordered_at DESC);
 
-CREATE TABLE IF NOT EXISTS crm_order_items (
+CREATE TABLE IF NOT EXISTS crm2.crm_order_items (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  order_id VARCHAR(64) NOT NULL REFERENCES crm_orders(id) ON DELETE CASCADE,
+  order_id VARCHAR(64) NOT NULL REFERENCES crm2.crm_orders(id) ON DELETE CASCADE,
   product_ref VARCHAR(80),
   description TEXT,
   brand VARCHAR(80),
@@ -98,7 +101,7 @@ CREATE TABLE IF NOT EXISTS crm_order_items (
   unit_value NUMERIC(14,2),
   total_value NUMERIC(14,2)
 );
-CREATE INDEX IF NOT EXISTS idx_crm_order_items_order ON crm_order_items (order_id);
+CREATE INDEX IF NOT EXISTS idx_crm_order_items_order ON crm2.crm_order_items (order_id);
 
 -- Oportunidades (evolução de crm_leads) e trilha de funil ------------------------------------
 ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS product_desired TEXT;
@@ -112,7 +115,7 @@ ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS source_order_id VARCHAR(64);
 ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(64);
 ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
 
-CREATE TABLE IF NOT EXISTS crm_stage_transitions (
+CREATE TABLE IF NOT EXISTS crm2.crm_stage_transitions (
   id BIGSERIAL PRIMARY KEY,
   lead_id VARCHAR(64) NOT NULL,
   funnel_id VARCHAR(64),
@@ -122,10 +125,10 @@ CREATE TABLE IF NOT EXISTS crm_stage_transitions (
   reason TEXT,
   created_at TIMESTAMPTZ DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_crm_stage_transitions_lead ON crm_stage_transitions (lead_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_crm_stage_transitions_lead ON crm2.crm_stage_transitions (lead_id, created_at);
 
 -- Régua e modelos de mensagem ----------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_message_templates (
+CREATE TABLE IF NOT EXISTS crm2.crm_message_templates (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   code VARCHAR(60) NOT NULL,
   version INT NOT NULL DEFAULT 1,
@@ -137,7 +140,7 @@ CREATE TABLE IF NOT EXISTS crm_message_templates (
   created_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE (code, version)
 );
-CREATE TABLE IF NOT EXISTS crm_cadence_rules (
+CREATE TABLE IF NOT EXISTS crm2.crm_cadence_rules (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   cadence VARCHAR(30) NOT NULL,          -- posvenda | reconecta
   version INT NOT NULL DEFAULT 1,
@@ -157,7 +160,7 @@ CREATE TABLE IF NOT EXISTS crm_cadence_rules (
 );
 
 -- Campanhas (Reconecta / Athena Evoluiu) -----------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_campaigns (
+CREATE TABLE IF NOT EXISTS crm2.crm_campaigns (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   code VARCHAR(40) NOT NULL,
   name TEXT NOT NULL,
@@ -167,9 +170,9 @@ CREATE TABLE IF NOT EXISTS crm_campaigns (
   created_by VARCHAR(100),
   created_at TIMESTAMPTZ DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS crm_campaign_members (
+CREATE TABLE IF NOT EXISTS crm2.crm_campaign_members (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  campaign_id VARCHAR(64) NOT NULL REFERENCES crm_campaigns(id) ON DELETE CASCADE,
+  campaign_id VARCHAR(64) NOT NULL REFERENCES crm2.crm_campaigns(id) ON DELETE CASCADE,
   customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id),
   status VARCHAR(30) NOT NULL DEFAULT 'fila',
     -- fila | selecionado | aguardando_retorno | reconectado | necessidade_mapeada | oportunidade
@@ -186,12 +189,12 @@ CREATE TABLE IF NOT EXISTS crm_campaign_members (
 );
 
 -- Tarefas ------------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_tasks (
+CREATE TABLE IF NOT EXISTS crm2.crm_tasks (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id),
-  order_id VARCHAR(64) REFERENCES crm_orders(id),
+  customer_id VARCHAR(64) REFERENCES crm_customers(id),   -- opcional: tarefas internas não têm cliente
+  order_id VARCHAR(64) REFERENCES crm2.crm_orders(id),
   lead_id VARCHAR(64),
-  campaign_member_id VARCHAR(64) REFERENCES crm_campaign_members(id),
+  campaign_member_id VARCHAR(64) REFERENCES crm2.crm_campaign_members(id),
   type VARCHAR(40) NOT NULL,             -- posvenda:<step> | reconecta:<step> | manual | pendencia | confirmar_entrega
   kind VARCHAR(10) NOT NULL DEFAULT 'contato' CHECK (kind IN ('contato','interno')),
   title TEXT NOT NULL,
@@ -216,14 +219,14 @@ CREATE TABLE IF NOT EXISTS crm_tasks (
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_tasks_dedupe ON crm_tasks (dedupe_key) WHERE dedupe_key IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_crm_tasks_queue ON crm_tasks (status, due_at);
-CREATE INDEX IF NOT EXISTS idx_crm_tasks_customer ON crm_tasks (customer_id);
-CREATE INDEX IF NOT EXISTS idx_crm_tasks_assignee ON crm_tasks (assignee_role, assignee_user_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_tasks_dedupe ON crm2.crm_tasks (dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_crm_tasks_queue ON crm2.crm_tasks (status, due_at);
+CREATE INDEX IF NOT EXISTS idx_crm_tasks_customer ON crm2.crm_tasks (customer_id);
+CREATE INDEX IF NOT EXISTS idx_crm_tasks_assignee ON crm2.crm_tasks (assignee_role, assignee_user_id, status);
 
-CREATE TABLE IF NOT EXISTS crm_task_events (
+CREATE TABLE IF NOT EXISTS crm2.crm_task_events (
   id BIGSERIAL PRIMARY KEY,
-  task_id VARCHAR(64) NOT NULL REFERENCES crm_tasks(id) ON DELETE CASCADE,
+  task_id VARCHAR(64) NOT NULL REFERENCES crm2.crm_tasks(id) ON DELETE CASCADE,
   user_id VARCHAR(100),
   action VARCHAR(30) NOT NULL,
   payload JSONB,
@@ -231,7 +234,7 @@ CREATE TABLE IF NOT EXISTS crm_task_events (
 );
 
 -- Interações e pendências --------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_interactions (
+CREATE TABLE IF NOT EXISTS crm2.crm_interactions (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id),
   author_id VARCHAR(100),
@@ -246,11 +249,11 @@ CREATE TABLE IF NOT EXISTS crm_interactions (
   resolved_at TIMESTAMPTZ,
   task_id VARCHAR(64)
 );
-CREATE INDEX IF NOT EXISTS idx_crm_interactions_customer ON crm_interactions (customer_id, occurred_at DESC);
-CREATE INDEX IF NOT EXISTS idx_crm_interactions_open_issue ON crm_interactions (customer_id) WHERE is_issue AND issue_status <> 'resolvida';
+CREATE INDEX IF NOT EXISTS idx_crm_interactions_customer ON crm2.crm_interactions (customer_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_crm_interactions_open_issue ON crm2.crm_interactions (customer_id) WHERE is_issue AND issue_status <> 'resolvida';
 
 -- Equipamentos do cliente (parque) -----------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_customer_equipments (
+CREATE TABLE IF NOT EXISTS crm2.crm_customer_equipments (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id),
   branch_id VARCHAR(64),
@@ -267,10 +270,10 @@ CREATE TABLE IF NOT EXISTS crm_customer_equipments (
   order_id VARCHAR(64),
   created_at TIMESTAMPTZ DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_crm_customer_equipments_customer ON crm_customer_equipments (customer_id);
+CREATE INDEX IF NOT EXISTS idx_crm_customer_equipments_customer ON crm2.crm_customer_equipments (customer_id);
 
 -- Necessidades (demanda futura) --------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS crm_customer_needs (
+CREATE TABLE IF NOT EXISTS crm2.crm_customer_needs (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id),
   product TEXT NOT NULL,
@@ -286,19 +289,19 @@ CREATE TABLE IF NOT EXISTS crm_customer_needs (
 );
 
 -- Métricas derivadas (nunca digitadas) -------------------------------------------------------
-CREATE MATERIALIZED VIEW IF NOT EXISTS crm_customer_metrics AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS crm2.crm_customer_metrics AS
 WITH cfg AS (
   SELECT
-    COALESCE((SELECT (value->>'a')::numeric FROM crm2_settings WHERE key = 'abc_thresholds'), 0.80) AS abc_a,
-    COALESCE((SELECT (value->>'b')::numeric FROM crm2_settings WHERE key = 'abc_thresholds'), 0.95) AS abc_b,
-    COALESCE((SELECT (value->>'r5')::int FROM crm2_settings WHERE key = 'recency_bands'), 30)  AS r5,
-    COALESCE((SELECT (value->>'r4')::int FROM crm2_settings WHERE key = 'recency_bands'), 90)  AS r4,
-    COALESCE((SELECT (value->>'r3')::int FROM crm2_settings WHERE key = 'recency_bands'), 180) AS r3,
-    COALESCE((SELECT (value->>'r2')::int FROM crm2_settings WHERE key = 'recency_bands'), 365) AS r2
+    COALESCE((SELECT (value->>'a')::numeric FROM crm2.crm2_settings WHERE key = 'abc_thresholds'), 0.80) AS abc_a,
+    COALESCE((SELECT (value->>'b')::numeric FROM crm2.crm2_settings WHERE key = 'abc_thresholds'), 0.95) AS abc_b,
+    COALESCE((SELECT (value->>'r5')::int FROM crm2.crm2_settings WHERE key = 'recency_bands'), 30)  AS r5,
+    COALESCE((SELECT (value->>'r4')::int FROM crm2.crm2_settings WHERE key = 'recency_bands'), 90)  AS r4,
+    COALESCE((SELECT (value->>'r3')::int FROM crm2.crm2_settings WHERE key = 'recency_bands'), 180) AS r3,
+    COALESCE((SELECT (value->>'r2')::int FROM crm2.crm2_settings WHERE key = 'recency_bands'), 365) AS r2
 ),
 valid AS (
   SELECT o.*, (o.gross_value - o.discount_value - o.returned_value) AS net_value
-  FROM crm_orders o
+  FROM crm2.crm_orders o
   WHERE o.status IN ('valido','devolvido_parcial')
 ),
 agg AS (
@@ -350,11 +353,11 @@ SELECT
   now()                                                                     AS computed_at
 FROM ranked r CROSS JOIN cfg c;
 
-CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_customer_metrics_customer ON crm_customer_metrics (customer_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_crm_customer_metrics_customer ON crm2.crm_customer_metrics (customer_id);
 
 -- Nota de valor (V) segue a curva ABC, conforme seção 02 do plano: A=5, B=3, C=1.
-CREATE OR REPLACE VIEW crm_customer_scores AS
+CREATE OR REPLACE VIEW crm2.crm_customer_scores AS
 SELECT m.*,
   CASE m.abc WHEN 'A' THEN 5 WHEN 'B' THEN 3 ELSE 1 END                         AS v_score,
   m.r_score::text || m.f_score::text || (CASE m.abc WHEN 'A' THEN 5 WHEN 'B' THEN 3 ELSE 1 END)::text AS rfv_code
-FROM crm_customer_metrics m;
+FROM crm2.crm_customer_metrics m;

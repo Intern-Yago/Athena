@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Executor de migrações versionadas do CRM 2.0 (backend/migrations/crm2/NNN_nome.{up,down}.sql).
- * Cada migração roda dentro de uma transação e fica registrada em crm2_schema_migrations.
+ * Cada migração roda dentro de uma transação e fica registrada em crm2.crm2_schema_migrations.
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,7 +29,8 @@ function listMigrations() {
 }
 
 async function ensureTable(pool) {
-  await pool.query(`CREATE TABLE IF NOT EXISTS crm2_schema_migrations (
+  await pool.query('CREATE SCHEMA IF NOT EXISTS crm2');
+  await pool.query(`CREATE TABLE IF NOT EXISTS crm2.crm2_schema_migrations (
     version VARCHAR(10) PRIMARY KEY,
     name TEXT NOT NULL,
     checksum VARCHAR(64) NOT NULL,
@@ -39,7 +40,7 @@ async function ensureTable(pool) {
 
 async function applied(pool) {
   await ensureTable(pool);
-  const { rows } = await pool.query('SELECT version, name, checksum, applied_at FROM crm2_schema_migrations ORDER BY version');
+  const { rows } = await pool.query('SELECT version, name, checksum, applied_at FROM crm2.crm2_schema_migrations ORDER BY version');
   return rows;
 }
 
@@ -71,7 +72,7 @@ async function migrateUp(pool, { log = () => {} } = {}) {
     }
     await inTransaction(pool, async (c) => {
       await c.query(m.up);
-      await c.query('INSERT INTO crm2_schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', [m.version, m.name, m.checksum]);
+      await c.query('INSERT INTO crm2.crm2_schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', [m.version, m.name, m.checksum]);
     });
     log(`✔ ${m.name}`);
     ran.push(m.name);
@@ -89,7 +90,7 @@ async function migrateDown(pool, { to = '000', log = () => {} } = {}) {
     if (!m || !m.down) throw new Error(`Migração ${version} não tem arquivo .down.sql`);
     await inTransaction(pool, async (c) => {
       await c.query(m.down);
-      await c.query('DELETE FROM crm2_schema_migrations WHERE version = $1', [version]);
+      await c.query('DELETE FROM crm2.crm2_schema_migrations WHERE version = $1', [version]);
     });
     log(`↩ ${m.name}`);
     reverted.push(m.name);
