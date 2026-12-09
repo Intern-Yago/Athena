@@ -45,7 +45,17 @@ export default function CustomerSlideOver({ customer, onClose, onOpenFullProfile
     })
       .then((r) => r.json())
       .then((j) => {
-        if (j.success && Array.isArray(j.data)) setCrossSell(j.data);
+        if (!j.success || !j.data) return;
+        // Venda cruzada pelo parque (regras do Plano Diretor, editáveis em Central → Configurações)
+        if (j.data.blocked) { setCrossSell([{ product: 'Sem ofertas por enquanto', reason: j.data.blocked }]); return; }
+        const list = [];
+        for (const sg of j.data.suggestions || []) {
+          for (const o of sg.ofertas) {
+            list.push({ product: o, reason: `Tem ${sg.base} (${sg.evidence === 'comprou' ? 'comprou conosco' : 'parque cadastrado'}). Confirmar a necessidade antes de ofertar.` });
+          }
+        }
+        if (j.data.evoluiu) list.push({ product: j.data.evoluiu.oferta, reason: `Athena Evoluiu: ${j.data.evoluiu.motivo}` });
+        setCrossSell(list);
       })
       .catch(() => {});
   }, [customer, API_BASE_URL, getAuthHeaders]);

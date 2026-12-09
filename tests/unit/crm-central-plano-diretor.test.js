@@ -184,7 +184,91 @@ test('indicadores aceitam filtro de período, modalidade e fornecedor', async ()
   assert.equal(future.financials.totalVolume, 0);
   assert.equal(future.planoDiretor.conversion.pct, null, 'sem dados no período: mostra ausência, sem dividir por zero');
   assert.equal(rep.planoDiretor.demand.items.every((i) => i), true);
-  assert.deepEqual(rep.filters, { from: null, to: null, modality: 'representacao', supplier: null });
+  assert.deepEqual(rep.filters, { from: null, to: null, modality: 'representacao', supplier: null, owner: null });
   const member = await ops.getDashboardOverview({ isAdmin: false, userEmail: 'x@x', filters: { modality: 'representacao' } });
   assert.equal(member.planoDiretor, null, 'membro da equipe não vê indicadores gerenciais');
+});
+
+test('régua: 30, 60, 90 e 180 dias vão para a gestora; os demais passos, para a Nathalia', async () => {
+  await customer('cli_g1', 'Oficina Régua');
+  await order('ord_g1', 'cli_g1', day(-30), 3000);
+  await db.query("UPDATE crm_orders SET delivery_date = $2 WHERE id = $1", ['ord_g1', day(-25)]);
+  await ops.generateReguaTasks();
+  const { rows } = await db.query("SELECT task_type, assigned_to FROM crm_tasks WHERE order_id = 'ord_g1'");
+  const by = Object.fromEntries(rows.map((r) => [r.task_type, r.assigned_to]));
+  assert.equal(by.regua_30d, 'athena.consultoria.automotiva@gmail.com', '30 dias é da gestora');
+  for (const k of Object.keys(by).filter((k) => !['regua_30d', 'regua_60d', 'regua_90d', 'regua_180d'].includes(k))) {
+    assert.equal(by[k], 'admathenas2026@gmail.com', `${k} é da Nathalia`);
+  }
+});
+
+test('Reconecta: 2ª tentativa e acompanhamentos ficam com quem abordou (estratégico continua com a gestora)', async () => {
+  await customer('cli_s1', 'Oficina Estratégica 3', { abc: 'A', band: 'P1' });
+  await db.query(`INSERT INTO crm_tasks (id, customer_id, task_type, task_category, title, due_date, assigned_to, assigned_name, status)
+                  VALUES ('tsk_s1','cli_s1','reconecta_p1','reconecta','Reconecta', CURRENT_DATE, 'gestora@x.com', 'Gestora', 'pendente')`);
+  await ops.updateTask('tsk_s1', { status: 'concluida', result_type: 'sem_resposta', outcome: 'Sem resposta' }, 'Gestora');
+  const d7 = (await db.query("SELECT assigned_to FROM crm_tasks WHERE customer_id = 'cli_s1' AND task_type = 'reconecta_d7'")).rows[0];
+  assert.equal(d7.assigned_to, 'gestora@x.com');
+});
+
+test('Central: filtros de vencimento, cliente e campanha; atrasadas e P0 primeiro', async () => {
+  await customer('cli_f1', 'Borracharia Filtro');
+  await db.query(`INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, title, due_date, assigned_to, priority, status) VALUES
+    ('tsk_f_late','cli_f1','manual','manual','Operação Reconecta','Atrasada', CURRENT_DATE - 5, 'f@x.com', 'P3', 'pendente'),
+    ('tsk_f_p1','cli_f1','manual','manual',NULL,'Hoje P1', CURRENT_DATE, 'f@x.com', 'P1', 'pendente'),
+    ('tsk_f_fut','cli_f1','manual','manual',NULL,'Futura', CURRENT_DATE + 10, 'f@x.com', 'P1', 'reagendada')`);
+  const all = await ops.listTasks({ assignedTo: 'f@x.com' });
+  assert.equal(all[0].id, 'tsk_f_late', 'atrasada vem antes da P1 de hoje');
+  assert.ok(all.some((t) => t.id === 'tsk_f_fut'), 'reagendada continua na fila ativa');
+  assert.deepEqual((await ops.listTasks({ assignedTo: 'f@x.com', due: 'atrasadas' })).map((t) => t.id), ['tsk_f_late']);
+  assert.deepEqual((await ops.listTasks({ assignedTo: 'f@x.com', due: 'futuras' })).map((t) => t.id), ['tsk_f_fut']);
+  assert.deepEqual((await ops.listTasks({ assignedTo: 'f@x.com', campaign: 'Operação Reconecta' })).map((t) => t.id), ['tsk_f_late']);
+  assert.equal((await ops.listTasks({ search: 'Borracharia' })).length, 3);
+  assert.equal((await ops.listTasks({ search: '99990000' })).length > 0, true, 'busca por telefone');
+  const sum = await ops.getTaskSummary({ assignedTo: 'f@x.com' });
+  assert.equal(sum.atrasadas, 1);
+});
+
+test('próxima ação com data vira tarefa do mesmo responsável; sem texto é recusada', async () => {
+  await db.query(`INSERT INTO crm_tasks (id, customer_id, task_type, task_category, title, due_date, assigned_to, assigned_name, status)
+                  VALUES ('tsk_pa','cli_f1','regua_45d','regua','45 dias', CURRENT_DATE, 'f@x.com', 'F', 'pendente')`);
+  await assert.rejects(() => ops.updateTask('tsk_pa', { status: 'concluida', follow_up_date: day(3) }), /próxima ação/);
+  await ops.updateTask('tsk_pa', { status: 'concluida', outcome: 'Cliente respondeu', next_action: 'Enviar catálogo', follow_up_date: day(3) });
+  const f = (await db.query("SELECT * FROM crm_tasks WHERE dedup_key = 'proxima_acao:tsk_pa'")).rows[0];
+  assert.equal(f.title, 'Enviar catálogo');
+  assert.equal(f.assigned_to, 'f@x.com');
+  assert.equal(String(f.due_date.toISOString ? f.due_date.toISOString() : f.due_date).slice(0, 10), day(3));
+});
+
+test('Kanban mostra próxima tarefa; base filtra por necessidade; ficha traz pós-venda e necessidades', async () => {
+  const crm = require(path.join(CRM, 'crmService'));
+  const { rows: [opp] } = await db.query("SELECT * FROM crm_opportunities WHERE customer_id = 'cli_h3'");
+  const leads = await crm.listLeads({ funnelId: 'fun_comercial_dist' });
+  const card = leads.find((l) => l.id === opp.lead_id);
+  assert.ok(card.next_task, 'card com próxima tarefa');
+  assert.match(card.next_task.title, /Balanceadora/);
+  const cs = require(path.join(CRM, 'crmCrossSellService'));
+  const rel = await cs.getCustomerRelationship('cli_h3');
+  assert.equal(rel.opportunities[0].desired_product, 'Balanceadora');
+  assert.ok(rel.nextTask);
+  // O banco de teste não tem a extensão unaccent da produção: versão simples só para o teste
+  await db.query("CREATE OR REPLACE FUNCTION unaccent(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1'");
+  const withNeed = await crm.listCustomers({ needType: 'com_necessidade', limit: 200 }).catch((e) => ({ error: e.message }));
+  assert.equal(withNeed.error, undefined, `listCustomers: ${withNeed.error}`);
+  {
+    const ids = (withNeed.data || withNeed.customers || withNeed.rows || []).map((c) => c.id);
+    assert.ok(ids.includes('cli_h3'));
+    assert.ok(!ids.includes('cli_f1'));
+  }
+});
+
+test('indicadores: execução operacional e filtro por responsável; alertas levam à lista filtrada', async () => {
+  const ind = await ops.getPlanoDiretorIndicators({ filters: {} });
+  assert.ok(ind.execution.planned >= 1);
+  assert.ok(ind.execution.overdue >= 1);
+  assert.equal(typeof ind.execution.responses, 'number');
+  const own = await ops.getPlanoDiretorIndicators({ filters: { owner: 'ninguem@x.com' } });
+  assert.equal(own.execution.planned, 0);
+  assert.equal(own.demand.open, 0);
+  assert.deepEqual(ind.alerts.find((a) => a.key === 'tarefas_vencidas').preset, { dueFilter: 'atrasadas' });
 });

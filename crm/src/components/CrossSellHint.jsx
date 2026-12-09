@@ -20,7 +20,7 @@ export default function CrossSellHint({ customerId, isDark, onRegister }) {
     return () => { alive = false; };
   }, [customerId, API_BASE_URL, getAuthHeaders]);
 
-  if (!data || (!data.blocked && !(data.suggestions || []).length)) return null;
+  if (!data || (!data.blocked && !(data.suggestions || []).length && !data.evoluiu)) return null;
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
 
   return (
@@ -53,6 +53,18 @@ export default function CrossSellHint({ customerId, isDark, onRegister }) {
               </div>
             </div>
           ))}
+          {data.evoluiu && (
+            <div className="text-xs space-y-1.5">
+              <p className={muted}><strong className={isDark ? 'text-slate-200' : 'text-slate-800'}>Athena Evoluiu:</strong> {data.evoluiu.motivo}</p>
+              <button
+                type="button"
+                onClick={() => onRegister?.(data.evoluiu.oferta)}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-amber-500/30 text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+              >
+                + {data.evoluiu.oferta}
+              </button>
+            </div>
+          )}
           <p className={`text-[11px] ${muted}`}>Confirme a necessidade com o cliente antes de ofertar.</p>
         </>
       )}

@@ -393,6 +393,9 @@ const REGUA_MILESTONES = [
   { days: 365, code: 'regua_365d',       anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '365 dias (Aniversário)' },
 ];
 
+// Plano Diretor, seção 06: 30, 60, 90 e 180 dias são da gestora/comercial; os demais passos, da Nathalia
+const GESTORA_REGUA_CODES = new Set(['regua_30d', 'regua_60d', 'regua_90d', 'regua_180d']);
+
 const OPERATIONAL_REGUA_CODES = new Set(['regua_24h', 'regua_3d', 'regua_instalacao', 'regua_entrega7', 'regua_entrega15']);
 
 function findMissingTemplateVars(text) {
@@ -861,6 +864,7 @@ async function generateReguaTasks() {
   `);
 
   const now = new Date();
+  const reguaGestora = await resolveCommercialOwner();
   const minWindow = new Date(now.getTime() - 30 * 86400000);
   const maxWindow = new Date(now.getTime() + 7 * 86400000);
 
@@ -948,8 +952,8 @@ async function generateReguaTasks() {
           `tpl_${m.code}`,
           `${m.label} — ${row.customer_name}`,
           dueStr,
-          NATHALIA_EMAIL,
-          NATHALIA_NAME,
+          GESTORA_REGUA_CODES.has(m.code) ? reguaGestora.email : NATHALIA_EMAIL,
+          GESTORA_REGUA_CODES.has(m.code) ? reguaGestora.name : NATHALIA_NAME,
           row.priority_band || 'P2',
           dedupKey,
         ]
@@ -991,6 +995,8 @@ async function advanceReconectaAfterTask(task, outcomeText = '') {
 
   let scheduled = 0;
   const isD7 = String(task.task_type || '').includes('d7');
+  const ownerEmail = task.assigned_to || NATHALIA_EMAIL;
+  const ownerName = task.assigned_to ? (task.assigned_name || task.assigned_to) : NATHALIA_NAME;
   if (normOutcome.includes('sem_resposta') || normOutcome.includes('sem resposta')) {
     if (!isD7) {
       // D0 sem resposta -> agenda D+7
@@ -1000,7 +1006,7 @@ async function advanceReconectaAfterTask(task, outcomeText = '') {
         `INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, channel, template_id, title, due_date, assigned_to, assigned_name, priority, status, dedup_key)
          VALUES ($1,$2,'reconecta_d7','reconecta','Operação Reconecta','whatsapp','tpl_reconecta_sem_resposta',$3,$4,$5,$6,'P2','pendente',$7)
          ON CONFLICT (dedup_key) DO NOTHING`,
-        [d7Id, task.customer_id, `Reconecta D+7 (2ª tentativa) — ${task.title}`, d7Due, NATHALIA_EMAIL, NATHALIA_NAME, `reconecta_d7:${task.customer_id}:${d7Due.slice(0, 7)}`]
+        [d7Id, task.customer_id, `Reconecta D+7 (2ª tentativa) — ${task.title}`, d7Due, ownerEmail, ownerName, `reconecta_d7:${task.customer_id}:${d7Due.slice(0, 7)}`]
       );
       if (r.rowCount > 0) scheduled++;
     } else {
@@ -1024,7 +1030,7 @@ async function advanceReconectaAfterTask(task, outcomeText = '') {
         `INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, channel, title, due_date, assigned_to, assigned_name, priority, status, dedup_key)
          VALUES ($1,$2,$3,'reconecta','Operação Reconecta','whatsapp',$4,$5,$6,$7,'P2','pendente',$8)
          ON CONFLICT (dedup_key) DO NOTHING`,
-        [sId, task.customer_id, `reconecta_d${stepDays}`, `Reconecta D+${stepDays} (Acompanhamento) — ${task.title}`, due, NATHALIA_EMAIL, NATHALIA_NAME, `reconecta_d${stepDays}:${task.customer_id}:${due.slice(0, 7)}`]
+        [sId, task.customer_id, `reconecta_d${stepDays}`, `Reconecta D+${stepDays} (Acompanhamento) — ${task.title}`, due, ownerEmail, ownerName, `reconecta_d${stepDays}:${task.customer_id}:${due.slice(0, 7)}`]
       );
       if (r.rowCount > 0) scheduled++;
     }
@@ -1238,13 +1244,16 @@ async function createTask({
   return created;
 }
 
-async function listTasks({ status = 'fila_ativa', priority = 'all', category = 'all', assignedTo = '', includeOpenAssistencia = false, limit = 100 } = {}) {
+const TODAY_BR_SQL = "(NOW() AT TIME ZONE 'America/Sao_Paulo')::date";
+
+async function listTasks({ status = 'fila_ativa', priority = 'all', category = 'all', assignedTo = '', includeOpenAssistencia = false, limit = 100,
+  due = 'all', search = '', campaign = 'all' } = {}) {
   if (!crmPool) return [];
   const params = [];
   let where = 'WHERE 1=1';
 
   if (status === 'fila_ativa') {
-    where += ` AND t.status IN ('pendente', 'aguardando_resposta')`;
+    where += ` AND t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')`;
   } else if (status && status !== 'all') {
     params.push(status);
     where += ` AND t.status = $${params.length}`;
@@ -1253,9 +1262,33 @@ async function listTasks({ status = 'fila_ativa', priority = 'all', category = '
     params.push(priority.toUpperCase());
     where += ` AND t.priority = $${params.length}`;
   }
-  if (category && category !== 'all') {
+  if (category === 'interno') {
+    where += ` AND t.channel = 'interno'`;
+  } else if (category === 'contato') {
+    where += ` AND COALESCE(t.channel, '') <> 'interno'`;
+  } else if (category && category !== 'all') {
     params.push(category);
     where += ` AND t.task_category = $${params.length}`;
+  }
+  // Vencimento (Plano Diretor 08: hoje, atrasadas, futuras)
+  if (due === 'hoje') where += ` AND t.due_date = ${TODAY_BR_SQL}`;
+  else if (due === 'atrasadas') where += ` AND t.due_date < ${TODAY_BR_SQL}`;
+  else if (due === 'futuras') where += ` AND t.due_date > ${TODAY_BR_SQL}`;
+  else if (due === 'semana') where += ` AND t.due_date BETWEEN ${TODAY_BR_SQL} AND ${TODAY_BR_SQL} + 7`;
+  if (campaign && campaign !== 'all') {
+    params.push(campaign);
+    where += ` AND t.campaign = $${params.length}`;
+  }
+  if (search && String(search).trim()) {
+    params.push(`%${String(search).trim()}%`);
+    const textIdx = params.length;
+    const digits = String(search).replace(/[^0-9]/g, '');
+    let cond = `c.name ILIKE $${textIdx} OR t.title ILIKE $${textIdx}`;
+    if (digits.length >= 4) {
+      params.push(`%${digits}%`);
+      cond += ` OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${params.length}`;
+    }
+    where += ` AND (${cond})`;
   }
   if (assignedTo && assignedTo !== 'all') {
     params.push(String(assignedTo).trim().toLowerCase());
@@ -1290,7 +1323,9 @@ async function listTasks({ status = 'fila_ativa', priority = 'all', category = '
      LEFT JOIN crm_orders o ON o.id = t.order_id
      ${where}
      ORDER BY
-       CASE t.status WHEN 'pendente' THEN 0 WHEN 'aguardando_resposta' THEN 1 WHEN 'concluida' THEN 2 ELSE 3 END ASC,
+       CASE WHEN t.status IN ('concluida', 'cancelada') THEN 2 WHEN t.status = 'aguardando_resposta' THEN 1 ELSE 0 END ASC,
+       -- Plano Diretor 08: pendências críticas (P0) e atrasos antes das demais
+       CASE WHEN t.status NOT IN ('concluida', 'cancelada') AND (t.priority = 'P0' OR t.due_date < ${TODAY_BR_SQL}) THEN 0 ELSE 1 END ASC,
        CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END ASC,
        t.due_date ASC,
        t.completed_at DESC NULLS LAST,
@@ -1327,11 +1362,11 @@ async function getTaskSummary({ assignedTo = '', includeOpenAssistencia = false 
   }
   const res = await crmPool.query(
     `SELECT
-      COUNT(*) FILTER (WHERE status = 'pendente') AS pendentes,
+      COUNT(*) FILTER (WHERE status IN ('pendente', 'em_andamento', 'reagendada')) AS pendentes,
       COUNT(*) FILTER (WHERE status = 'aguardando_resposta') AS aguardando_resposta,
-      COUNT(*) FILTER (WHERE status IN ('pendente', 'aguardando_resposta') AND due_date < CURRENT_DATE) AS atrasadas,
-      COUNT(*) FILTER (WHERE status IN ('pendente', 'aguardando_resposta') AND priority = 'P0') AS p0_abertas,
-      COUNT(*) FILTER (WHERE status = 'concluida' AND completed_at::date = CURRENT_DATE) AS concluidas_hoje,
+      COUNT(*) FILTER (WHERE status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada') AND due_date < ${TODAY_BR_SQL}) AS atrasadas,
+      COUNT(*) FILTER (WHERE status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada') AND priority = 'P0') AS p0_abertas,
+      COUNT(*) FILTER (WHERE status = 'concluida' AND (completed_at AT TIME ZONE 'America/Sao_Paulo')::date = ${TODAY_BR_SQL}) AS concluidas_hoje,
       COUNT(*) FILTER (WHERE status = 'concluida') AS concluidas_total
     FROM crm_tasks ${where}`,
     params
@@ -1353,11 +1388,12 @@ async function getTaskSummary({ assignedTo = '', includeOpenAssistencia = false 
 const dashboardOverviewCache = new Map();
 
 /** Filtros dos indicadores (Plano Diretor, seção 10): período, modalidade e fornecedor. */
-function normalizeOverviewFilters({ from = null, to = null, modality = null, supplier = null } = {}) {
+function normalizeOverviewFilters({ from = null, to = null, modality = null, supplier = null, owner = null } = {}) {
   const d = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
   const mod = ['distribuicao', 'representacao'].includes(modality) ? modality : null;
   const sup = supplier && String(supplier).trim() ? String(supplier).trim().slice(0, 120) : null;
-  return { from: d(from), to: d(to), modality: mod, supplier: sup };
+  const own = owner && String(owner).trim() ? String(owner).trim().toLowerCase().slice(0, 160) : null;
+  return { from: d(from), to: d(to), modality: mod, supplier: sup, owner: own };
 }
 
 async function getDashboardOverview({ isAdmin = false, userEmail = '', filters: rawFilters = {} } = {}) {
@@ -1368,7 +1404,7 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '', filters: 
         AND ($1::date IS NULL OR order_date >= $1::date) AND ($2::date IS NULL OR order_date <= $2::date)
         AND ($3::text IS NULL OR origin = $3::text) AND ($4::text IS NULL OR COALESCE(NULLIF(supplier, ''), 'Athena') = $4::text)`;
   const fp = [filters.from, filters.to, filters.modality, filters.supplier];
-  const cacheKey = `${isAdmin ? 'admin' : `member:${String(userEmail || '').toLowerCase()}`}:${fp.join('|')}`;
+  const cacheKey = `${isAdmin ? 'admin' : `member:${String(userEmail || '').toLowerCase()}`}:${fp.join('|')}|${filters.owner || ''}`;
   const cached = dashboardOverviewCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 60000) {
     return cached.data;
@@ -1568,12 +1604,14 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0, filters = {} } = {}
        AND ($1::date IS NULL OR ${a}.order_date >= $1::date) AND ($2::date IS NULL OR ${a}.order_date <= $2::date)
        AND ($3::text IS NULL OR ${a}.origin = $3::text) AND ($4::text IS NULL OR COALESCE(NULLIF(${a}.supplier, ''), 'Athena') = $4::text)`;
   const OPPF = `($5::text IS NULL OR funnel_slug = $5::text)`;
+  const own = f.owner;
   const PERIOD = (col) => `($1::date IS NULL OR ${col} >= $1::date) AND ($2::date IS NULL OR ${col} < $2::date + 1)`;
   const OPEN = "('pendente','em_andamento','aguardando_resposta','reagendada')";
   const [conv, react, origin, demand, demandList, demandByOwner, aNoContact, oppDue, quotesStale, issues, mapped] = await Promise.all([
     crmPool.query(`SELECT COUNT(*) FILTER (WHERE status = 'ganha')::int AS won, COUNT(*) FILTER (WHERE status = 'perdida')::int AS lost
                      FROM crm_opportunities
-                    WHERE ${OPPF} AND ${PERIOD('COALESCE(closed_at, updated_at)')} AND ($3::text IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)`, P),
+                    WHERE ${OPPF} AND ${PERIOD('COALESCE(closed_at, updated_at)')} AND ($3::text IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)
+                      AND ($6::text IS NULL OR LOWER(COALESCE(assigned_to, '')) = $6::text)`, [...P, own]),
     // Reativados: compradores antigos (90+ dias sem comprar antes da 1ª abordagem da Reconecta) que voltaram a comprar
     crmPool.query(`
       WITH ap AS (SELECT customer_id, MIN(created_at)::date AS first_at FROM crm_tasks WHERE task_category = 'reconecta' GROUP BY 1),
@@ -1597,15 +1635,18 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0, filters = {} } = {}
          AND ($5::text IS NULL OR TRUE)`, P),
     crmPool.query(`SELECT COUNT(*)::int AS open, COALESCE(SUM(quantity), 0) AS quantity, COALESCE(SUM(estimated_value), 0) AS value,
                           COUNT(*) FILTER (WHERE estimated_value IS NULL)::int AS without_value
-                     FROM crm_opportunities WHERE status = 'aberta' AND ($1::text IS NULL OR funnel_slug = $1::text)`, [slug]),
+                     FROM crm_opportunities WHERE status = 'aberta' AND ($1::text IS NULL OR funnel_slug = $1::text)
+                      AND ($2::text IS NULL OR LOWER(COALESCE(assigned_to, '')) = $2::text)`, [slug, own]),
     crmPool.query(`SELECT op.id, op.desired_product, op.quantity, op.expected_date, op.estimated_value, op.assigned_name, op.lead_id,
                           c.id AS customer_id, c.name AS customer_name
                      FROM crm_opportunities op JOIN crm_customers c ON c.id = op.customer_id
                     WHERE op.status = 'aberta' AND ($1::text IS NULL OR op.funnel_slug = $1::text)
-                    ORDER BY op.expected_date ASC NULLS LAST, op.created_at DESC LIMIT 8`, [slug]),
+                      AND ($2::text IS NULL OR LOWER(COALESCE(op.assigned_to, '')) = $2::text)
+                    ORDER BY op.expected_date ASC NULLS LAST, op.created_at DESC LIMIT 8`, [slug, own]),
     crmPool.query(`SELECT COALESCE(NULLIF(assigned_name, ''), assigned_to, 'Sem responsável') AS owner, COUNT(*)::int AS open,
                           COALESCE(SUM(estimated_value), 0) AS value
-                     FROM crm_opportunities WHERE status = 'aberta' AND ($1::text IS NULL OR funnel_slug = $1::text) GROUP BY 1 ORDER BY 2 DESC`, [slug]),
+                     FROM crm_opportunities WHERE status = 'aberta' AND ($1::text IS NULL OR funnel_slug = $1::text)
+                      AND ($2::text IS NULL OR LOWER(COALESCE(assigned_to, '')) = $2::text) GROUP BY 1 ORDER BY 2 DESC`, [slug, own]),
     crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_customers c
                     WHERE c.abc_class = 'A' AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
                       AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
@@ -1621,6 +1662,22 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0, filters = {} } = {}
       ? crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_opportunities WHERE ${PERIOD('created_at')} AND ${OPPF} AND ($3::text IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)`, P)
       : crmPool.query(`SELECT COUNT(*)::int AS n FROM crm_opportunities WHERE created_at >= date_trunc('month', NOW()) AND ($1::text IS NULL OR funnel_slug = $1::text)`, [slug]),
   ]);
+  // Execução operacional (Plano Diretor 10): previstas, concluídas, atrasadas e respostas, no período (padrão: mês atual)
+  const hasPeriod = Boolean(f.from || f.to);
+  const EXP = (col) => (hasPeriod ? PERIOD(col) : `${col} >= date_trunc('month', (NOW() AT TIME ZONE 'America/Sao_Paulo'))`);
+  const { rows: [ex] } = await crmPool.query(`
+    SELECT COUNT(*) FILTER (WHERE ${EXP('due_date')} AND status <> 'cancelada')::int AS planned,
+           COUNT(*) FILTER (WHERE status = 'concluida' AND ${EXP("(completed_at AT TIME ZONE 'America/Sao_Paulo')::date")})::int AS completed,
+           COUNT(*) FILTER (WHERE status IN ${OPEN} AND due_date < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)::int AS overdue,
+           COUNT(*) FILTER (WHERE status = 'concluida' AND COALESCE(channel, '') <> 'interno'
+                             AND ${EXP("(completed_at AT TIME ZONE 'America/Sao_Paulo')::date")})::int AS contacts,
+           COUNT(*) FILTER (WHERE status = 'concluida' AND COALESCE(channel, '') <> 'interno'
+                             AND ${EXP("(completed_at AT TIME ZONE 'America/Sao_Paulo')::date")}
+                             AND outcome IS NOT NULL AND outcome !~* '^(sem resposta|adiada|cancelad|conciliad)')::int AS responses
+      FROM crm_tasks
+     WHERE ($6::text IS NULL OR LOWER(COALESCE(assigned_to, '')) = $6::text)
+       AND ($3::text IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE) AND ($5::text IS NULL OR TRUE)
+       AND ($1::date IS NULL OR TRUE) AND ($2::date IS NULL OR TRUE)`, [...P, own]);
   const c = conv.rows[0];
   const closed = c.won + c.lost;
   let syncHealth = null;
@@ -1638,22 +1695,31 @@ async function getPlanoDiretorIndicators({ overdueTasks = 0, filters = {} } = {}
       items: demandList.rows.map((x) => ({ ...x, quantity: Number(x.quantity), estimated_value: x.estimated_value == null ? null : Number(x.estimated_value) })),
       byOwner: demandByOwner.rows.map((x) => ({ owner: x.owner, open: x.open, value: Number(x.value) })),
     },
+    execution: {
+      planned: ex.planned, completed: ex.completed, overdue: ex.overdue, contacts: ex.contacts, responses: ex.responses,
+      responseRate: ex.contacts ? Math.round((100 * ex.responses) / ex.contacts) : null,
+      openIssues: issues.rows[0].n,
+      label: hasPeriod ? 'no período' : 'no mês',
+    },
     needsMappedThisMonth: mapped.rows[0].n,
     needsMappedLabel: (f.from || f.to) ? 'no período' : 'no mês',
     alerts: [
-      { key: 'clientes_a_sem_contato', label: 'Clientes Curva A sem contato previsto', count: aNoContact.rows[0].n, route: '/clientes' },
+      { key: 'clientes_a_sem_contato', label: 'Clientes Curva A sem contato previsto', count: aNoContact.rows[0].n, route: '/clientes', preset: { abcFilter: 'A' } },
       { key: 'oportunidades_proximas', label: 'Oportunidades com data desejada nos próximos 7 dias', count: oppDue.rows[0].soon, route: '/funis' },
       { key: 'oportunidades_vencidas', label: 'Oportunidades com data desejada já passada', count: oppDue.rows[0].past, route: '/funis' },
       { key: 'orcamentos_sem_retorno', label: 'Orçamentos/propostas sem retorno há 7+ dias', count: quotesStale.rows[0].n, route: '/funis' },
-      { key: 'pendencias_abertas', label: 'Pendências de atendimento abertas', count: issues.rows[0].n, route: '/tarefas' },
-      { key: 'tarefas_vencidas', label: 'Tarefas vencidas', count: overdueTasks, route: '/tarefas' },
+      { key: 'pendencias_abertas', label: 'Pendências de atendimento abertas', count: issues.rows[0].n, route: '/tarefas', preset: { priorityFilter: 'P0' } },
+      { key: 'tarefas_vencidas', label: 'Tarefas vencidas', count: overdueTasks, route: '/tarefas', preset: { dueFilter: 'atrasadas' } },
       { key: 'falha_sincronizacao', label: syncHealth?.last_error ? `Falha na sincronização do Omie: ${syncHealth.last_error}` : 'Falhas de sincronização do Omie',
         count: syncHealth?.last_error ? 1 : 0, route: null },
     ],
   };
 }
 
-async function updateTask(id, { status, outcome, result_type, script_sent, next_action, due_date, assigned_to, assigned_name, claimOnly = false } = {}, actorName = 'Equipe CRM') {
+async function updateTask(id, { status, outcome, result_type, script_sent, next_action, due_date, assigned_to, assigned_name, claimOnly = false, follow_up_date = null } = {}, actorName = 'Equipe CRM') {
+  if (follow_up_date && !String(next_action || '').trim()) {
+    throw new Error('Informe a próxima ação para agendar o próximo contato.');
+  }
   if (!crmPool) throw new Error('Banco CRM indisponível');
   if (script_sent) {
     const missing = findMissingTemplateVars(script_sent);
@@ -1775,6 +1841,20 @@ async function updateTask(id, { status, outcome, result_type, script_sent, next_
 
   if (status === 'concluida' && task.task_category === 'reconecta') {
     await advanceReconectaAfterTask(task, result_type || outcome || '').catch(() => {});
+  }
+
+  // Próxima ação com data (Plano Diretor 08): vira tarefa do mesmo responsável, ligada ao mesmo cliente
+  if (status === 'concluida' && follow_up_date && /^\d{4}-\d{2}-\d{2}$/.test(String(follow_up_date)) && task.customer_id) {
+    await crmPool.query(
+      `INSERT INTO crm_tasks (id, customer_id, order_id, opportunity_id, task_type, task_category, campaign, channel, title, due_date,
+                              assigned_to, assigned_name, priority, status, next_action, dedup_key)
+       VALUES ($1,$2,$3,$4,'proxima_acao','contato',$5,$6,$7,$8,$9,$10,$11,'pendente',$12,$13)
+       ON CONFLICT (dedup_key) DO NOTHING`,
+      [`tsk_${crypto.randomBytes(6).toString('hex')}`, task.customer_id, task.order_id || null, task.opportunity_id || null,
+        task.campaign || null, task.channel === 'interno' ? 'interno' : 'whatsapp',
+        String(next_action).trim().slice(0, 200), String(follow_up_date), task.assigned_to, task.assigned_name,
+        task.priority === 'P0' ? 'P1' : (task.priority || 'P2'), String(next_action).trim(), `proxima_acao:${task.id}`]
+    ).catch((e) => console.warn('[CRM] próxima ação não agendada:', e.message));
   }
 
   // Se concluir tarefa de instalação/montagem direto pela Central de Tarefas, sincroniza o chamado do setor e libera pós-instalação (+1d)
@@ -2128,7 +2208,7 @@ async function syncOpportunityFromLead(leadId, { won = false, lost = false, reas
   const status = won ? 'ganha' : lost ? 'perdida' : 'aberta';
   const { rows: [opp] } = await crmPool.query(
     `UPDATE crm_opportunities
-        SET status = $2::text, loss_reason = CASE WHEN $2::text = 'perdida' THEN COALESCE($3::text, loss_reason) ELSE loss_reason END,
+        SET status = $2::text, stage = COALESCE((SELECT stage_id FROM crm_leads WHERE id = $1), stage), loss_reason = CASE WHEN $2::text = 'perdida' THEN COALESCE($3::text, loss_reason) ELSE loss_reason END,
             closed_at = CASE WHEN $2::text = 'aberta' THEN NULL ELSE COALESCE(closed_at, NOW()) END, updated_at = NOW()
       WHERE lead_id = $1 RETURNING id`,
     [leadId, status, reason]
@@ -2401,47 +2481,6 @@ async function linkOrderToOmieByNumber(orderId, omieRef) {
   return { items: savedItems, omieOrderNumber: omieNum, source: 'omie_linked' };
 }
 
-async function getCrossSellRecommendations(customerId) {
-  if (!crmPool || !customerId) return [];
-  const res = await crmPool.query(
-    'SELECT id, name, category, equipments, commercial_origin, abc_class FROM crm_customers WHERE id = $1',
-    [customerId]
-  );
-  const cust = res.rows[0];
-  if (!cust) return [];
-
-  const eqList = Array.isArray(cust.equipments) ? cust.equipments : [];
-  const eqText = eqList
-    .map((e) => (typeof e === 'string' ? e : `${e?.type || ''} ${e?.model || ''}`))
-    .join(' ')
-    .toLowerCase();
-
-  const suggestions = [];
-  const has = (kw) => eqText.includes(kw);
-
-  if (has('elevador') && !has('alinhamento') && !has('alinhador')) {
-    suggestions.push({ product: 'Alinhador 3D / Rampa de Alinhamento (Mahovi)', reason: 'Oficina já possui elevador e pode expandir ticket médio com geometria.' });
-  }
-  if (has('scanner') && !has('atf') && !has('troca de fluido')) {
-    suggestions.push({ product: 'Máquina de Troca de Fluido de Câmbio (ATF)', reason: 'Oficina focada em diagnóstico eletrônico — alta sinergia com serviço de câmbio automático.' });
-  }
-  if (has('scanner') && !has('arrefecimento')) {
-    suggestions.push({ product: 'Máquina de Troca de Líquido de Arrefecimento', reason: 'Serviço recorrente de alta margem para clientes que já usam scanner.' });
-  }
-  if (!has('scanner') && (has('elevador') || String(cust.category || '').toLowerCase().includes('mec'))) {
-    suggestions.push({ product: 'Scanner Automotivo EAATA 90 / Thinkcar', reason: 'Equipamento essencial de entrada para diagnóstico completo na oficina.' });
-  }
-  if (!has('recuperadora') && !has('ar condicionado')) {
-    suggestions.push({ product: 'Recuperadora de Gás Ar-Condicionado', reason: 'Nova linha de receita recorrente sazonal com retorno rápido.' });
-  }
-  if (cust.commercial_origin !== 'distribuicao' && cust.commercial_origin !== 'ambos') {
-    suggestions.push({ product: 'Linha Sigma Tools & Químicos SGT Chemicals', reason: 'Cliente ainda não compra distribuição — excelente porta de entrada para recompra mensal.' });
-  }
-  if (suggestions.length === 0) {
-    suggestions.push({ product: 'Revisão de Parque + Reposição Sigma Tools / Insumos', reason: 'Oficina já bem equipada — focar em insumos recorrentes e atualização tecnológica.' });
-  }
-  return suggestions.slice(0, 4);
-}
 
 module.exports = {
   DEFAULT_TEMPLATES,
@@ -2479,7 +2518,6 @@ module.exports = {
   autoCompleteTasksFromOutgoingMessages,
   getOrFetchOrderItemsFromOmie,
   linkOrderToOmieByNumber,
-  getCrossSellRecommendations,
   createHandoffOpportunity,
   listOpportunities,
 };

@@ -145,6 +145,7 @@ export default function CustomersView() {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [recencyFilter, setRecencyFilter] = useState('all');
   const [frequencyFilter, setFrequencyFilter] = useState('all');
+  const [needFilter, setNeedFilter] = useState('all');
   const [acquisitionOriginFilter, setAcquisitionOriginFilter] = useState('all');
 
   // Aplica preset vindo do Painel Executivo (ex.: Carteira em risco >90d, Distribuição, Representação, Curva A, Origem)
@@ -157,6 +158,7 @@ export default function CustomersView() {
       if (preset.abcFilter) setAbcFilter(preset.abcFilter);
       if (preset.originFilter) setOriginFilter(preset.originFilter);
       if (preset.recencyFilter) setRecencyFilter(preset.recencyFilter);
+      if (preset.needFilter) setNeedFilter(preset.needFilter);
       if (preset.acquisitionOriginFilter) setAcquisitionOriginFilter(preset.acquisitionOriginFilter);
       if (preset.sortBy) setSortBy(preset.sortBy);
       setCurrentPage(1);
@@ -362,6 +364,7 @@ export default function CustomersView() {
       if (priorityFilter !== 'all') params.append('priorityBand', priorityFilter);
       if (recencyFilter !== 'all') params.append('recencyBand', recencyFilter);
       if (frequencyFilter !== 'all') params.append('frequencyType', frequencyFilter);
+      if (needFilter !== 'all') params.append('needType', needFilter);
       if (acquisitionOriginFilter !== 'all') params.append('acquisitionOrigin', acquisitionOriginFilter);
       if (sortBy) params.append('sortBy', sortBy);
       if (equipmentFilters.length > 0) params.append('equipmentFilters', JSON.stringify(equipmentFilters));
@@ -384,7 +387,7 @@ export default function CustomersView() {
 
   useEffect(() => {
     loadCustomers();
-  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, frequencyFilter, acquisitionOriginFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
+  }, [selectedCategory, selectedStage, inactivityFilter, abcFilter, originFilter, priorityFilter, recencyFilter, frequencyFilter, needFilter, acquisitionOriginFilter, debouncedSearch, sortBy, currentPage, pageSize, equipmentFilters]);
 
   // Filtragem responsiva instantânea em memória e ordenação flexível
   const filteredCustomers = useMemo(() => {
@@ -684,7 +687,7 @@ export default function CustomersView() {
 
         {/* Filtros de Categoria & Status (mantém sempre acessíveis; na Tabela evita ficar preso sem limpar) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-          {(abcFilter !== 'all' || originFilter !== 'all' || priorityFilter !== 'all' || recencyFilter !== 'all' || frequencyFilter !== 'all' || acquisitionOriginFilter !== 'all' || cityFilter !== 'all' || selectedCategory !== 'all' || selectedStage !== 'all' || inactivityFilter !== 'all') && (
+          {(abcFilter !== 'all' || originFilter !== 'all' || priorityFilter !== 'all' || recencyFilter !== 'all' || frequencyFilter !== 'all' || needFilter !== 'all' || acquisitionOriginFilter !== 'all' || cityFilter !== 'all' || selectedCategory !== 'all' || selectedStage !== 'all' || inactivityFilter !== 'all') && (
             <button
               type="button"
               onClick={() => {
@@ -693,6 +696,7 @@ export default function CustomersView() {
                 setPriorityFilter('all');
                 setRecencyFilter('all');
                 setFrequencyFilter('all');
+                setNeedFilter('all');
                 setAcquisitionOriginFilter('all');
                 setCityFilter('all');
                 setSelectedCategory('all');
@@ -799,6 +803,20 @@ export default function CustomersView() {
               <option value="all">Frequência</option>
               <option value="recorrente">Recorrente (2+)</option>
               <option value="unica">Compra única (1)</option>
+            </select>
+            <select
+              value={needFilter}
+              onChange={(e) => { setNeedFilter(e.target.value); setCurrentPage(1); }}
+              aria-label="Necessidade"
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                needFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Necessidade</option>
+              <option value="com_necessidade">Com necessidade em aberto</option>
+              <option value="sem_necessidade">Sem necessidade mapeada</option>
             </select>
             <select
               value={acquisitionOriginFilter}
@@ -914,6 +932,20 @@ export default function CustomersView() {
               <option value="all">Frequência</option>
               <option value="recorrente">Recorrente (2+)</option>
               <option value="unica">Compra única (1)</option>
+            </select>
+            <select
+              value={needFilter}
+              onChange={(e) => { setNeedFilter(e.target.value); setCurrentPage(1); }}
+              aria-label="Necessidade"
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition outline-none cursor-pointer ${
+                needFilter !== 'all'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-500'
+                  : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+              }`}
+            >
+              <option value="all">Necessidade</option>
+              <option value="com_necessidade">Com necessidade em aberto</option>
+              <option value="sem_necessidade">Sem necessidade mapeada</option>
             </select>
             <select
               value={acquisitionOriginFilter}

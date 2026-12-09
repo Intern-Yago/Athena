@@ -494,7 +494,17 @@ async function reorderStages(funnelId, stageIds) {
 
 async function listLeads({ funnelId, stageId, search = '', ra = '' } = {}) {
   if (crmPool) {
-    let query = 'SELECT * FROM crm_leads WHERE 1=1';
+    // Próxima tarefa aberta do card: da oportunidade ligada a ele ou, se o card é de um cliente, do cliente
+    let query = `SELECT l.*, (
+        SELECT json_build_object('title', t.title, 'due_date', t.due_date, 'assigned_name', COALESCE(NULLIF(t.assigned_name, ''), t.assigned_to))
+          FROM crm_tasks t
+         WHERE t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+           AND (t.opportunity_id IN (SELECT op.id FROM crm_opportunities op WHERE op.lead_id = l.id)
+                OR (l.customer_id IS NOT NULL AND t.customer_id = l.customer_id))
+         ORDER BY t.due_date ASC
+         LIMIT 1
+      ) AS next_task
+      FROM crm_leads l WHERE 1=1`;
     const params = [];
 
     if (funnelId) {
@@ -1248,7 +1258,7 @@ async function triggerOmieEquipmentBatchSync() {
 async function listCustomers({
   search = '', category = '', stage = '', inactivityStatus = 'all', sortBy = 'name_asc',
   page = 1, limit = 50, equipmentFilters = null,
-  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = '', frequencyType = '', acquisitionOrigin = ''
+  abcClass = '', commercialOrigin = '', priorityBand = '', relationshipType = '', recencyBand = '', frequencyType = '', acquisitionOrigin = '', needType = ''
 } = {}) {
   const p = Math.max(1, parseInt(page, 10) || 1);
   const l = Math.min(1000, Math.max(1, parseInt(limit, 10) || 50));
@@ -1301,6 +1311,12 @@ async function listCustomers({
       else if (recencyBand === '181-365') where += ` AND rfv_r_days > 180 AND rfv_r_days <= 365`;
       else if (recencyBand === '366+') where += ` AND rfv_r_days >= 366`;
       else if (recencyBand === '90+') where += ` AND rfv_r_days > 90`;
+    }
+    // Necessidade mapeada (Plano Diretor 08: filtro combinado por necessidade)
+    if (needType === 'com_necessidade') {
+      where += ` AND EXISTS (SELECT 1 FROM crm_opportunities op WHERE op.customer_id = crm_customers.id AND op.status = 'aberta')`;
+    } else if (needType === 'sem_necessidade') {
+      where += ` AND NOT EXISTS (SELECT 1 FROM crm_opportunities op WHERE op.customer_id = crm_customers.id AND op.status = 'aberta')`;
     }
     if (frequencyType && frequencyType !== 'all') {
       if (frequencyType === 'unica') where += ` AND rfv_f_count = 1`;

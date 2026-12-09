@@ -126,6 +126,27 @@ export function KanbanLeadCard({
         )}
       </div>
 
+      {/* Responsável e próxima tarefa (Plano Diretor 08: responsável, próxima tarefa e situação no Kanban) */}
+      {(lead.next_task || lead.assigned_to) && (() => {
+        const nt = lead.next_task;
+        const owner = nt?.assigned_name || lead.assigned_to;
+        const today = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // Brasília
+        const due = nt?.due_date ? String(nt.due_date).slice(0, 10) : null;
+        const late = due && due < today;
+        return (
+          <div className="text-[11px] leading-snug space-y-0.5">
+            {owner && (
+              <p className="text-slate-400 truncate">Responsável: <span className={isDark ? 'text-slate-200' : 'text-slate-700'}>{owner}</span></p>
+            )}
+            <p className={`truncate ${late ? 'text-rose-400' : 'text-slate-400'}`} title={nt?.title || ''}>
+              {nt
+                ? `Próxima: ${nt.title}${due ? ` · ${due.split('-').reverse().slice(0, 2).join('/')}${late ? ' (atrasada)' : ''}` : ''}`
+                : 'Sem próxima tarefa'}
+            </p>
+          </div>
+        );
+      })()}
+
       {/* Notes preview */}
       {lead.notes && (() => {
         const blocks = lead.notes.split(/\n\s*---\s*\n/).filter(Boolean);

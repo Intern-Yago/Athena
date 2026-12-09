@@ -3,6 +3,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { crmApiFetch } from '../utils/api';
 import CustomerInactivityModal from './CustomerInactivityModal';
+import CustomerRelationshipTab from './CustomerRelationshipTab';
 import { 
   ArrowLeft, 
   User, 
@@ -794,6 +795,7 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
         {[
           { id: 'ficha', label: 'Ficha Cadastral', icon: FileText },
           { id: 'compras', label: `Compras (${ordersSummary?.totals?.ordersCount || 0})`, icon: ShoppingBag },
+          { id: 'posvenda', label: 'Pós-venda & Necessidades', icon: History },
           { id: 'filiais', label: `Filiais & Unidades (${branches.length})`, icon: MapPin },
           { id: 'equipamentos', label: `Equipamentos (${equipments.length})`, icon: Wrench },
           { id: 'familia', label: 'Perfil Pessoal & Família', icon: Heart },
@@ -1178,6 +1180,10 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
           {/* -------------------------------------------------------- */}
           {/* ABA 2: FILIAIS & UNIDADES                                */}
           {/* -------------------------------------------------------- */}
+          {activeTab === 'posvenda' && (
+            <CustomerRelationshipTab customerId={currentCustomer?.id || customer?.id} isDark={isDark} />
+          )}
+
           {activeTab === 'compras' && (
             <div className="space-y-5">
               {loadingOrders ? (

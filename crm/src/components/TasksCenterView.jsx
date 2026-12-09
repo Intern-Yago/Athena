@@ -53,6 +53,20 @@ export default function TasksCenterView() {
     } catch (_) {}
     return 'fila_ativa';
   });
+  const [dueFilter, setDueFilter] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('athena_crm_tasks_preset');
+      if (raw) return JSON.parse(raw).dueFilter || 'all';
+    } catch (_) {}
+    return 'all';
+  });
+  const [campaignFilter, setCampaignFilter] = useState('all');
+  const [searchText, setSearchText] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setSearchQuery(searchText.trim()), 350);
+    return () => clearTimeout(t);
+  }, [searchText]);
   const [priorityFilter, setPriorityFilter] = useState(() => {
     try {
       const raw = sessionStorage.getItem('athena_crm_tasks_preset');
@@ -97,6 +111,8 @@ export default function TasksCenterView() {
   const [completingTask, setCompletingTask] = useState(null);
   const [completeResultType, setCompleteResultType] = useState('respondeu');
   const [completeNotes, setCompleteNotes] = useState('');
+  const [completeNextAction, setCompleteNextAction] = useState('');
+  const [completeNextDate, setCompleteNextDate] = useState('');
   const [openIssues, setOpenIssues] = useState([]);
   const [resolvingIssueId, setResolvingIssueId] = useState(null);
   const [issueResolutionText, setIssueResolutionText] = useState('');
@@ -119,6 +135,9 @@ export default function TasksCenterView() {
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (priorityFilter !== 'all') params.append('priority', priorityFilter);
       if (categoryFilter !== 'all') params.append('category', categoryFilter);
+      if (dueFilter !== 'all') params.append('due', dueFilter);
+      if (campaignFilter !== 'all') params.append('campaign', campaignFilter);
+      if (searchQuery) params.append('search', searchQuery);
       if (isManager && assignedFilter !== 'all') params.append('assignedTo', assignedFilter);
 
       const sumParams = new URLSearchParams();
@@ -159,7 +178,7 @@ export default function TasksCenterView() {
     } finally {
       setLoading(false);
     }
-  }, [API_BASE_URL, getAuthHeaders, statusFilter, priorityFilter, categoryFilter, assignedFilter, isManager]);
+  }, [API_BASE_URL, getAuthHeaders, statusFilter, priorityFilter, categoryFilter, dueFilter, campaignFilter, searchQuery, assignedFilter, isManager]);
 
   useEffect(() => {
     loadAll();
@@ -254,6 +273,8 @@ export default function TasksCenterView() {
       completeDialogRef.current.close();
     }
     setCompletingTask(null);
+    setCompleteNextAction('');
+    setCompleteNextDate('');
   };
 
   const handleConfirmCompleteTask = async (e) => {
@@ -282,6 +303,8 @@ export default function TasksCenterView() {
           status: 'concluida',
           result_type: completeResultType,
           outcome: outcomeSummary,
+          next_action: completeNextAction.trim() || undefined,
+          follow_up_date: completeNextDate || undefined,
           script_sent: completingTask.channel === 'whatsapp' ? editableScript : undefined,
         }),
       });
@@ -610,10 +633,46 @@ export default function TasksCenterView() {
               onChange={(e) => setCategoryFilter(e.target.value)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${cardBg}`}
             >
-              <option value="all">Todas origens</option>
+              <option value="all">Todos os tipos</option>
               <option value="reconecta">Operação Reconecta</option>
               <option value="regua">Régua 24h–365d</option>
+              <option value="comercial">Comercial / oportunidades</option>
+              <option value="contato">Só contato com cliente</option>
+              <option value="interno">Só acompanhamento interno</option>
             </select>
+            <select
+              value={dueFilter}
+              onChange={(e) => setDueFilter(e.target.value)}
+              aria-label="Vencimento"
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${cardBg}`}
+            >
+              <option value="all">Qualquer vencimento</option>
+              <option value="atrasadas">Atrasadas</option>
+              <option value="hoje">Vencem hoje</option>
+              <option value="semana">Próximos 7 dias</option>
+              <option value="futuras">Futuras</option>
+            </select>
+            <select
+              value={campaignFilter}
+              onChange={(e) => setCampaignFilter(e.target.value)}
+              aria-label="Campanha"
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${cardBg}`}
+            >
+              <option value="all">Todas as campanhas</option>
+              <option value="Operação Reconecta">Operação Reconecta</option>
+              <option value="Regua 24h-365d">Régua pós-venda</option>
+              <option value="Handoff pós-venda">Handoff pós-venda</option>
+              <option value="Tratativa de Pendência">Tratativa de pendência</option>
+              <option value="Retorno Pós-Pendência">Retorno pós-pendência</option>
+            </select>
+            <input
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Buscar cliente ou telefone"
+              aria-label="Buscar cliente"
+              className={`px-3 py-1.5 rounded-xl text-xs border min-w-[12rem] ${cardBg}`}
+            />
           </div>
 
           {tasks.length === 0 ? (
@@ -1861,6 +1920,30 @@ export default function TasksCenterView() {
               className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
             />
           </div>
+          {['respondeu', 'satisfeito'].includes(completeResultType) && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label className="sm:col-span-2 space-y-1 block">
+                <span className="text-xs font-bold block">Próxima ação {completeNextDate ? '*' : '(se houver)'}</span>
+                <input
+                  value={completeNextAction}
+                  required={Boolean(completeNextDate)}
+                  onChange={(e) => setCompleteNextAction(e.target.value)}
+                  placeholder="Ex.: enviar orçamento do macaco de transmissão"
+                  className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-xs font-bold block">Quando</span>
+                <input
+                  type="date"
+                  value={completeNextDate}
+                  onChange={(e) => setCompleteNextDate(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+                />
+              </label>
+              <p className={`sm:col-span-3 text-[11px] ${muted}`}>Com data, a próxima ação vira uma tarefa para o mesmo responsável.</p>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"

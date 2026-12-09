@@ -62,11 +62,11 @@ function suggestFor(p, rules) {
 }
 
 async function getCrossSellForCustomer(customerId) {
-  if (!crmPool || !customerId) return { blocked: null, suggestions: [] };
+  if (!crmPool || !customerId) return { blocked: null, suggestions: [], evoluiu: null };
   const { cross_sell_rules: rules } = await getSettings();
   const [parque, cust, issue] = await Promise.all([
     loadParque(customerId),
-    crmPool.query(`SELECT contact_preference FROM crm_customers WHERE id = $1`, [customerId]),
+    crmPool.query(`SELECT contact_preference, commercial_origin, rfv_f_count FROM crm_customers WHERE id = $1`, [customerId]),
     crmPool.query(`SELECT 1 FROM crm_interactions WHERE customer_id = $1 AND is_issue IS TRUE
                     AND COALESCE(issue_status, 'aberta') <> 'resolvida' LIMIT 1`, [customerId]),
   ]);
@@ -74,7 +74,14 @@ async function getCrossSellForCustomer(customerId) {
   let blocked = null;
   if (issue.rows.length) blocked = 'Pendência de atendimento aberta: resolver antes de ofertar.';
   else if (['nao_contatar', 'restrito'].includes(cust.rows[0]?.contact_preference)) blocked = 'Cliente não aceita ofertas.';
-  return { blocked, suggestions };
+  // Athena Evoluiu (Plano Diretor 03): apresentar a outra modalidade a quem só compra de uma delas
+  const origin = String(cust.rows[0]?.commercial_origin || '').toLowerCase();
+  let evoluiu = null;
+  if (Number(cust.rows[0]?.rfv_f_count || 0) > 0) {
+    if (origin === 'representacao') evoluiu = { oferta: 'Distribuição própria (Sigma Tools e Químicos SGT)', motivo: 'Compra só equipamentos da representação.' };
+    else if (origin === 'distribuicao') evoluiu = { oferta: 'Equipamentos da representação', motivo: 'Compra só da distribuição própria; oferecer conforme necessidade.' };
+  }
+  return { blocked, suggestions, evoluiu };
 }
 
 async function listCrossSell({ limit = 8 } = {}) {
@@ -112,3 +119,36 @@ async function listCrossSell({ limit = 8 } = {}) {
 }
 
 module.exports = { getCrossSellForCustomer, listCrossSell, _suggestFor: suggestFor, _norm: norm };
+
+/**
+ * Ficha resumida do cliente (Plano Diretor 04): próxima tarefa, tarefas abertas, pendências,
+ * última interação e oportunidades/necessidades, para a aba "Pós-venda & Necessidades".
+ */
+async function getCustomerRelationship(customerId) {
+  if (!crmPool || !customerId) return null;
+  const OPEN = "('pendente','em_andamento','aguardando_resposta','reagendada')";
+  const [tasks, issues, lastInt, opps, crossSell] = await Promise.all([
+    crmPool.query(`SELECT id, title, due_date, status, priority, task_category, COALESCE(NULLIF(assigned_name, ''), assigned_to) AS owner
+                     FROM crm_tasks WHERE customer_id = $1 AND status IN ${OPEN} ORDER BY due_date ASC LIMIT 10`, [customerId]),
+    crmPool.query(`SELECT id, summary, occurred_at, author_name FROM crm_interactions
+                    WHERE customer_id = $1 AND is_issue IS TRUE AND COALESCE(issue_status, 'aberta') <> 'resolvida'
+                    ORDER BY occurred_at DESC LIMIT 10`, [customerId]),
+    crmPool.query(`SELECT summary, occurred_at, author_name, channel FROM crm_interactions
+                    WHERE customer_id = $1 ORDER BY occurred_at DESC NULLS LAST LIMIT 1`, [customerId]),
+    crmPool.query(`SELECT id, desired_product, quantity, estimated_value, expected_date, status, origin, funnel_slug,
+                          COALESCE(NULLIF(assigned_name, ''), assigned_to) AS owner, loss_reason, context, created_at, closed_at
+                     FROM crm_opportunities WHERE customer_id = $1
+                    ORDER BY (status = 'aberta') DESC, created_at DESC LIMIT 20`, [customerId]),
+    getCrossSellForCustomer(customerId).catch(() => null),
+  ]);
+  return {
+    nextTask: tasks.rows[0] || null,
+    openTasks: tasks.rows,
+    openIssues: issues.rows,
+    lastInteraction: lastInt.rows[0] || null,
+    opportunities: opps.rows.map((o) => ({ ...o, quantity: Number(o.quantity || 0), estimated_value: o.estimated_value == null ? null : Number(o.estimated_value) })),
+    crossSell,
+  };
+}
+
+module.exports.getCustomerRelationship = getCustomerRelationship;

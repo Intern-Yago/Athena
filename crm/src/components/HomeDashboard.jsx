@@ -37,6 +37,8 @@ export default function HomeDashboard({
   const [customTo, setCustomTo] = useState('');
   const [modality, setModality] = useState('');
   const [supplier, setSupplier] = useState('');
+  const [owner, setOwner] = useState('');
+  const [team, setTeam] = useState([]);
 
   const r = String(userRole || user?.role || crmPermissions?.role || '').toLowerCase();
   const isAdmin = r === 'admin' || r === 'gestor';
@@ -70,6 +72,7 @@ export default function HomeDashboard({
     if (range.to) q.set('to', range.to);
     if (modality) q.set('modality', modality);
     if (supplier) q.set('supplier', supplier);
+    if (owner) q.set('owner', owner);
     fetch(`${API_BASE_URL}/crm/dashboard/overview?${q.toString()}`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((j) => {
@@ -77,13 +80,17 @@ export default function HomeDashboard({
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [API_BASE_URL, getAuthHeaders, range.from, range.to, modality, supplier]);
+  }, [API_BASE_URL, getAuthHeaders, range.from, range.to, modality, supplier, owner]);
 
   useEffect(() => {
     if (!isAdmin) return;
     fetch(`${API_BASE_URL}/crm/cross-sell?limit=6`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((j) => { if (j.success) setCrossSell(j.data); })
+      .catch(() => {});
+    fetch(`${API_BASE_URL}/crm/team`, { headers: getAuthHeaders() })
+      .then((res) => res.json())
+      .then((j) => { if (j.success && Array.isArray(j.data)) setTeam(j.data.filter((u) => u.email)); })
       .catch(() => {});
   }, [API_BASE_URL, getAuthHeaders, isAdmin]);
 
@@ -194,9 +201,16 @@ export default function HomeDashboard({
                 <option value="">Todos os fornecedores</option>
                 {(overview?.filterOptions?.suppliers || []).map((sp) => <option key={sp} value={sp}>{sp}</option>)}
               </select>
+              <select aria-label="Responsável" value={owner} onChange={(e) => setOwner(e.target.value)} className={`px-2 py-1.5 rounded-lg text-xs border ${surface}`}>
+                <option value="">Todos os responsáveis</option>
+                <option value="admathenas2026@gmail.com">Nathália (Pós-Venda)</option>
+                {team.filter((u) => u.email.toLowerCase() !== 'admathenas2026@gmail.com').map((u) => (
+                  <option key={u.email} value={u.email.toLowerCase()}>{u.name || u.email}</option>
+                ))}
+              </select>
             </div>
             <p className={`text-xs ${muted}`}>
-              Os filtros valem para vendas, conversão, reativação e demanda. Recência, curva ABC e carteira em risco mostram a situação atual.
+              Período, modalidade e fornecedor valem para vendas, conversão e reativação; o responsável, para conversão, demanda e execução. Recência, curva ABC e carteira em risco mostram a situação atual.
               {overview?.updatedAt && ` Atualizado às ${new Date(overview.updatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`}
             </p>
           </section>
@@ -473,6 +487,27 @@ export default function HomeDashboard({
                 </div>
               </section>
 
+              {pd.execution && (
+                <section className={`p-5 rounded-xl border space-y-3 ${surface}`} aria-label="Execução operacional">
+                  <h2 className="text-sm font-semibold">Execução operacional <span className={`font-normal ${muted}`}>({pd.execution.label})</span></h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-xs">
+                    {[
+                      ['Tarefas previstas', pd.execution.planned],
+                      ['Concluídas', pd.execution.completed],
+                      ['Atrasadas agora', pd.execution.overdue, pd.execution.overdue > 0],
+                      ['Respostas', `${pd.execution.responses} de ${pd.execution.contacts}`],
+                      ['Taxa de resposta', pd.execution.responseRate != null ? `${pd.execution.responseRate}%` : '—'],
+                      ['Pendências abertas', pd.execution.openIssues, pd.execution.openIssues > 0],
+                    ].map(([label, value, warn]) => (
+                      <div key={label}>
+                        <p className={muted}>{label}</p>
+                        <p className={`text-lg font-semibold tabular-nums mt-0.5 ${warn ? 'text-rose-400' : ''}`}>{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className={`p-5 rounded-xl border space-y-3 ${surface}`}>
                   <div className="flex items-baseline justify-between gap-3">
@@ -517,7 +552,12 @@ export default function HomeDashboard({
                           <button
                             type="button"
                             disabled={!a.route}
-                            onClick={() => a.route && onNavigate(a.route)}
+                            onClick={() => {
+                              if (!a.route) return;
+                              if (a.route === '/tarefas' && a.preset) openTasksWithFilter(a.preset);
+                              else if (a.route === '/clientes' && a.preset) openCustomersWithFilter(a.preset);
+                              else onNavigate(a.route);
+                            }}
                             className={`w-full py-2 flex items-center justify-between gap-3 text-left text-xs ${a.route ? 'cursor-pointer hover:text-amber-400' : 'cursor-default'}`}
                           >
                             <span className="min-w-0 truncate">{a.label}</span>

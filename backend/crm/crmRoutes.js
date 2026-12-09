@@ -1037,11 +1037,11 @@ router.get('/customers', async (req, res) => {
   try {
     const {
       search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
-      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType, acquisitionOrigin
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType, acquisitionOrigin, needType
     } = req.query;
     const result = await crmService.listCustomers({
       search, category, stage, inactivityStatus, sortBy, page, limit, equipmentFilters,
-      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType, acquisitionOrigin
+      abcClass, commercialOrigin, priorityBand, relationshipType, recencyBand, frequencyType, acquisitionOrigin, needType
     });
     res.json({ success: true, ...result });
   } catch (err) {
@@ -1363,11 +1363,11 @@ router.get('/dashboard/overview', async (req, res) => {
   try {
     const role = String(req.crmUser?.role || '').toLowerCase();
     const isAdmin = role === 'admin' || role === 'gestor';
-    const { from, to, modality, supplier } = req.query || {};
+    const { from, to, modality, supplier, owner } = req.query || {};
     const data = await crmOperationsService.getDashboardOverview({
       isAdmin,
       userEmail: req.crmUser?.email || '',
-      filters: { from, to, modality, supplier },
+      filters: { from, to, modality, supplier, owner },
     });
     res.json({ success: true, data });
   } catch (err) {
@@ -1396,10 +1396,10 @@ router.get('/tasks', async (req, res) => {
     const email = String(req.crmUser?.email || '').toLowerCase();
     const name = String(req.crmUser?.name || '').toLowerCase();
     const isAdmin = role === 'admin' || role === 'gestor' || email.includes('henrique') || name.includes('henrique');
-    const { status, priority, category, limit } = req.query;
+    const { status, priority, category, limit, due, search, campaign } = req.query;
     const assignedTo = isAdmin ? (req.query.assignedTo || '') : (req.crmUser?.email || '');
     const includeOpenAssistencia = !isAdmin && role === 'tecnico';
-    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, includeOpenAssistencia, limit });
+    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, includeOpenAssistencia, limit, due, search, campaign });
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1662,15 +1662,6 @@ router.get('/orders', async (req, res) => {
   }
 });
 
-router.get('/customers/:id/cross-sell', async (req, res) => {
-  try {
-    const data = await crmOperationsService.getCrossSellRecommendations(req.params.id);
-    res.json({ success: true, data });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 router.get('/customers/:id/talks', async (req, res) => {
   try {
     const result = await crmPool.query(
@@ -1919,6 +1910,13 @@ router.get('/cross-sell', async (req, res) => {
   try {
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 8));
     res.json({ success: true, data: await require('./crmCrossSellService').listCrossSell({ limit }) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+router.get('/customers/:id/relationship', async (req, res) => {
+  try {
+    res.json({ success: true, data: await require('./crmCrossSellService').getCustomerRelationship(req.params.id) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
