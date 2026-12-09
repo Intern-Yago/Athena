@@ -158,6 +158,14 @@ async function generateOrderCadence(db, orderId) {
     UPDATE crm2.crm_tasks SET status = 'cancelada', result = 'consolidada: cliente fez nova compra', updated_at = now()
      WHERE customer_id = $1 AND order_id <> $2 AND type = 'posvenda:120d' AND status = ANY($3)`,
   [order.customer_id, order.id, OPEN]);
+  // O cliente voltou a comprar: a abordagem da Reconecta em aberto (2.0 ou herdada do CRM antigo) perde o sentido
+  // e daria dois contatos ao mesmo tempo com a régua do pedido novo.
+  if (out.created > 0) {
+    await db.query(`
+      UPDATE crm2.crm_tasks SET status = 'cancelada', result = 'consolidada: cliente voltou a comprar', updated_at = now()
+       WHERE customer_id = $1 AND order_id IS NULL AND type LIKE 'reconecta%' AND status = ANY($2)`,
+    [order.customer_id, OPEN]);
+  }
   return out;
 }
 

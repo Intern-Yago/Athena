@@ -68,6 +68,12 @@ function getSubscriptionPermissions(role, overrides = {}, roleDefaults = null) {
       }
     }
   }
+  // Com o CRM 2.0 desligado no servidor, ninguém vê o menu nem as telas do 2.0 (evita tela de erro).
+  if (process.env.CRM2_ENABLED !== '1') {
+    base.canUseCrm2 = false;
+    base.canManageCrm2Config = false;
+    base.canImportCrm2 = false;
+  }
   return { ...base, overrides: overrides || {} };
 }
 

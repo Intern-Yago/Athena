@@ -1,3 +1,4 @@
+const { cleanValue } = require('./sqlParams');
 const crypto = require('crypto');
 const { crmPool } = require('./db');
 const { getSubscriptionPermissions } = require('./crmAuthMiddleware');
@@ -646,7 +647,7 @@ async function updateSubscription(id, data = {}, actor = {}) {
   const allowed = ['plan_id', 'status', 'monthly_value', 'billing_cycle', 'visit_frequency_days', 'due_day', 'payment_method', 'payment_status', 'auto_renew', 'start_date', 'end_date', 'next_billing_date', 'special_conditions', 'notes'];
   for (const key of allowed) {
     if (data[key] !== undefined) {
-      params.push(data[key]);
+      params.push(await cleanValue(crmPool, 'subscriptions', key, data[key]));
       fields.push(`${key} = $${params.length}`);
     }
   }
@@ -739,7 +740,7 @@ async function updateSubscriptionEquipment(eqId, data = {}, actor = {}) {
   const params = [];
   for (const k of allowed) {
     if (data[k] !== undefined) {
-      params.push(data[k]);
+      params.push(await cleanValue(crmPool, 'subscription_equipment', k, data[k]));
       fields.push(`${k} = $${params.length}`);
     }
   }
@@ -1219,7 +1220,7 @@ async function updateBilling(billingId, data = {}, actor = {}) {
   const params = [];
   for (const k of allowed) {
     if (data[k] !== undefined) {
-      params.push(data[k]);
+      params.push(await cleanValue(crmPool, 'subscription_billing', k, data[k]));
       fields.push(`${k} = $${params.length}`);
     }
   }

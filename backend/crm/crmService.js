@@ -1,3 +1,4 @@
+const { cleanValue } = require('./sqlParams');
 const crypto = require('crypto');
 const { crmPool } = require('./db');
 const mainDb = require('../services/db');
@@ -859,7 +860,7 @@ async function updateLead(id, data) {
 
     for (const key of allowed) {
       if (data[key] !== undefined) {
-        params.push(data[key]);
+        params.push(await cleanValue(crmPool, 'crm_leads', key, data[key]));
         fields.push(`"${key}" = $${params.length}`);
       }
     }
@@ -1169,7 +1170,7 @@ async function updateEquipment(id, data) {
 
     for (const key of allowed) {
       if (data[key] !== undefined) {
-        params.push(data[key]);
+        params.push(await cleanValue(crmPool, 'crm_equipments', key, data[key]));
         fields.push(`"${key}" = $${params.length}`);
       }
     }
@@ -1483,10 +1484,10 @@ async function updateCustomer(id, data) {
 
     for (const key of allowed) {
       if (data[key] !== undefined) {
-        if (key === 'equipments' && typeof data[key] === 'object') {
+        if (key === 'equipments' && data[key] && typeof data[key] === 'object') {
           params.push(JSON.stringify(data[key]));
         } else {
-          params.push(data[key]);
+          params.push(await cleanValue(crmPool, 'crm_customers', key, data[key]));
         }
         fields.push(`"${key}" = $${params.length}`);
       }
@@ -1611,7 +1612,7 @@ async function addCustomerHistory(customerId, { type, title, details = {}, occur
       INSERT INTO crm_customer_history (id, customer_id, type, title, details, occurred_at)
       VALUES ($1, $2, $3, $4, $5, COALESCE($6, NOW()))
       RETURNING *
-    `, [histId, customerId, type, title, JSON.stringify(details), occurred_at]);
+    `, [histId, customerId, type, title, JSON.stringify(details), occurred_at || null]);
     return res.rows[0];
   }
   return null;
@@ -1732,7 +1733,7 @@ async function updateAppointment(id, data) {
 
     for (const key of allowed) {
       if (data[key] !== undefined) {
-        params.push(data[key]);
+        params.push(await cleanValue(crmPool, 'crm_appointments', key, data[key]));
         fields.push(`"${key}" = $${params.length}`);
       }
     }

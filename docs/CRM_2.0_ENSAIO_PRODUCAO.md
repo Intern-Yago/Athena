@@ -24,6 +24,26 @@ Ensaio feito em 09/12/2026. A produção foi apenas lida. Todos os testes rodara
 2. **Contato duplicado na Reconecta.** Três clientes ficavam com duas tarefas de contato abertas ao mesmo tempo: a antiga e a da campanha nova. Agora a seleção diária pula quem já tem contato em aberto e passa a vaga para o próximo. Há um teste automático para isso.
 3. **Número de pedido da planilha repetido entre pedidos diferentes.** Esse número não vai mais para o campo de ID externo do 2.0, que não aceita repetição; fica guardado no `legado`.
 
+### Segundo ensaio, com o código final (09/12/2026, noite)
+Nova cópia da produção (68 tabelas, 13.001 linhas), restaurada em Postgres 17 local. A produção foi apenas lida.
+
+| Verificação | Resultado |
+|---|---|
+| Migrações 001–003 | OK, 0,4 s |
+| Cópia do CRM antigo | 212 pedidos, 40 modelos, 14 tarefas, 3 interações, 3 trilhas, 2 lotes; 0 faltando |
+| Job diário unificado (ponte + 2.0), rodado duas vezes | Sem erro e sem duplicar |
+| Indicadores | 212 pedidos, 106 compradores, R$ 1.676.543,85, ticket R$ 7.908,23, 41 recorrentes |
+| Tabelas do CRM antigo depois do job | Idênticas (hash de todas as linhas) |
+| Salvar cliente com aniversário em branco (erro "invalid input syntax for type date") | Corrigido |
+| Pedido novo do Omie gravado no CRM antigo | Entra no 2.0, régua criada uma vez só; cancelamento propaga e fecha as tarefas |
+| Reconecta (após criar a campanha) | 8 por dia (5 pós-venda + 3 comercial), sem repetir |
+| Telas do CRM antigo (funis, leads, clientes, agenda) | OK |
+
+Corrigido neste ensaio:
+1. Cliente da Reconecta que volta a comprar ficava com dois contatos (Reconecta + régua do pedido). Agora o contato da Reconecta é encerrado com "cliente voltou a comprar".
+2. Campos em branco (data, número) quebravam o salvamento em cliente, lead, equipamento, agenda, assinatura, equipamento da assinatura e cobrança. Agora o vazio vira "sem valor" nas colunas que não são de texto.
+3. Menu "Pós-vendas 2.0" aparecia mesmo com o 2.0 desligado no servidor. Agora só aparece com `CRM2_ENABLED=1`.
+
 ## 2. Testes obrigatórios do Plano Diretor (seção 11)
 
 | # | Teste | Situação |
@@ -39,7 +59,7 @@ Ensaio feito em 09/12/2026. A produção foi apenas lida. Todos os testes rodara
 | 9 | Histórico e campanhas atuais permanecem íntegros | ✅ ensaio (tabelas antigas idênticas) |
 | 10 | Backup e restauração testados | ✅ ensaio (`pg_dump` → restauração, 0 diferença) |
 | 11 | Totais reconciliados com a origem | ✅ ensaio (bate com a referência) |
-| 12 | Falha de integração registrada e recuperável | ⚠️ só a importação; a sincronização com o Omie ainda não grava no 2.0 (ver abaixo) |
+| 12 | Falha de integração registrada e recuperável | ✅ ponte Omie→2.0 com erro registrado no job e recuperação na rodada seguinte |
 
 ## 3. Pendências do ensaio: o que foi resolvido e o que resta
 
@@ -54,17 +74,18 @@ Ensaio feito em 09/12/2026. A produção foi apenas lida. Todos os testes rodara
 | Notificações de vencimento, atraso e transferência | Pendente (fora desta rodada) |
 | Alertas gerenciais completos e venda cruzada | Pendente (fora desta rodada) |
 | Modelos da Reconecta repetidos (texto do 2.0 × texto atual) | Decisão sua: os antigos entraram como versão inativa |
-| Funis vazios "Comercial Distribuidora/Representação" e "Assistência Técnica" | Decisão sua: juntar ou manter |
+| Funis "Comercial Distribuidora/Representação" e "Assistência Técnica" | Ficam como estão (decisão do Yago: a equipe organiza) |
 
-## 4. Roteiro da virada (quando os bloqueios acima estiverem resolvidos)
+## 4. Roteiro da virada
 
 1. **Backup.** `pg_dump` da produção, guardado fora do servidor. Conferir que restaura (o ensaio acima mostra como).
 2. **Deploy do código** com `CRM2_ENABLED` **desligado**. O CRM antigo segue igual.
 3. **Migrações.** `CRM2_ALLOW_REMOTE=1 node backend/scripts/crm2_migrate.cjs up`. São aditivas, não mexem nos dados antigos e levam cerca de 1 segundo.
 4. **Conferência.** `CRM2_ALLOW_REMOTE=1 node backend/scripts/crm2_copiar_legado.cjs`, que deve terminar com "OK: toda linha do CRM antigo existe no crm2".
-5. **Ligar o 2.0.** `CRM2_ENABLED=1` e `CRM2_JOB_TOKEN`, mais o cron diário.
-6. **Período de convivência.** Enquanto o CRM antigo for usado, rodar `crm2_copiar_legado.cjs --apply` para trazer o que for novo, sobretudo pedidos do Omie.
-7. **Desligar o antigo.** Uma última cópia com conferência e, a partir daí, a equipe usa só o 2.0. As tabelas antigas ficam guardadas (não apagar).
+5. **Ligar o 2.0.** `CRM2_ENABLED=1` no Render (o job diário do GitHub Actions já chama `/api/crm/jobs/daily`).
+6. **Criar a campanha Reconecta** na aba Reconecta do 2.0 (gestora). Sem ela o job não seleciona ninguém.
+7. **Período de convivência.** A ponte traz sozinha os pedidos do Omie e do CRM antigo (a cada sync e no job diário). `crm2_copiar_legado.cjs` serve só para conferir.
+8. **Desligar o antigo.** Uma última cópia com conferência e, a partir daí, a equipe usa só o 2.0. As tabelas antigas ficam guardadas (não apagar).
 
 **Como voltar atrás:** desligar `CRM2_ENABLED` (o 2.0 some e o antigo continua). Para limpar, `crm2_migrate.cjs down --to=002` desfaz só a cópia. Nada do CRM antigo é alterado em nenhum passo.
 

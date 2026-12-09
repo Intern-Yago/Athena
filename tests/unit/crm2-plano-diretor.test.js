@@ -385,3 +385,17 @@ test('ponte CRM antigo/Omie → 2.0: pedido novo gera régua, antigo fica histó
     'cancelamento no Omie cancela as tarefas do 2.0');
   assert.equal(await count(db, "SELECT COUNT(*) FROM public.crm_orders WHERE id LIKE 'ord_ponte_%'"), 2, 'antigo intacto');
 });
+
+test('cliente da Reconecta que volta a comprar: contato da Reconecta é encerrado e fica só a régua do pedido', async () => {
+  const { syncLegacy } = require(path.join(B, 'legacySync'));
+  const { id: cid } = await newCustomer(db, '26481937000150', 'Oficina Voltou a Comprar');
+  await db.query(`INSERT INTO crm2.crm_tasks (customer_id, type, kind, title, assignee_role, due_at, status)
+                  VALUES ($1, 'reconecta_e', 'contato', 'Reconecta herdada', 'posvenda', CURRENT_DATE, 'pendente')`, [cid]);
+  await db.query(`INSERT INTO public.crm_orders (id, customer_id, origin, supplier, external_id, dedup_key, order_date, status, gross_amount, net_amount)
+                  VALUES ('ord_volta', $1, 'distribuicao', 'Athena', 'ord_volta', 'volta:1', CURRENT_DATE, 'valido', 900, 900)`, [cid]);
+  await syncLegacy(db);
+  const { rows } = await db.query("SELECT status, result FROM crm2.crm_tasks WHERE customer_id = $1 AND type = 'reconecta_e'", [cid]);
+  assert.equal(rows[0].status, 'cancelada');
+  assert.match(rows[0].result, /voltou a comprar/);
+  assert.ok(await count(db, "SELECT COUNT(*) FROM crm2.crm_tasks WHERE order_id = 'ord_volta' AND status = 'pendente'") > 0);
+});

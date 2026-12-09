@@ -56,6 +56,15 @@ async function newCustomer(name = 'Oficina API') {
   return id;
 }
 
+test('menu do 2.0 some para todos quando CRM2_ENABLED está desligado', () => {
+  process.env.CRM2_ENABLED = '0';
+  try {
+    assert.equal(getSubscriptionPermissions('admin').canUseCrm2, false);
+    assert.equal(getSubscriptionPermissions('comercial').canUseCrm2, false);
+  } finally { process.env.CRM2_ENABLED = '1'; }
+  assert.equal(getSubscriptionPermissions('comercial').canUseCrm2, true);
+});
+
 test('API: CRM2_ENABLED desligado responde 404 (rollback por variável)', async () => {
   process.env.CRM2_ENABLED = '0';
   try {

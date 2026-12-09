@@ -48,9 +48,10 @@ async function syncLegacy(db, { userId = 'sync-legado' } = {}) {
     }
     await db.query('UPDATE crm2.crm_orders SET legado = $2 WHERE id = $1', [r.id, JSON.stringify(r.atual)]);
   }
+  const end = await db.query('SELECT COUNT(*)::int t FROM crm2.crm_tasks');
   return {
     new_orders: after.rows[0].o - before.rows[0].o,
-    new_tasks: after.rows[0].t - before.rows[0].t,
+    new_tasks: end.rows[0].t - before.rows[0].t,
     updated_orders: updated,
     ms: Date.now() - started,
   };
