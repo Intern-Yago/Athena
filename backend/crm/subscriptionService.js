@@ -26,6 +26,94 @@ function computeNextBillingDate(startDateStr, dueDay = 5, billingCycle = 'mensal
 }
 
 /**
+ * Feriados fixos nacionais + Distrito Federal (MM-DD).
+ */
+const BR_DF_HOLIDAYS = new Set([
+  '01-01', // Confraternização Universal
+  '04-21', // Tiradentes / Aniversário de Brasília
+  '05-01', // Dia do Trabalho
+  '09-07', // Independência do Brasil
+  '10-12', // Nossa Senhora Aparecida
+  '11-02', // Finados
+  '11-15', // Proclamação da República
+  '11-20', // Consciência Negra
+  '11-30', // Dia do Evangélico (DF)
+  '12-25', // Natal
+]);
+
+function formatUtcYmd(dateObj) {
+  return dateObj.toISOString().slice(0, 10);
+}
+
+function isHolidayUtc(dateObj) {
+  return BR_DF_HOLIDAYS.has(formatUtcYmd(dateObj).slice(5));
+}
+
+function isBusinessDayUtc(dateObj) {
+  const dow = dateObj.getUTCDay();
+  if (dow === 0 || dow === 6) return false;
+  return !isHolidayUtc(dateObj);
+}
+
+/**
+ * Ajusta uma data (UTC noon) para dia útil:
+ * - Sábado -> Sexta (-1 dia)
+ * - Domingo -> Segunda (+1 dia)
+ * - Feriado nacional/DF -> dia útil mais próximo (+1, -1, +2, -2, ...)
+ */
+function adjustToBusinessDay(dateInput) {
+  const base = typeof dateInput === 'string'
+    ? new Date(`${String(dateInput).slice(0, 10)}T12:00:00Z`)
+    : new Date(Date.UTC(dateInput.getUTCFullYear(), dateInput.getUTCMonth(), dateInput.getUTCDate(), 12, 0, 0));
+
+  const dow = base.getUTCDay();
+  let candidate = new Date(base.getTime());
+  if (dow === 6) {
+    // Sábado -> Sexta
+    candidate.setUTCDate(candidate.getUTCDate() - 1);
+  } else if (dow === 0) {
+    // Domingo -> Segunda
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+
+  if (isBusinessDayUtc(candidate)) return candidate;
+
+  // Feriado (ou caiu em feriado após ajuste de fim de semana): busca o dia útil mais próximo
+  for (let offset = 1; offset <= 7; offset++) {
+    const plus = new Date(candidate.getTime() + offset * 86400000);
+    if (isBusinessDayUtc(plus)) return plus;
+    const minus = new Date(candidate.getTime() - offset * 86400000);
+    if (isBusinessDayUtc(minus)) return minus;
+  }
+  return candidate;
+}
+
+function addMonthsPreserveDay(dateObj, monthsToAdd) {
+  const target = new Date(Date.UTC(dateObj.getUTCFullYear(), dateObj.getUTCMonth() + monthsToAdd, 1, 12, 0, 0));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(dateObj.getUTCDate(), lastDay));
+  return target;
+}
+
+/**
+ * Gera 6 datas bimestrais (1 ano) a partir da data inicial (ou hoje + 2 meses se não informada),
+ * ajustando sábados para sexta, domingos para segunda e feriados para o dia útil mais próximo.
+ */
+function generateBimonthlyVisitDates(firstDateStr = null, count = 6) {
+  const anchor = firstDateStr
+    ? new Date(`${String(firstDateStr).slice(0, 10)}T12:00:00Z`)
+    : addMonthsPreserveDay(new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate(), 12, 0, 0)), 2);
+
+  const dates = [];
+  for (let i = 0; i < count; i++) {
+    const raw = i === 0 ? anchor : addMonthsPreserveDay(anchor, i * 2);
+    const adjusted = adjustToBusinessDay(raw);
+    dates.push(formatUtcYmd(adjusted));
+  }
+  return dates;
+}
+
+/**
  * Calcula a próxima manutenção prevista com base na data executada e frequência em dias.
  */
 function computeNextMaintenanceDate(performedAt, frequencyDays = 30) {
@@ -495,20 +583,55 @@ async function createSubscription(data = {}, actor = {}) {
     await logAudit(client, subId, 'assinatura_criada', actor, { contract_code: contractCode, status });
     await client.query('COMMIT');
 
-    // Se o wizard incluiu agendamento da primeira visita, cria via scheduleVisit (integrado à Agenda Central)
-    let createdVisit = null;
-    if (data.initial_visit?.scheduled_start && data.initial_visit?.scheduled_end) {
-      createdVisit = await scheduleVisit(
-        subId,
-        {
-          ...data.initial_visit,
-          equipment_ids: addedEquipments.map((e) => e.id),
-        },
-        actor
-      );
+    // Agenda automaticamente 6 visitas bimestrais (1 ano completo) em dias úteis:
+    // - Se o técnico definiu uma data inicial, começa nela e agenda de 2 em 2 meses (6 visitas).
+    // - Se não definiu data, começa automaticamente em hoje + 2 meses e agenda de 2 em 2 meses (6 visitas).
+    // - Sábado -> Sexta; Domingo -> Segunda; Feriado -> dia útil mais próximo.
+    const createdVisits = [];
+    if (data.auto_schedule_visits !== false) {
+      const explicitStart = data.initial_visit?.scheduled_start || data.next_visit_date || null;
+      const bimonthlyDates = generateBimonthlyVisitDates(explicitStart, 6);
+      const eqIds = addedEquipments.map((e) => e.id);
+      const techId = data.initial_visit?.technician_id || data.technician_id || null;
+      const techName = data.initial_visit?.technician_name || data.technician_name || null;
+      const techEmail = data.initial_visit?.technician_email || data.technician_email || null;
+
+      for (let idx = 0; idx < bimonthlyDates.length; idx++) {
+        const ymd = bimonthlyDates[idx];
+        const useExplicitTime = idx === 0 && data.initial_visit?.scheduled_start && data.initial_visit?.scheduled_end;
+        const startIso = useExplicitTime ? data.initial_visit.scheduled_start : `${ymd}T09:00:00-03:00`;
+        const endIso = useExplicitTime ? data.initial_visit.scheduled_end : `${ymd}T11:00:00-03:00`;
+        try {
+          const vis = await scheduleVisit(
+            subId,
+            {
+              ...(idx === 0 ? (data.initial_visit || {}) : {}),
+              scheduled_start: startIso,
+              scheduled_end: endIso,
+              technician_id: techId,
+              technician_name: techName,
+              technician_email: techEmail,
+              maintenance_type: data.initial_visit?.maintenance_type || 'preventiva',
+              notes: idx === 0
+                ? (data.initial_visit?.notes || `Visita preventiva bimestral 1/6 (contrato ${contractCode})`)
+                : `Visita preventiva bimestral ${idx + 1}/6 (agendamento automático anual — contrato ${contractCode})`,
+              equipment_ids: eqIds,
+              force_conflict: true,
+            },
+            actor
+          );
+          if (vis?.visit) createdVisits.push(vis.visit);
+        } catch (vErr) {
+          console.warn(`[Subscriptions] Falha ao agendar visita bimestral ${idx + 1}/6:`, vErr.message);
+        }
+      }
     }
 
-    return { ...(await getSubscriptionDetail(subId)), initial_visit_created: createdVisit };
+    return {
+      ...(await getSubscriptionDetail(subId)),
+      initial_visit_created: createdVisits[0] || null,
+      scheduled_visits_count: createdVisits.length,
+    };
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -759,7 +882,37 @@ async function scheduleVisit(subscriptionId, data = {}, actor = {}) {
       ]
     );
 
-    await logAudit(client, subscriptionId, 'visita_agendada', actor, { visitId, appointmentId: aptId, scheduled_start: startIso });
+    // Cria automaticamente a tarefa na fila de Assistência & Visitas (se sem técnico, fica no pool livre para qualquer técnico pegar)
+    let techEmail = data.technician_email ? String(data.technician_email).trim().toLowerCase() : null;
+    if (!techEmail && data.technician_id) {
+      const uRes = await client.query('SELECT email FROM users WHERE id = $1 LIMIT 1', [data.technician_id]).catch(() => ({ rows: [] }));
+      if (uRes.rows[0]?.email) techEmail = String(uRes.rows[0].email).trim().toLowerCase();
+    }
+    const taskId = genId('tsk');
+    const dueDate = String(startIso).slice(0, 10);
+    await client.query(
+      `INSERT INTO crm_tasks
+         (id, customer_id, task_type, task_category, priority, status, due_date, title, description, assigned_to, assigned_name, metadata, created_at, updated_at)
+       VALUES ($1,$2,'visita_tecnica','assistencia',$3,'pendente',$4,$5,$6,$7,$8,$9::jsonb,NOW(),NOW())`,
+      [
+        taskId,
+        sub.customer_id,
+        maintType === 'corretiva' ? 'P0' : 'P1',
+        dueDate,
+        `${title} (${typeLabel})`,
+        description,
+        techEmail,
+        data.technician_name || (techEmail ? techEmail : null),
+        JSON.stringify({
+          visit_id: visitId,
+          appointment_id: aptId,
+          subscription_id: subscriptionId,
+          maintenance_type: maintType,
+        }),
+      ]
+    );
+
+    await logAudit(client, subscriptionId, 'visita_agendada', actor, { visitId, appointmentId: aptId, taskId, scheduled_start: startIso });
     await client.query('COMMIT');
 
     return {
@@ -964,9 +1117,69 @@ async function recordMaintenance(subscriptionId, data = {}, actor = {}) {
       ]
     );
 
-    await logAudit(client, subscriptionId, 'manutencao_registrada', actor, { recId, visit_id: data.visit_id || null });
+    await logAudit(client, subscriptionId, 'manutencao_registrada', actor, {
+      recId,
+      visit_id: data.visit_id || null,
+      needs_parts_quote: Boolean(data.needs_parts_quote),
+    });
     await client.query('COMMIT');
-    return rows[0];
+
+    let quoteTriggerResult = {};
+    if (data.needs_parts_quote) {
+      try {
+        const crmOperationsService = require('./crmOperationsService');
+        const custRow = (await crmPool.query('SELECT name FROM crm_customers WHERE id = $1', [sub.customer_id])).rows[0];
+        const eqRow = data.subscription_equipment_id
+          ? (await crmPool.query('SELECT model, serial_number FROM subscription_equipment WHERE id = $1', [data.subscription_equipment_id])).rows[0]
+          : null;
+        const customerLabel = custRow?.name || sub.customer_name || 'Cliente Assinatura';
+        const eqLabel = eqRow ? `${eqRow.model}${eqRow.serial_number ? ` (S/N ${eqRow.serial_number})` : ''}` : 'Equipamento da assinatura';
+        const partsDetail = String(data.parts_quote_notes || data.parts_used || data.diagnosis || data.description || '').trim();
+        const funnelSlug = ['comercial_dist', 'comercial_rep', 'assistencia'].includes(data.parts_quote_funnel)
+          ? data.parts_quote_funnel
+          : 'comercial_dist';
+        const isAssistenciaFunnel = funnelSlug === 'assistencia';
+        const actorLabel = actor.name || data.technician_name || 'Técnico Athena';
+        const targetAssignee = isAssistenciaFunnel
+          ? await crmOperationsService.resolveSectorAssignee('assistencia_montagem')
+          : await crmOperationsService.resolveCommercialOwner();
+
+        const createdTask = await crmOperationsService.createTask({
+          customer_id: sub.customer_id,
+          title: `Orçar peça/reparo identificado em visita — ${customerLabel}`,
+          description: `[Gatilho Visita Preventiva] ${eqLabel} | Detalhe técnico: ${partsDetail}`,
+          assigned_to: isAssistenciaFunnel
+            ? (targetAssignee.assigned_to || 'henrique@athenaconsultoria.com.br')
+            : targetAssignee.email,
+          assigned_name: isAssistenciaFunnel
+            ? (targetAssignee.assigned_name || 'Henrique (Assistência e Montagem)')
+            : targetAssignee.name,
+          priority: 'P1',
+          task_category: isAssistenciaFunnel ? 'assistencia' : 'comercial',
+          created_by: actorLabel,
+        });
+
+        const createdOpp = await crmOperationsService.createHandoffOpportunity({
+          customer_id: sub.customer_id,
+          funnel_slug: funnelSlug,
+          desired_product: `Peça / Reparo: ${eqLabel} — ${partsDetail.slice(0, 110)}`,
+          priority: 'P1',
+          next_action: `Enviar orçamento de peça/serviço identificado na visita técnica por ${actorLabel}: ${partsDetail}`,
+          created_by: actorLabel,
+        });
+
+        quoteTriggerResult = {
+          parts_quote_triggered: true,
+          quote_task_id: createdTask?.id || null,
+          opportunity_id: createdOpp?.id || null,
+        };
+      } catch (quoteErr) {
+        console.error('[Subscription Maintenance -> Parts Quote Trigger Error]:', quoteErr.message);
+        quoteTriggerResult = { parts_quote_triggered: false, quote_error: quoteErr.message };
+      }
+    }
+
+    return { ...rows[0], ...quoteTriggerResult };
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -1198,6 +1411,8 @@ async function ensureEquipmentType(typeName) {
 module.exports = {
   computeNextBillingDate,
   computeNextMaintenanceDate,
+  adjustToBusinessDay,
+  generateBimonthlyVisitDates,
   computeAlertLevel,
   computeMonthlyRecurringRevenue,
   validateVisitOverlap,

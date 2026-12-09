@@ -98,9 +98,19 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Criar Assinatura (bloqueado para técnicos, salvo liberação individual)
+// Criar Assinatura (liberado apenas para Admins e Henrique por determinação de governança)
 router.post('/', requirePermission('canManageContracts'), async (req, res) => {
   try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const email = String(req.crmUser?.email || '').toLowerCase();
+    const name = String(req.crmUser?.name || '').toLowerCase();
+    const isAllowed = role === 'admin' || email.includes('henrique') || name.includes('henrique');
+    if (!isAllowed) {
+      return res.status(403).json({
+        success: false,
+        error: 'Apenas administradores ou o gestor de assistência (Henrique) podem registrar novas assinaturas.',
+      });
+    }
     const created = await subscriptionService.createSubscription(req.body, req.crmUser);
     res.status(201).json({ success: true, data: created });
   } catch (err) {

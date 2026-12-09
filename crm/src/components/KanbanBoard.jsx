@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, useId } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { crmApiFetch } from '../utils/api';
 import { fetchOfflineWorkshops, getOfflineWorkshopStats, saveOfflineWorkshopStatus, cancelAppointmentsForLead } from '../utils/workshopsFallback';
@@ -348,6 +348,76 @@ export default function KanbanBoard({
     targetStageId: null
   });
 
+  // Native <dialog> estruturado para Venda Ganha (campos separados p/ Nº Pedido Omie vs Valor R$ + Instalação) e Venda Perdida
+  const closureDialogRef = useRef(null);
+  const closureTitleId = useId();
+  const [closureState, setClosureState] = useState(null);
+  const [lossCategory, setLossCategory] = useState('Preço / Condição comercial');
+  const [lossNotes, setLossNotes] = useState('');
+  const [wonOrderMode, setWonOrderMode] = useState('new'); // 'new' | 'existing'
+  const [wonOrderRef, setWonOrderRef] = useState('');
+  const [wonOrderAmount, setWonOrderAmount] = useState('');
+  const [wonOrderSupplier, setWonOrderSupplier] = useState('Athena');
+  const [wonOrderProduct, setWonOrderProduct] = useState('');
+  const [wonNeedsInstallation, setWonNeedsInstallation] = useState(false);
+
+  const openClosureDialog = (cfg) => {
+    setClosureState(cfg);
+    if (cfg.type === 'lost') {
+      setLossCategory('Preço / Condição comercial');
+      setLossNotes('');
+    } else {
+      setWonOrderMode('new');
+      setWonOrderRef('');
+      setWonOrderAmount(cfg.defaultAmount || '');
+      setWonOrderSupplier(cfg.defaultSupplier || 'Athena');
+      setWonOrderProduct(cfg.defaultProduct || '');
+      setWonNeedsInstallation(false);
+    }
+    if (closureDialogRef.current && !closureDialogRef.current.open) {
+      closureDialogRef.current.showModal();
+    }
+  };
+
+  const closeClosureDialog = () => {
+    if (closureDialogRef.current?.open) {
+      closureDialogRef.current.returnValue = '';
+      closureDialogRef.current.close();
+    }
+    setClosureState(null);
+  };
+
+  const handleConfirmClosure = (e) => {
+    e.preventDefault();
+    if (!closureState) return;
+    const { type, leadId, targetStage, leadObj } = closureState;
+    const enriched = { ...(leadObj || { id: leadId }), _closureConfirmed: true };
+
+    if (type === 'lost') {
+      const fullReason = lossNotes.trim() ? `${lossCategory}: ${lossNotes.trim()}` : lossCategory;
+      enriched.loss_reason = fullReason;
+      enriched.notes = `${enriched.notes ? enriched.notes + '\n' : ''}[Motivo da perda]: ${fullReason}`;
+    } else {
+      if (wonOrderMode === 'existing') {
+        if (!wonOrderRef.trim()) return;
+        enriched.won_order_mode = 'existing';
+        enriched.won_order_ref = wonOrderRef.trim();
+      } else {
+        const val = Number(String(wonOrderAmount || '').replace(',', '.'));
+        if (!Number.isFinite(val) || val <= 0) return;
+        enriched.won_order_mode = 'new';
+        enriched.won_order_amount = val;
+        enriched.won_order_ref = wonOrderRef.trim() || undefined;
+        enriched.won_order_supplier = wonOrderSupplier;
+        enriched.won_order_product = wonOrderProduct.trim() || undefined;
+      }
+      enriched.won_needs_installation = Boolean(wonNeedsInstallation);
+    }
+
+    closeClosureDialog();
+    executeMoveLead(leadId, targetStage, enriched);
+  };
+
   // Prevenção de flash de dados antigos ao alternar funis
   const [isChangingFunnel, setIsChangingFunnel] = useState(false);
   const prevFunnelIdRef = useRef(funnel?.id);
@@ -661,6 +731,30 @@ export default function KanbanBoard({
       }
     }
 
+    const targetStageObj = (funnel?.stages || []).find((s) => s.id === targetStageId);
+    const isCommFunnel = ['fun_comercial_dist', 'fun_comercial_rep', 'crm2-comercial'].includes(String(funnel?.id || ''));
+    if (targetStageObj?.is_lost && !leadObj?._closureConfirmed) {
+      openClosureDialog({
+        type: 'lost',
+        leadId,
+        targetStage,
+        leadObj: leadObj ? { ...leadObj } : { id: leadId },
+      });
+      return;
+    }
+    if (targetStageObj?.is_won && isCommFunnel && !leadObj?.source_order_id && !leadObj?._closureConfirmed) {
+      const defaultVal = Number(leadObj?.negotiated_price || leadObj?.estimated_value || 0);
+      openClosureDialog({
+        type: 'won',
+        leadId,
+        targetStage,
+        leadObj: leadObj ? { ...leadObj } : { id: leadId },
+        defaultAmount: defaultVal > 0 ? String(defaultVal) : '',
+        defaultSupplier: String(funnel?.id || '') === 'fun_comercial_rep' ? 'EAATA' : 'Athena',
+        defaultProduct: leadObj?.product_desired || leadObj?.name || '',
+      });
+      return;
+    }
     if (onMoveLeadStage) {
       onMoveLeadStage(leadId, targetStageId, leadObj);
     }
@@ -988,6 +1082,51 @@ export default function KanbanBoard({
 
           <button
             type="button"
+            onClick={() => {
+              const stageMap = Object.fromEntries((funnel?.stages || []).map((s) => [s.id, s.title]));
+              const headers = ['Etapa', 'Título / Negócio', 'Cliente', 'Telefone', 'Valor Estimado (R$)', 'Origem', 'Observações'];
+              const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+              const rows = (leads || []).map((l) => [
+                stageMap[l.stage_id] || l.stage_id || '',
+                l.title || '',
+                l.customer_name || l.name || '',
+                l.customer_phone || l.phone || '',
+                Number(l.estimated_value || 0).toFixed(2),
+                l.origin || '',
+                l.notes || '',
+              ].map(esc).join(';'));
+              const csv = '\uFEFF' + [headers.map(esc).join(';'), ...rows].join('\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = `funil_${(funnel?.slug || funnel?.name || 'leads').replace(/[^a-z0-9_-]/gi, '_')}.csv`;
+              a.click();
+            }}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-amber-500/40' : 'bg-white border-slate-300 text-slate-700 hover:border-amber-500'}`}
+            title="Exportar leads do funil em CSV (Excel)"
+          >
+            Exportar CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const stageMap = Object.fromEntries((funnel?.stages || []).map((s) => [s.id, s.title]));
+              const rowsHtml = (leads || []).map((l) => `<tr><td>${stageMap[l.stage_id] || ''}</td><td>${l.title || ''}</td><td>${l.customer_name || l.name || ''}</td><td>${l.customer_phone || l.phone || ''}</td><td>R$ ${Number(l.estimated_value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td></tr>`).join('');
+              const win = window.open('', '_blank');
+              if (!win) return;
+              win.document.write(`<html><head><title>${funnel?.name || 'Funil'}</title><style>body{font-family:sans-serif;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}th{background:#f4f4f5}</style></head><body><h2>${funnel?.name || 'Funil'} (${(leads || []).length} leads)</h2><table><thead><tr><th>Etapa</th><th>Negócio</th><th>Cliente</th><th>Telefone</th><th>Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`);
+              win.document.close();
+              win.print();
+            }}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-amber-500/40' : 'bg-white border-slate-300 text-slate-700 hover:border-amber-500'}`}
+            title="Imprimir / Salvar PDF do funil"
+          >
+            PDF
+          </button>
+
+          <button
+            type="button"
             onClick={() => onOpenNewLeadModal && onOpenNewLeadModal('')}
             className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition cursor-pointer active:scale-95"
           >
@@ -1276,6 +1415,235 @@ export default function KanbanBoard({
           setScheduledVisitState({ isOpen: false, lead: null, leadId: null, targetStage: null, targetStageId: null });
         }}
       />
+
+      {/* Native <dialog> Modal: Venda Ganha (campos separados) e Venda Perdida (motivo estruturado) */}
+      <dialog
+        ref={closureDialogRef}
+        aria-labelledby={closureTitleId}
+        onClose={() => {
+          if (closureDialogRef.current) closureDialogRef.current.returnValue = '';
+          setClosureState(null);
+        }}
+        className={`w-full max-w-md p-0 rounded-2xl border shadow-2xl ${
+          isDark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
+        }`}
+      >
+        <form onSubmit={handleConfirmClosure} className="p-5 space-y-4 text-xs">
+          <h1 id={closureTitleId} className="text-base font-black flex items-center gap-2">
+            {closureState?.type === 'lost' ? (
+              <>
+                <XCircle className="w-5 h-5 text-rose-500" aria-hidden="true" />
+                Registrar Motivo da Perda
+              </>
+            ) : (
+              <>
+                <Trophy className="w-5 h-5 text-emerald-500" aria-hidden="true" />
+                Concluir Venda Ganha
+              </>
+            )}
+          </h1>
+
+          {closureState?.type === 'lost' ? (
+            <>
+              <div>
+                <label htmlFor="kanban-loss-category" className="font-bold block mb-1">
+                  Motivo principal da perda *
+                </label>
+                <select
+                  id="kanban-loss-category"
+                  autoFocus
+                  value={lossCategory}
+                  onChange={(e) => setLossCategory(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl border ${
+                    isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                >
+                  <option value="Preço / Condição comercial">Preço / Condição comercial</option>
+                  <option value="Prazo / Indisponibilidade de estoque">Prazo / Indisponibilidade de estoque</option>
+                  <option value="Crédito / Boleto reprovado">Crédito / Boleto reprovado</option>
+                  <option value="Fechou com concorrente">Fechou com concorrente</option>
+                  <option value="Adiou investimento / Sem momento">Adiou investimento / Sem momento</option>
+                  <option value="Sem retorno após tentativas">Sem retorno após tentativas</option>
+                  <option value="Outro motivo">Outro motivo</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="kanban-loss-notes" className="font-bold block mb-1">
+                  Observação complementar (opcional)
+                </label>
+                <textarea
+                  id="kanban-loss-notes"
+                  rows={3}
+                  value={lossNotes}
+                  onChange={(e) => setLossNotes(e.target.value)}
+                  placeholder="Ex.: Cliente adiou compra para o próximo mês..."
+                  className={`w-full px-3 py-2 rounded-xl border ${
+                    isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWonOrderMode('new')}
+                  className={`px-3 py-2 rounded-xl font-bold border cursor-pointer ${
+                    wonOrderMode === 'new'
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                      : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+                  }`}
+                >
+                  Registrar Novo Pedido
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWonOrderMode('existing')}
+                  className={`px-3 py-2 rounded-xl font-bold border cursor-pointer ${
+                    wonOrderMode === 'existing'
+                      ? 'bg-amber-500 text-slate-950 border-amber-500'
+                      : isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-300 text-slate-700'
+                  }`}
+                >
+                  Já Faturado no Omie
+                </button>
+              </div>
+
+              {wonOrderMode === 'existing' ? (
+                <div>
+                  <label htmlFor="kanban-won-omie-ref" className="font-bold block mb-1">
+                    Nº do Pedido no Omie *
+                  </label>
+                  <input
+                    id="kanban-won-omie-ref"
+                    required
+                    autoFocus
+                    value={wonOrderRef}
+                    onChange={(e) => setWonOrderRef(e.target.value)}
+                    placeholder="Ex.: 102"
+                    className={`w-full px-3 py-2 rounded-xl border ${
+                      isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="kanban-won-supplier" className="font-bold block mb-1">
+                        Fornecedor
+                      </label>
+                      <select
+                        id="kanban-won-supplier"
+                        value={wonOrderSupplier}
+                        onChange={(e) => setWonOrderSupplier(e.target.value)}
+                        className={`w-full px-3 py-2 rounded-xl border ${
+                          isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                        }`}
+                      >
+                        <option value="Athena">Athena (Distribuição)</option>
+                        <option value="EAATA">EAATA (Representação)</option>
+                        <option value="MAHOVI">MAHOVI (Representação)</option>
+                        <option value="Lapek">Lapek (Representação)</option>
+                        <option value="Delta Pro">Delta Pro</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="kanban-won-amount" className="font-bold block mb-1">
+                        Valor Líquido (R$) *
+                      </label>
+                      <input
+                        id="kanban-won-amount"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        autoFocus
+                        value={wonOrderAmount}
+                        onChange={(e) => setWonOrderAmount(e.target.value)}
+                        placeholder="Ex.: 9150.00"
+                        className={`w-full px-3 py-2 rounded-xl border ${
+                          isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="kanban-won-product" className="font-bold block mb-1">
+                      Produto / Equipamento Vendido *
+                    </label>
+                    <input
+                      id="kanban-won-product"
+                      required
+                      value={wonOrderProduct}
+                      onChange={(e) => setWonOrderProduct(e.target.value)}
+                      placeholder="Ex.: Elevador Mahovi MAH-1001 4T / Scanner EAATA 90"
+                      className={`w-full px-3 py-2 rounded-xl border ${
+                        isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="kanban-won-optional-ref" className="font-bold block mb-1">
+                      Nº do Pedido / Proposta (opcional)
+                    </label>
+                    <input
+                      id="kanban-won-optional-ref"
+                      value={wonOrderRef}
+                      onChange={(e) => setWonOrderRef(e.target.value)}
+                      placeholder="Ex.: 102 ou pedido fábrica"
+                      className={`w-full px-3 py-2 rounded-xl border ${
+                        isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      }`}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3">
+                <div className="flex items-start gap-2.5">
+                  <input
+                    id="kanban-won-needs-install"
+                    type="checkbox"
+                    checked={wonNeedsInstallation}
+                    onChange={(e) => setWonNeedsInstallation(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-amber-500 cursor-pointer"
+                  />
+                  <label htmlFor="kanban-won-needs-install" className="cursor-pointer leading-snug">
+                    <strong className="block">Aguardando instalação / montagem técnica</strong>
+                    <span className="text-[11px] opacity-80">
+                      Cria chamado automático para o Setor Assistência &amp; Montagem (atribuído ao Henrique).
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={closeClosureDialog}
+              className={`px-3 py-2 rounded-xl font-bold border cursor-pointer ${
+                isDark ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-700'
+              }`}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className={`px-4 py-2 rounded-xl font-black cursor-pointer ${
+                closureState?.type === 'lost'
+                  ? 'bg-rose-500 text-white hover:bg-rose-400'
+                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+              }`}
+            >
+              {closureState?.type === 'lost' ? 'Confirmar Perda' : 'Confirmar Venda Ganha'}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }

@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { crmPool } = require('./db');
 const { DEFAULT_MODEL_CHAIN, runWithModelFallback } = require('./aiAgentRunner');
+const crmOperationsService = require('./crmOperationsService');
 
 const HERMES_PROFILES_DIR = '/home/yago/Documentos/athena-hermes/profiles';
 
@@ -30,7 +31,7 @@ Analise a conversa de WhatsApp extraída do Kommo CRM (timestamps em horário de
   "conversation_category": "lead_comercial|contratacao_rh|fornecedor|logistica_entrega|suporte_assistencia|parceria_outros",
   "converted": true/false,
   "conversion_moment": "data/hora e frase exata do fechamento ou null",
-  "products_negotiated": ["lista de produtos, quantidades e valores citados"],
+  "products_negotiated": ["somente o nome/modelo limpo do produto (ex.: 'Scanner EAATA 90', 'MAH-4031', 'Thinktool Lite') — NUNCA incluir preço, parcelamento, quantidade ou 'Frete'"],
   "estimated_total": number_or_null,
   "first_response_seconds": number_or_null,
   "avg_response_seconds": number_or_null,
@@ -279,6 +280,12 @@ async function ensureSeededAgents() {
         ]
       );
     }
+    // Atualiza o system_prompt legado do kommo_analyzer caso ainda contenha a instrução antiga com preços em products_negotiated
+    await crmPool.query(
+      `UPDATE crm_agents SET system_prompt = $2, updated_at = NOW()
+       WHERE id = 'kommo_analyzer' AND system_prompt LIKE '%quantidades e valores citados%'`,
+      ['kommo_analyzer', DEFAULT_AGENTS[0].system_prompt]
+    ).catch(() => {});
     seeded = true;
   } catch (err) {
     console.warn('[AgentAgency] Aviso ao semear agentes padrão:', err.message);
@@ -490,17 +497,30 @@ const KOMMO_CATEGORY_TAGS = {
   parceria_outros: 'Parceria / Outros',
 };
 
-async function applyKommoCategoryTag(tokens, leadId, category) {
+const KOMMO_ORIGIN_TAGS = {
+  google_ads: 'Origem: Google Ads',
+  site_organico: 'Origem: Site / Google',
+  meta_ads: 'Origem: Meta Ads',
+  instagram_organico: 'Origem: Instagram',
+  indicacao: 'Origem: Indicação',
+  equipe_externa: 'Origem: Equipe Externa',
+  base_historica: 'Origem: Base Histórica',
+  em_analise: 'Origem: Em análise',
+};
+
+async function applyKommoCategoryTag(tokens, leadId, category, originCode = null) {
   if (!leadId || !category) return null;
   const tagName = KOMMO_CATEGORY_TAGS[category];
   if (!tagName) return null;
+  const originTagName = originCode ? KOMMO_ORIGIN_TAGS[originCode] : null;
   const lead = await kommoFetch(tokens, `/leads/${leadId}`);
   const existingTags = (lead?._embedded?.tags || []).map((t) => ({ name: t.name }));
-  const managedTagNames = new Set(Object.values(KOMMO_CATEGORY_TAGS));
+  const managedTagNames = new Set([...Object.values(KOMMO_CATEGORY_TAGS), ...Object.values(KOMMO_ORIGIN_TAGS)]);
   const preserved = existingTags.filter((t) => !managedTagNames.has(t.name));
   const nextTags = [...preserved, { name: tagName }];
+  if (originTagName) nextTags.push({ name: originTagName });
   await kommoPatch(tokens, `/leads/${leadId}`, { _embedded: { tags: nextTags } });
-  return tagName;
+  return originTagName ? `${tagName} + ${originTagName}` : tagName;
 }
 
 async function omiePost(endpoint, call, param) {
@@ -520,6 +540,325 @@ async function omiePost(endpoint, call, param) {
     throw new Error(`Omie ${call}: ${data.faultstring || res.status}`);
   }
   return data;
+}
+
+// Documentos próprios da Athena e equipe interna que NUNCA devem ser extraídos como CNPJ/CPF de cliente
+// CPFs da equipe ficam fora do código: variável CRM_DOCUMENTOS_INTERNOS (lista separada por vírgula) no .env
+const ATHENA_OWN_DOCUMENTS = new Set([
+  '57708779000111', // Athena Soluções Automotivas (chave PIX / CNPJ próprio)
+]);
+
+function internalTeamDocuments() {
+  return new Set(String(process.env.CRM_DOCUMENTOS_INTERNOS || '').split(',').map((d) => d.replace(/\D/g, '')).filter(Boolean));
+}
+
+const BR_DF_FIXED_HOLIDAYS = new Set([
+  '01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '11-30', '12-25',
+]);
+
+function sanitizeCustomerDocument(rawDoc) {
+  const clean = String(rawDoc || '').replace(/\D/g, '');
+  if (!clean) return '';
+  if (ATHENA_OWN_DOCUMENTS.has(clean) || internalTeamDocuments().has(clean)) return '';
+  if (clean.length !== 11 && clean.length !== 14) return '';
+  return clean;
+}
+
+/**
+ * Calcula segundos úteis dentro do expediente da Athena (Seg-Sex, 08:00-18:00 BRT, exceto feriados BR/DF).
+ * Se a equipe responder fora do expediente em tempo real curto (<= 15 min), usa o menor valor para não punir dedicação extra.
+ */
+function computeBusinessSecondsBetween(startUnixSec, endUnixSec) {
+  const s = Number(startUnixSec || 0);
+  const e = Number(endUnixSec || 0);
+  if (!s || !e || e <= s) return 0;
+  const wallDiff = e - s;
+
+  const BRT_OFFSET = -3 * 3600;
+  const OPEN_SEC = 8 * 3600;  // 08:00 BRT
+  const CLOSE_SEC = 18 * 3600; // 18:00 BRT
+
+  let cursorBrt = s + BRT_OFFSET;
+  const endBrt = e + BRT_OFFSET;
+  let bizSec = 0;
+  let safetyDays = 0;
+
+  while (cursorBrt < endBrt && safetyDays < 400) {
+    safetyDays++;
+    const dayStartBrt = Math.floor(cursorBrt / 86400) * 86400;
+    const nextDayStartBrt = dayStartBrt + 86400;
+    const dt = new Date(dayStartBrt * 1000);
+    const dow = dt.getUTCDay();
+    const mmdd = dt.toISOString().slice(5, 10);
+    const isBizDay = dow >= 1 && dow <= 5 && !BR_DF_FIXED_HOLIDAYS.has(mmdd);
+
+    if (isBizDay) {
+      const winStart = dayStartBrt + OPEN_SEC;
+      const winEnd = dayStartBrt + CLOSE_SEC;
+      const segStart = Math.max(cursorBrt, winStart);
+      const segEnd = Math.min(endBrt, winEnd);
+      if (segEnd > segStart) bizSec += (segEnd - segStart);
+    }
+    cursorBrt = nextDayStartBrt;
+  }
+
+  if (bizSec === 0) return Math.min(wallDiff, 120);
+  return Math.min(wallDiff, bizSec);
+}
+
+const CLOSING_ACK_RE = /^(ok|okay|obrigad[oa]!+|muito obrigad[oa]|valeu+!*|blz|beleza|combinado|top(\s+demais)?|show|tranquilo|certo|certinho|perfeito|t[aá]\s*bom|vou\s+resolver(\s+isso)?|eu\s+que\s+agrade[cç]o|👍+|👏+|🫡+|🙏+|😁+|🤝+)[\s.!]*$/i;
+
+/**
+ * Calcula SLA realista separando sessões (gap >= 12h após encerramento) e descontando noite/fim de semana/feriado.
+ */
+function computeBusinessSlaMetrics(msgs = []) {
+  let firstRespSec = null;
+  const respGaps = [];
+  let pendingIncomingTs = null;
+  let pendingIncomingText = '';
+  let prevMsgTs = null;
+
+  for (const m of msgs) {
+    const ts = Number(m.created_at || 0);
+    if (!ts) continue;
+    const txt = String(m.text || '').trim();
+    const gapFromPrev = prevMsgTs !== null ? (ts - prevMsgTs) : 0;
+
+    // Se houve quebra de sessão (>= 12h) e a última msg do cliente era apenas agradecimento/fechamento,
+    // ou a Athena está iniciando um novo assunto dias depois (ex: pós-venda da Nathalia), zera pendência antiga.
+    if (pendingIncomingTs !== null && gapFromPrev >= 12 * 3600) {
+      if (m.type !== 'incoming' && (CLOSING_ACK_RE.test(pendingIncomingText) || gapFromPrev >= 48 * 3600)) {
+        pendingIncomingTs = null;
+        pendingIncomingText = '';
+      }
+    }
+
+    if (m.type === 'incoming') {
+      if (pendingIncomingTs === null) {
+        pendingIncomingTs = ts;
+        pendingIncomingText = txt;
+      } else {
+        pendingIncomingText = txt || pendingIncomingText;
+      }
+    } else if (pendingIncomingTs !== null) {
+      const bizDiff = computeBusinessSecondsBetween(pendingIncomingTs, ts);
+      if (firstRespSec === null) firstRespSec = bizDiff;
+      respGaps.push(bizDiff);
+      pendingIncomingTs = null;
+      pendingIncomingText = '';
+    }
+    prevMsgTs = ts;
+  }
+
+  const avgRespSec = respGaps.length > 0
+    ? Math.round(respGaps.reduce((a, b) => a + b, 0) / respGaps.length)
+    : null;
+  return { firstRespSec, avgRespSec, responseTurns: respGaps.length };
+}
+
+/**
+ * Detecta origem determinística a partir de padrões reais de mensagens automáticas do Site/LP/Anúncios da Athena.
+ */
+function detectDeterministicOriginFromMessages(msgs = []) {
+  // Varre do mais recente para o mais antigo para capturar a origem da sessão comercial atual (ex: cliente antigo que voltou pelo Comparativo de Scanners)
+  const ordered = [...msgs].reverse();
+  for (const m of ordered) {
+    const txt = String(m.text || '').trim();
+    if (!txt) continue;
+    if (m.type === 'incoming') {
+      const originTagMatch = txt.match(/\[Origem:\s*([^|\]]+?)(?:\s*\|\s*Campanha:\s*([^\]]+))?\]/i);
+      if (originTagMatch) {
+        const rawSrc = originTagMatch[1].trim().toLowerCase();
+        const rawCamp = (originTagMatch[2] || '').trim();
+        if (rawSrc.includes('cpc') || rawSrc.includes('gclid') || rawSrc.includes('google_ads') || rawCamp.toLowerCase().includes('ads')) {
+          return { origin: 'google_ads', detail: `Site Athena | ${originTagMatch[1].trim()}${rawCamp ? ` (${rawCamp})` : ''}`, traffic: 'Google Ads' };
+        }
+        if (rawSrc.includes('meta') || rawSrc.includes('ig') || rawSrc.includes('fb')) {
+          return { origin: 'meta_ads', detail: `Site Athena | ${originTagMatch[1].trim()}${rawCamp ? ` (${rawCamp})` : ''}`, traffic: 'Meta Ads / Instagram' };
+        }
+        return { origin: 'site_organico', detail: `Site Athena | ${originTagMatch[1].trim()}${rawCamp ? ` (${rawCamp})` : ''}`, traffic: 'Google Orgânico' };
+      }
+      if (/cat[aá]logo de compara[cç][aã]o dos scanners|comparativo de scanners/i.test(txt)) {
+        return { origin: 'site_organico', detail: 'LP Catálogo Comparativo de Scanners', traffic: 'Catálogo Comparativo Scanners' };
+      }
+      if (/^ol[aá]!\s*posso ter mais informa[cç][oõ]es sobre isso\??$/i.test(txt)) {
+        return { origin: 'meta_ads', detail: 'Mensagem padrão Click-to-WhatsApp (CTWA)', traffic: 'Meta Ads / Instagram' };
+      }
+      if (/vim pelo site da athena/i.test(txt)) {
+        return { origin: 'site_organico', detail: 'Botão WhatsApp do Site Athena', traffic: 'Site / Google Orgânico' };
+      }
+    } else if (/me passou seu contato para agendarmos|indicou voc[eê]/i.test(txt)) {
+      return { origin: 'indicacao', detail: 'Prospecção ativa por indicação', traffic: 'Indicação' };
+    }
+  }
+  return null;
+}
+
+function parseAiJsonObject(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  try {
+    return JSON.parse(txt);
+  } catch (_) {}
+  const fenced = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try {
+    return JSON.parse(fenced);
+  } catch (_) {}
+  const firstBrace = fenced.indexOf('{');
+  const lastBrace = fenced.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const candidate = fenced.slice(firstBrace, lastBrace + 1).replace(/,\s*([}\]])/g, '$1');
+    try {
+      return JSON.parse(candidate);
+    } catch (_) {}
+  }
+  return null;
+}
+
+const WEEKDAY_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+function formatBrtTimestampWithWeekday(unixSec) {
+  const d = new Date(Number(unixSec || 0) * 1000);
+  const brtShifted = new Date(d.getTime() - 3 * 3600 * 1000);
+  const wd = WEEKDAY_PT[brtShifted.getUTCDay()] || '';
+  const dtStr = d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  return `${wd}, ${dtStr}`;
+}
+
+function detectPhoneCallInMessages(msgs = []) {
+  for (const m of msgs) {
+    const txt = String(m.text || '').trim();
+    if (!txt) continue;
+    if (/\b(posso te ligar|vou te ligar|te ligo|liguei|me liga|falamos por liga[cç][aã]o|conversamos por telefone)\b/i.test(txt)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const MIN_LEADS_FOR_MACRO_DIAGNOSIS = 30;
+const MIN_OCCURRENCES_FOR_BOTTLENECK = 8;
+const MIN_SHARE_FOR_BOTTLENECK = 0.15;
+
+/**
+ * Motor estatístico anti-viés para relatórios executivos do Analisador Kommo.
+ * NUNCA generaliza gargalos estruturais (ex: "maior perda é falta de estoque") com amostra pequena (ex: 2 clientes).
+ */
+function buildStatisticalExecutiveInsights(items = [], nowMs = Date.now()) {
+  const commercial = items.filter((it) => (it.category || it.parsed?.conversation_category || 'lead_comercial') === 'lead_comercial');
+  const n = commercial.length;
+  const hasMacroSample = n >= MIN_LEADS_FOR_MACRO_DIAGNOSIS;
+
+  const stockBuckets = {
+    vendido_sob_encomenda_fabrica: { count: 0, talks: [], label: 'Vendido sob encomenda / envio direto fábrica (receita ganha)' },
+    salvo_por_substituto: { count: 0, talks: [], label: 'SKU sem estoque salvo por modelo substituto (receita salva)' },
+    demanda_reprimida_aguardando_chegada: { count: 0, talks: [], label: 'Venda quente aguardando chegada de estoque p/ ligar (demanda reprimida, não perdida)' },
+    perda_real_por_ruptura: { count: 0, talks: [], label: 'Perda confirmada por falta de pronta-entrega' },
+    item_fora_de_linha: { count: 0, talks: [], label: 'Item fora do portfólio trabalhado pela Athena' },
+  };
+
+  const stageCounts = {};
+  const hotQuotesStalled = [];
+  const waitingStockQueue = [];
+
+  for (const it of commercial) {
+    const p = it.parsed || {};
+    const nuance = p.deal_stage_nuance || (it.converted ? 'venda_pronta_entrega' : it.attendance_status === 'follow_up' ? 'cotacao_quente_aguardando_cliente' : 'em_analise');
+    stageCounts[nuance] = (stageCounts[nuance] || 0) + 1;
+
+    const st = p.stock_nuance || 'sem_evento_estoque';
+    if (stockBuckets[st]) {
+      stockBuckets[st].count += 1;
+      stockBuckets[st].talks.push({ talk_id: it.talk_id, contactName: it.contactName });
+    }
+
+    const lastTsMs = it.last_msg_ts ? Number(it.last_msg_ts) * 1000 : (it.analyzed_at ? new Date(it.analyzed_at).getTime() : nowMs);
+    const daysIdle = Math.max(0, Number(((nowMs - lastTsMs) / 86400000).toFixed(1)));
+    const openVal = Number(p.open_quote_value ?? (!it.converted ? p.estimated_total : 0)) || 0;
+    const openProds = Array.isArray(p.open_quote_products) && p.open_quote_products.length > 0
+      ? p.open_quote_products
+      : (!it.converted ? (it.products_negotiated || []) : []);
+
+    if (st === 'demanda_reprimida_aguardando_chegada' || nuance === 'demanda_aguardando_estoque_ou_visita') {
+      waitingStockQueue.push({
+        talk_id: it.talk_id,
+        lead_id: it.lead_id,
+        customer_id: it.customer_id,
+        contactName: it.contactName,
+        contactPhone: it.contactPhone,
+        daysIdle,
+        openValue: openVal,
+        products: openProds,
+        nuance,
+        note: p.omie_note || p.crm_detailed_note || '',
+      });
+    } else if (it.attendance_status === 'follow_up' && daysIdle >= 3 && (openProds.length > 0 || openVal > 0 || !it.converted)) {
+      hotQuotesStalled.push({
+        talk_id: it.talk_id,
+        lead_id: it.lead_id,
+        customer_id: it.customer_id,
+        contactName: it.contactName,
+        contactPhone: it.contactPhone,
+        daysIdle,
+        openValue: openVal,
+        products: openProds,
+        alreadyCustomer: Boolean(it.converted),
+        nuance,
+        note: p.omie_note || p.crm_detailed_note || '',
+      });
+    }
+  }
+
+  hotQuotesStalled.sort((a, b) => b.openValue - a.openValue || b.daysIdle - a.daysIdle);
+  waitingStockQueue.sort((a, b) => b.openValue - a.openValue || b.daysIdle - a.daysIdle);
+
+  const realStockLosses = stockBuckets.perda_real_por_ruptura.count;
+  const realStockLossShare = n > 0 ? realStockLosses / n : 0;
+  const canDeclareStockBottleneck =
+    hasMacroSample &&
+    realStockLosses >= MIN_OCCURRENCES_FOR_BOTTLENECK &&
+    realStockLossShare >= MIN_SHARE_FOR_BOTTLENECK;
+
+  let macroConclusion = null;
+  if (!hasMacroSample) {
+    macroConclusion = {
+      confidence: 'amostra_em_formacao',
+      canGeneralize: false,
+      sampleSize: n,
+      minRequired: MIN_LEADS_FOR_MACRO_DIAGNOSIS,
+      headline: `Amostra comercial em formação (${n}/${MIN_LEADS_FOR_MACRO_DIAGNOSIS} leads comerciais) — proibido generalizar gargalos estruturais ainda.`,
+    };
+  } else if (canDeclareStockBottleneck) {
+    macroConclusion = {
+      confidence: 'alta_validada',
+      canGeneralize: true,
+      sampleSize: n,
+      minRequired: MIN_LEADS_FOR_MACRO_DIAGNOSIS,
+      headline: `Gargalo estrutural validado estatisticamente: Ruptura de pronta-entrega representou ${Math.round(realStockLossShare * 100)}% dos leads comerciais (${realStockLosses} casos em ${n} leads).`,
+    };
+  } else {
+    macroConclusion = {
+      confidence: 'moderada_sem_gargalo_unico_dominante',
+      canGeneralize: false,
+      sampleSize: n,
+      minRequired: MIN_LEADS_FOR_MACRO_DIAGNOSIS,
+      headline: `Base validada (${n} leads comerciais): perdas por ruptura real (${realStockLosses}) estão abaixo do limiar estrutural (${MIN_OCCURRENCES_FOR_BOTTLENECK}+ casos e >=15%). Tratar eventos de estoque individualmente.`,
+    };
+  }
+
+  return {
+    sampleSize: n,
+    thresholds: {
+      minLeadsForMacro: MIN_LEADS_FOR_MACRO_DIAGNOSIS,
+      minOccurrencesForBottleneck: MIN_OCCURRENCES_FOR_BOTTLENECK,
+      minSharePct: MIN_SHARE_FOR_BOTTLENECK * 100,
+    },
+    macroConclusion,
+    stockBreakdown: stockBuckets,
+    stageBreakdown: stageCounts,
+    hotQuotesStalled,
+    waitingStockQueue,
+  };
 }
 
 function phoneSuffix(p) {
@@ -667,9 +1006,10 @@ async function appendOmieClientNote(codigoClienteOmie, talkId, noteText) {
   return { written: true, codigoClienteOmie };
 }
 
-async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalkId = null, force = false, operatorNote = '' } = {}) {
+async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalkId = null, force = false, operatorNote = '', dryRun = false } = {}) {
   const tokens = await getKommoTokens();
   const cfg = agent.config || {};
+  const isDryRun = Boolean(dryRun);
   const batchLimit = Math.min(Number(cfg.batch_limit) || 3, 10);
 
   let talks = [];
@@ -714,26 +1054,15 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     const nowBR = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
     const lastMsg = msgs[msgs.length - 1];
     const hasAthenaReply = msgs.some((m) => m.type !== 'incoming');
-    const waitingSec = lastMsg?.type === 'incoming' ? Math.max(0, nowSec - Number(lastMsg.created_at || nowSec)) : 0;
+    const waitingSec = lastMsg?.type === 'incoming'
+      ? computeBusinessSecondsBetween(Number(lastMsg.created_at || nowSec), nowSec)
+      : 0;
     const hoursSinceLastMsg = Math.max(0, (nowSec - Number(lastMsgTs || nowSec)) / 3600);
 
-    // Cálculo determinístico de SLA real (evita alucinação de tempo pela IA)
-    let computedFirstRespSec = null;
-    const respGaps = [];
-    let pendingIncomingTs = null;
-    for (const m of msgs) {
-      if (m.type === 'incoming') {
-        if (pendingIncomingTs === null) pendingIncomingTs = Number(m.created_at || 0);
-      } else if (pendingIncomingTs !== null) {
-        const diff = Math.max(0, Number(m.created_at || 0) - pendingIncomingTs);
-        if (computedFirstRespSec === null) computedFirstRespSec = diff;
-        respGaps.push(diff);
-        pendingIncomingTs = null;
-      }
-    }
-    const computedAvgRespSec = respGaps.length > 0
-      ? Math.round(respGaps.reduce((a, b) => a + b, 0) / respGaps.length)
-      : null;
+    // Cálculo determinístico de SLA em horário comercial (Seg-Sex 08h-18h BRT, sem contaminar pausas entre sessões)
+    const slaMetrics = computeBusinessSlaMetrics(msgs);
+    const computedFirstRespSec = slaMetrics.firstRespSec;
+    const computedAvgRespSec = slaMetrics.avgRespSec;
     let contactPhone = '';
     let contactName = '';
     if (tk.contact_id) {
@@ -803,6 +1132,15 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
       trackedOriginDetail = trackingFields.utm_campaign || trackingFields.referrer || 'Site / Google Orgânico';
     }
 
+    if (!trackedOrigin) {
+      const msgOrigin = detectDeterministicOriginFromMessages(msgs);
+      if (msgOrigin) {
+        trackedOrigin = msgOrigin.origin;
+        trackedOriginDetail = msgOrigin.detail;
+        trackingFields.detected_from_message = msgOrigin.detail;
+      }
+    }
+
     const kommoTrackingHint = Object.keys(trackingFields).length > 0
       ? `\nRASTREAMENTO OFICIAL DE ORIGEM NO KOMMO (100% CONFIÁVEL): ${JSON.stringify(trackingFields)}${trackedOrigin ? ` -> Origem determinística detectada: "${trackedOrigin}" (${trackedOriginDetail}). USE esta origem em "acquisition_origin" e "traffic_source" e cite a campanha/anúncio no relatório CRM.` : ''}`
       : '';
@@ -830,7 +1168,7 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     };
 
     for (const m of msgs) {
-      const dt = new Date(m.created_at * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      const dt = formatBrtTimestampWithWeekday(m.created_at);
       const who = m.type === 'incoming' ? `CLIENTE (${m.author?.name || contactName || 'Cliente'})` : `ATHENA (${m.author?.name || 'Atendente'})`;
       let contentText = m.text || `[${m.message_type || 'mídia'}]`;
 
@@ -856,7 +1194,7 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     const transcript = transcriptLines.join('\n');
 
     const slaExactHint = computedFirstRespSec !== null
-      ? `\nSLA REAL CALCULADO PELO SISTEMA (NUNCA invente outros tempos): 1ª resposta = ${computedFirstRespSec}s (${Math.round(computedFirstRespSec / 60)} min) | Média de resposta = ${computedAvgRespSec}s (${Math.round(computedAvgRespSec / 60)} min). REGRA DE SLA ATHENA: o prazo aceitável é de até 15 minutos (900s). NUNCA critique demora nem classifique como atraso se o tempo de resposta ou espera for <= 15 min (900s).`
+      ? `\nSLA REAL EM HORÁRIO COMERCIAL CALCULADO PELO SISTEMA (EXPEDIENTE ATHENA: Seg-Sex 08h-18h BRT — NÃO ABRE SÁBADO NEM DOMINGO!): 1ª resposta útil = ${computedFirstRespSec}s (${Math.round(computedFirstRespSec / 60)} min) | Média útil = ${computedAvgRespSec}s (${Math.round(computedAvgRespSec / 60)} min). REGRA DE SLA ATHENA: o prazo aceitável é de até 15 minutos úteis (900s). NUNCA critique demora por mensagens enviadas no Sábado ([Sáb, ...]), Domingo ([Dom, ...]) ou noite respondidas na manhã do próximo dia útil, e NUNCA invente tempos diferentes deste SLA útil calculado.`
       : '';
 
     const waitingHint = waitingSec > 0
@@ -873,13 +1211,18 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
 
     const statusReplyHint = `\nREGRA DE STATUS DO WHATSAPP: Se o cliente mandar do nada uma pergunta curta e isolada de preço/disponibilidade (ex.: "tá quanto", "quanto custa", "qual valor", "ainda tem?") após horas/dias sem conversa e sem citar o produto, NÃO assuma que é sobre o equipamento antigo — sinalize no crm_detailed_note (e opcionalmente em improvements) que "a mensagem possivelmente veio de resposta a Status do WhatsApp (requer conferência direta no WhatsApp)".`;
 
+    const phoneCallDetected = detectPhoneCallInMessages(msgs);
+    const phoneCallHint = phoneCallDetected
+      ? `\nATENÇÃO — LIGAÇÃO TELEFÔNICA DETECTADA NA CONVERSA: Há menção explícita a ligação telefônica (ex.: "Posso te ligar?", "liguei"). Lembre-se que o alinhamento técnico/comercial principal aconteceu POR TELEFONE fora do texto do WhatsApp! Portanto: (1) NÃO acuse a atendente de "esquecer de cotar um item" nem de "quebrar promessa de 20 minutos" se houve ligação combinada e a conversa seguiu normalmente com envio de PDF ou agendamento de visita (muitas vezes um item solicitado está aguardando chegada de estoque e foi alinhado por telefone avisar o cliente assim que chegar!); (2) preencha "phone_call_detected": true.`
+      : '';
+
     const operatorContextHint = effectiveOperatorNote
       ? `\n\nCONTEXTO ADICIONAL INFORMADO PELO GESTOR/OPERADOR (VERDADE ABSOLUTA — USE PARA CORRIGIR PONTOS CEGOS DO KOMMO, MENSAGENS QUE NÃO ABRIRAM NO CRM, ATENDIMENTOS NO WHATSAPP WEB OU LIGAÇÃO):\n"""\n${effectiveOperatorNote}\n"""\nReavalie o perfil, categoria, status, pontos de melhoria, origem e relatório CRM incorporando fielmente este contexto.`
       : '';
 
     const aiRes = await runWithModelFallback({
       systemPrompt: agent.system_prompt,
-      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${commitmentHint}${mediaHint}${statusReplyHint}${operatorContextHint}
+      userPrompt: `Contato: ${contactName || 'Desconhecido'} | Telefone: ${contactPhone || 'N/A'} | Talk #${tk.talk_id} | Lead #${tk.entity_id || 'N/A'} | Agora (Brasília): ${nowBR}${kommoStageHint}${waitingHint}${commitmentHint}${mediaHint}${statusReplyHint}${phoneCallHint}${operatorContextHint}
 
 IMPORTANTE: Inclua no JSON o campo "conversation_category" com exatamente um destes valores e siga a regra de análise correspondente:
 - "lead_comercial": cliente interessado em comprar produtos/equipamentos da Athena (avalie SLA comercial, negociação, valores e follow-up normalmente).
@@ -894,7 +1237,37 @@ Inclua também:
 - "traffic_source": origem do lead identificada na conversa/canal (ex.: "Catálogo Comparativo Scanners", "Google Orgânico", "Google Ads", "Meta Ads / Instagram", "Black Friday", "Indicação", "WhatsApp Direto" ou "Não identificado"). Se veio pelo comparativo de scanners, registre claramente nas notas "Interesse no comparativo de scanners (Thinktool Lite x EAATA 90)".
 - "acquisition_origin": classifique a origem de aquisição do cliente em EXATAMENTE um destes códigos: "google_ads", "site_organico", "meta_ads", "instagram_organico", "indicacao", "equipe_externa" ou "em_analise". REGRA: Só preencha uma origem específica se houver evidência clara na conversa ou no contexto do gestor; caso contrário, use obrigatoriamente "em_analise".
 - "acquisition_origin_detail": detalhe curto da origem quando identificada (ex.: nome de quem indicou, anúncio ou página mencionada), ou null.
+- "attendance_score": nota inteira ou decimal de 0 a 10 (ex.: 8.5) avaliando a QUALIDADE REAL do atendimento da equipe Athena (critérios: SLA <= 15 min, cumprimento de promessas de retorno/ligação, postura consultiva, clareza técnica/comercial e follow-up). REGRA RIGOROSA DA NOTA: fechar venda NÃO garante nota 10 (se houve atraso ou falha de condução, desconte pontos), e NÃO fechar venda NÃO significa nota baixa (um atendimento excelente, ágil e consultivo onde o cliente decidiu comprar depois pode tirar 8.5 ou 9.5).
 - REGRA PARA "improvements": NUNCA sugira "gravação/transcrição de áudio em texto", "resumo textual de áudio pela atendente" ou melhorias de ferramenta interna — foque apenas em gargalos reais de atendimento comercial (demora de resposta, falta de preço/condições, falta de follow-up, condução da venda).
+- REGRA DE SEPARAÇÃO DE ASSUNTOS/SESSÕES NO MESMO TALK (CRÍTICA): O Kommo agrupa todas as conversas do mesmo WhatsApp no mesmo Talk ao longo de semanas/meses. Sempre analise os intervalos de datas e quem está falando (Lidiane = Comercial | Nathalia = Pós-Venda/Administrativo | Henrique = Assistência Técnica). Uma mensagem posterior da Nathalia agradecendo ou fazendo pós-venda de OUTRO produto comprado (ex.: Funil de Óleo) é uma NOVA SESSÃO de pós-venda — NUNCA a trate como continuação ou "excelente follow-up" de uma negociação comercial anterior em aberto (ex.: uma máquina MAH-4031 que parou dias antes em "Vou resolver no cartório" e nunca teve retorno comercial perguntando se o cliente resolveu).
+- EXEMPLO DE CALIBRAÇÃO (FEW-SHOT ATHENA): Se de 12/11 a 23/11 a Lidiane negociou a MAH-4031 (parou em pendência de cartório) e em 07/12 a Nathalia mandou pós-venda do Funil de Óleo sem perguntar da MAH-4031, o diagnóstico correto é: (1) registrar que são dois assuntos distintos, (2) NÃO dar crédito de follow-up comercial pela mensagem da Nathalia, e (3) apontar em "improvements" que faltou retomada comercial (follow-up) da MAH-4031 após o cliente dizer que iria resolver as pendências.
+- REGRAS DE OURO EXTRAÍDAS DE 20 CONVERSAS COMPLEXAS REAIS DA ATHENA:
+  1. INVERSÃO DE PAPEL (ATHENA COMO COMPRADORA / PAGADORA): Quando a equipe da Athena está falando com banco (ex.: Sicoob liberando acesso de colaboradora), gráfica/designer fazendo artes/fachada/impressos para a Athena, ou vendedor/financeira financiando veículo para a própria equipe (ex.: Strada), classifique SEMPRE como "parceria_outros" (converted=false, products_negotiated=[], improvements=[]). Se for freteiro/guincho/transportador contratado pela Athena para levar equipamento a cliente, classifique como "logistica_entrega". Se for pós-venda/garantia com matriz de fábrica (ex.: Sigma Tools Código Revenda 16176, Delta Pro, Mahovi, EAATA), classifique como "fornecedor".
+  2. DOCUMENTOS PRÓPRIOS PROIBIDOS: NUNCA extraia o CNPJ da própria Athena (57.708.779/0001-11, frequentemente enviado como chave PIX) nem CPFs enviados pela Lidiane/equipe interna como se fossem "extracted_cnpj_cpf" do cliente.
+  3. MÚLTIPLAS COMPRAS + NOVA COTAÇÃO EM ABERTO: Se o cliente JÁ fechou uma ou mais compras na conversa (converted=true), MAS dias depois pediu orçamento de outro item que ainda não fechou (ex.: comprou Testador de Bateria + Instalador de Velas e depois cotou Carrinho Mahovi ou Elevador Pórtico), mantenha "converted": true E classifique "attendance_status": "follow_up", destacando claramente na nota o que já foi vendido e qual nova cotação está em aberto aguardando follow-up.
+  4. NUANCES FINAS DE ESTOQUE, ENCOMENDA, LIGAÇÃO E VISITA (CRÍTICO PARA RELATÓRIOS GERENCIAIS SEM VIÉS):
+     Nunca misture situações diferentes de estoque! Preencha SEMPRE no JSON os campos extras abaixo para permitir análise estatística rigorosa:
+     - "phone_call_detected": true/false (true se combinaram ou realizaram ligação telefônica).
+     - "deal_stage_nuance": exatamente um destes códigos:
+       * "venda_pronta_entrega": venda fechada de item disponível
+       * "venda_sob_encomenda_ou_fabrica": venda fechada mesmo sem estoque local (faturamento direto fábrica EAATA/Mahovi ou reserva de pedido Sigma chegando em X dias)
+       * "venda_salva_por_substituto": SKU pedido não tinha estoque, mas atendente ofertou modelo equivalente e fechou (ex.: SGT-3011B -> SGT-3011A)
+       * "cotacao_quente_aguardando_cliente": orçamento entregue, bola com o cliente para decidir
+       * "demanda_aguardando_estoque_ou_visita": cliente com intenção real aguardando equipamento chegar no estoque para ser avisado OU visita presencial agendada ao showroom (NÃO trate isso como erro da atendente nem perda!)
+       * "adiado_credito_ou_momento_cliente": travado por restrição cadastral/cartório na fábrica ou imprevisto financeiro do próprio cliente
+       * "perda_confirmada_ruptura_estoque": cliente desistiu explicitamente porque precisava de pronta-entrega imediata e a Athena não tinha
+       * "perda_preco_ou_condicao": cliente desistiu por preço/parcelamento
+       * "item_fora_do_portfolio": item que a Athena não comercializa
+       * "campanha_sem_adesao": disparo de rifa/promoção recusado sem demanda ativa
+       * "atendimento_nao_comercial": fornecedor, banco, logística, RH ou parceria
+     - "stock_nuance": exatamente um de "sem_evento_estoque" | "vendido_sob_encomenda_fabrica" | "salvo_por_substituto" | "demanda_reprimida_aguardando_chegada" | "perda_real_por_ruptura" | "item_fora_de_linha".
+     - "open_quote_value": número em R$ (ou null) representando APENAS o valor de cotação que AINDA ESTÁ EM ABERTO na mesa aguardando fechamento (separado de compras anteriores já pagas na mesma conversa!).
+     - "open_quote_products": array com nome limpo apenas dos itens ainda em aberto/negociação (ou [] se nada estiver em aberto).
+     - "sessions_summary": array curto listando cada sessão/assunto distinto cronologicamente (ex.: ["Out/26: Compra Cabo Bateria R$ 120", "Dez/26: Cotação nova loja via Comparativo Scanners + visita agendada"]).
+     REGRA PARA COTAÇÃO COM LIGAÇÃO: Se houve ligação telefônica ("Posso te ligar?" -> "Pode") e algum item citado antes da ligação não apareceu digitado depois (ex.: cliente citou máquina de bico + scanner + carrinho, falaram por telefone e combinou ir à loja ver), NÃO acuse "esquecimento" como falha — registre na nota que o alinhamento seguiu por telefone / visita presencial (ou aguardando chegada de estoque).
+  5. INTERMEDIÁRIOS / SECRETÁRIA / MECÂNICO: Identifique quando quem fala é secretária enviando documentos do dono (ex.: "Sou secretária do Tiago"), mecânico orçando para o patrão + itens pessoais separados, ou parceiro comprando para outra oficina (ex.: Velary), registrando a razão social/oficina real na nota.
+  6. RECLAMAÇÃO DE CONCORRENTE vs. PENDÊNCIA ATHENA: Se o cliente desabafar sobre golpe ou defeito de equipamento comprado de OUTRO vendedor externo (ex.: "Max") e a Athena acolher/oferecer assistência, NÃO trate como falha da Athena — registre como ponto positivo de relacionamento.
+  7. RUÍDOS TÉCNICOS DO KOMMO E MENSAGENS POR ENGANO: Ignore placeholders do Kommo ("This message contains media and was received over 14 days before you connected WhatsApp to Kommo" e "Unable to open this message... error-131051") e mensagens pessoais claramente enviadas por engano pelo cliente para o chat errado. Diferencie também recusa leve de rifa/promoção ("quero mais não" para rifa) de recusa formal de contato comercial.
 
 TRANSCRIÇÃO:
 ${transcript}`,
@@ -904,18 +1277,17 @@ ${transcript}`,
       mediaParts,
     });
 
-    let parsed;
-    try {
-      parsed = JSON.parse(aiRes.text);
-    } catch (_) {
-      parsed = { crm_detailed_note: aiRes.text, omie_note: aiRes.text.slice(0, 220), converted: false };
+    let parsed = parseAiJsonObject(aiRes.text);
+    if (!parsed || typeof parsed !== 'object') {
+      parsed = { crm_detailed_note: String(aiRes.text || ''), omie_note: String(aiRes.text || '').slice(0, 220), converted: false };
     }
 
     // Match CRM customer by phone or extracted CNPJ/CPF
     let matchedCustomer = null;
     let matchedCustomerId = null;
     const suffix = phoneSuffix(contactPhone);
-    const cleanDoc = parsed.extracted_cnpj_cpf ? String(parsed.extracted_cnpj_cpf).replace(/\D/g, '') : '';
+    const cleanDoc = sanitizeCustomerDocument(parsed.extracted_cnpj_cpf);
+    parsed.extracted_cnpj_cpf = cleanDoc || null;
     if (suffix || cleanDoc) {
       const custRes = await crmPool.query(
         `SELECT id, name, city, state FROM crm_customers
@@ -935,10 +1307,19 @@ ${transcript}`,
     }
 
     // Tag Lead in Kommo with its classified category (Lead Comercial, Contratação / RH, Fornecedor, Logística, etc.)
-    const isExplicitSupplierContact = /\b(promotor|representante|fornecedor)\b/i.test(contactName || '') || /katy\s+mahovi|ana\s+paula\s+arruda|ana\s+mahovi/i.test(contactName || '');
+    const isExplicitSupplierContact = /\b(promotor|representante|fornecedor)\b/i.test(contactName || '')
+      || /\b(sigma\s*tools|delta\s*pro)\b/i.test(contactName || '')
+      || /katy\s+mahovi|ana\s+paula\s+arruda|ana\s+mahovi|diego\s+montone|bruna\s+meneguel/i.test(contactName || '');
+    const isExplicitBankContact = /^\s*(sicoob|sicredi|ita[uú]|bradesco|santander|banco\s+do\s+brasil|caixa)\b/i.test(contactName || '');
     let category = KOMMO_CATEGORY_TAGS[parsed.conversation_category] ? parsed.conversation_category : 'lead_comercial';
     if (isExplicitSupplierContact) {
       category = 'fornecedor';
+    } else if (isExplicitBankContact) {
+      category = 'parceria_outros';
+    }
+    if (trackedOrigin && (!parsed.acquisition_origin || parsed.acquisition_origin === 'em_analise')) {
+      parsed.acquisition_origin = trackedOrigin;
+      if (trackedOriginDetail && !parsed.acquisition_origin_detail) parsed.acquisition_origin_detail = trackedOriginDetail;
     }
     parsed.conversation_category = category;
     if (category !== 'lead_comercial' && category !== 'suporte_assistencia') {
@@ -952,11 +1333,28 @@ ${transcript}`,
       parsed.first_response_seconds = computedFirstRespSec;
       if (computedAvgRespSec !== null) parsed.avg_response_seconds = computedAvgRespSec;
     }
+    if (Array.isArray(parsed.products_negotiated)) {
+      const seenNorm = new Set();
+      const cleanedList = [];
+      for (const rawP of parsed.products_negotiated) {
+        const cleanP = normalizeNegotiatedProductName(rawP);
+        if (!cleanP) continue;
+        const k = cleanP.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (seenNorm.has(k)) continue;
+        seenNorm.add(k);
+        cleanedList.push(cleanP);
+      }
+      parsed.products_negotiated = cleanedList;
+    }
+    if (Array.isArray(parsed.open_quote_products)) {
+      parsed.open_quote_products = parsed.open_quote_products.map(normalizeNegotiatedProductName).filter(Boolean);
+    }
     if (Array.isArray(parsed.improvements)) {
       parsed.improvements = parsed.improvements.filter((imp) => {
         const s = String(imp || '').toLowerCase();
         if (/transcri|grava[cç][aã]o do [aá]udio|[aá]udio sem transcri|resumo textual/.test(s)) return false;
         if (computedFirstRespSec !== null && computedFirstRespSec <= 600 && /demora.*primeira resposta|mais de \d+ min.*primeira resposta/.test(s)) return false;
+        if (phoneCallDetected && /promessa de liga[cç][aã]o|20 minutos/.test(s)) return false;
         return true;
       });
     }
@@ -987,6 +1385,21 @@ ${transcript}`,
       : (parsed.converted ? 'venda' : 'em_aberto');
     if (category === 'lead_comercial' && !parsed.converted && waitingSec === 0 && hoursSinceLastMsg >= 1 && parsed.attendance_status === 'em_aberto') {
       parsed.attendance_status = 'follow_up';
+    }
+
+    if (isDryRun) {
+      parsed.phone_call_detected = Boolean(parsed.phone_call_detected || phoneCallDetected);
+      results.push({
+        talk_id: tk.talk_id,
+        lead_id: tk.entity_id || null,
+        contactName,
+        contactPhone,
+        dryRun: true,
+        modelUsed: aiRes.modelUsed,
+        tokensUsed: aiRes.tokensUsed,
+        parsed,
+      });
+      continue;
     }
 
     // Match Omie client (apenas grava observação automática no Omie para Lead Comercial ou Assistência real)
@@ -1093,13 +1506,6 @@ ${transcript}`,
         ]
       );
     }
-    let kommoTagApplied = null;
-    if (cfg.auto_tag_kommo_leads !== false && tk.entity_id) {
-      try {
-        kommoTagApplied = await applyKommoCategoryTag(tokens, tk.entity_id, category);
-      } catch (_) {}
-    }
-
     const VALID_ORIGINS = new Set(['google_ads', 'site_organico', 'meta_ads', 'instagram_organico', 'indicacao', 'equipe_externa', 'base_historica', 'em_analise']);
     const rawOrigin = String(parsed.acquisition_origin || '').trim().toLowerCase();
     const aiOrigin = VALID_ORIGINS.has(rawOrigin) ? rawOrigin : 'em_analise';
@@ -1111,6 +1517,13 @@ ${transcript}`,
     parsed.acquisition_origin_detail = detectedOriginDetail;
     if (Object.keys(trackingFields).length > 0) {
       parsed.kommo_tracking = trackingFields;
+    }
+
+    let kommoTagApplied = null;
+    if (cfg.auto_tag_kommo_leads !== false && tk.entity_id) {
+      try {
+        kommoTagApplied = await applyKommoCategoryTag(tokens, tk.entity_id, category, detectedOrigin);
+      } catch (_) {}
     }
     if (effectiveOperatorNote) {
       parsed.operator_note = effectiveOperatorNote;
@@ -1133,6 +1546,14 @@ ${transcript}`,
           Boolean(effectiveOperatorNote),
         ]
       ).catch(() => {});
+    }
+
+    // Auto-conclusão de tarefas pendentes se a equipe já enviou mensagem compatível no Kommo
+    if (matchedCustomerId) {
+      const outgoingMsgs = msgs.filter((m) => m.type !== 'incoming' && m.text);
+      await crmOperationsService
+        .autoCompleteTasksFromOutgoingMessages(matchedCustomerId, outgoingMsgs, 'Kommo Auto-Check')
+        .catch(() => {});
     }
 
     await crmPool.query(
@@ -1519,10 +1940,10 @@ function startAgencyScheduler() {
 
 async function getKommoConsolidatedReport() {
   const { rows } = await crmPool.query(
-    `SELECT talk_id, lead_id, contact_id, customer_id, omie_client_id, analysis, analyzed_at
+    `SELECT talk_id, lead_id, contact_id, customer_id, omie_client_id, last_msg_ts, analysis, analyzed_at
      FROM crm_kommo_analyzed_talks
      ORDER BY analyzed_at DESC
-     LIMIT 100`
+     LIMIT 150`
   );
 
   let commercialCount = 0;
@@ -1533,7 +1954,7 @@ async function getKommoConsolidatedReport() {
   let avgRespCount = 0;
   const improvementCounts = new Map();
   const improvementTalks = new Map();
-  const productCounts = new Map();
+  const productCounts = new Map(); // normKey -> { text, count }
 
   const items = rows.map((r) => {
     const a = r.analysis || {};
@@ -1564,9 +1985,17 @@ async function getKommoConsolidatedReport() {
         }
       }
       if (Array.isArray(a.products_negotiated)) {
+        const seenInTalk = new Set();
         for (const prod of a.products_negotiated) {
-          const key = String(prod || '').trim();
-          if (key) productCounts.set(key, (productCounts.get(key) || 0) + 1);
+          const clean = normalizeNegotiatedProductName(prod);
+          if (!clean) continue;
+          const normKey = clean.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          if (seenInTalk.has(normKey)) continue;
+          seenInTalk.add(normKey);
+          const cur = productCounts.get(normKey) || { text: clean, count: 0 };
+          cur.count += 1;
+          if (clean.length > cur.text.length && clean.length <= 70) cur.text = clean;
+          productCounts.set(normKey, cur);
         }
       }
     }
@@ -1574,6 +2003,7 @@ async function getKommoConsolidatedReport() {
       talk_id: Number(r.talk_id),
       lead_id: r.lead_id ? Number(r.lead_id) : null,
       customer_id: r.customer_id || null,
+      last_msg_ts: r.last_msg_ts ? Number(r.last_msg_ts) : null,
       contactName: a.contactName || `Talk #${r.talk_id}`,
       contactPhone: a.contactPhone || null,
       category,
@@ -1601,10 +2031,54 @@ async function getKommoConsolidatedReport() {
       talkIds: (improvementTalks.get(text) || []).map((t) => t.talk_id),
     }));
 
-  const topProducts = [...productCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
-    .map(([text, count]) => ({ text, count }));
+  // Cruza com pesquisas do site (catalog_search_logs) para montar ranking combinado Site + WPP
+  const siteSearchMap = new Map();
+  try {
+    const sRes = await crmPool.query(`
+      SELECT LOWER(TRIM(query)) AS term, COUNT(*)::int AS cnt
+      FROM catalog_search_logs
+      WHERE query IS NOT NULL AND LENGTH(TRIM(query)) >= 2
+      GROUP BY 1
+      ORDER BY cnt DESC
+      LIMIT 300
+    `);
+    for (const r of sRes.rows) {
+      const term = String(r.term || '').trim();
+      if (term) siteSearchMap.set(term, Number(r.cnt || 0));
+    }
+  } catch { /* catalog_search_logs opcional */ }
+
+  const countSiteMatches = (productName) => {
+    const norm = String(productName || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const tokens = norm.split(/[^a-z0-9]+/).filter((t) => t.length >= 3 && !['com', 'para', 'por', 'das', 'dos', 'uma', 'scanner', 'limpador', 'testador'].includes(t));
+    // Prioriza códigos de modelo (ex: mah-4030, eaata 90, thinktool, sgt)
+    let total = 0;
+    for (const [term, cnt] of siteSearchMap.entries()) {
+      const tNorm = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (tNorm === norm || (norm.includes(tNorm) && tNorm.length >= 4) || (tNorm.includes(norm) && norm.length >= 4)) {
+        total += cnt;
+      } else if (tokens.length > 0 && tokens.some((tk) => tk.length >= 4 && tNorm.includes(tk))) {
+        total += cnt;
+      }
+    }
+    return total;
+  };
+
+  const productRanking = [...productCounts.values()]
+    .map((p) => {
+      const siteCount = countSiteMatches(p.text);
+      return {
+        text: p.text,
+        count: p.count,
+        wppCount: p.count,
+        siteCount,
+        totalCount: p.count + siteCount,
+      };
+    })
+    .sort((a, b) => b.wppCount - a.wppCount || b.siteCount - a.siteCount);
+
+  const topProducts = productRanking.slice(0, 6);
+  const executiveInsights = buildStatisticalExecutiveInsights(items);
 
   return {
     totalAnalyzed: rows.length,
@@ -1614,6 +2088,8 @@ async function getKommoConsolidatedReport() {
     avgResponseSeconds: avgRespCount ? Math.round(avgRespSum / avgRespCount) : null,
     topImprovements,
     topProducts,
+    productRanking,
+    executiveInsights,
     items,
   };
 }
@@ -1711,6 +2187,27 @@ function handleKommoWebhook(payload = {}) {
   return { queuedTalks, queuedLeads, debounceMs: KOMMO_WEBHOOK_DEBOUNCE_MS };
 }
 
+const NON_PRODUCT_RE = /^(frete|entrega|envio|taxa|desconto|entrada|boleto|pix|cart[aã]o|parcela|juros|instala[cç][aã]o gratuita|sem produto)/i;
+
+function normalizeNegotiatedProductName(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return null;
+  s = s
+    .replace(/\s*[-–—]\s*R\$.*$/i, '')
+    .replace(/\s*\(\s*R\$.*$/i, '')
+    .replace(/\s*\(\s*[àa]\s*vista.*$/i, '')
+    .replace(/\s*\(\s*\d+x.*$/i, '')
+    .replace(/\s*[-–—]\s*\d+\s*(unidade|unid|un|pe[cç]a|p[cç]|kit)s?\b.*$/i, '')
+    .replace(/\s+R\$\s*[\d.,]+.*$/i, '')
+    .replace(/\s*\([^)]*R\$[^)]*\)/gi, '')
+    .replace(/[-–—:,;\s]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!s || s.length < 3) return null;
+  if (NON_PRODUCT_RE.test(s)) return null;
+  return s;
+}
+
 module.exports = {
   listAgents,
   getAgent,
@@ -1723,4 +2220,12 @@ module.exports = {
   startAgencyScheduler,
   getKommoConsolidatedReport,
   handleKommoWebhook,
+  normalizeNegotiatedProductName,
+  sanitizeCustomerDocument,
+  computeBusinessSecondsBetween,
+  computeBusinessSlaMetrics,
+  detectDeterministicOriginFromMessages,
+  detectPhoneCallInMessages,
+  buildStatisticalExecutiveInsights,
+  parseAiJsonObject,
 };

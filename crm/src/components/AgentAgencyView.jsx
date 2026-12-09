@@ -148,6 +148,11 @@ export default function AgentAgencyView({
     }
   };
 
+  // Modal Ranking de Produtos (Site + WPP)
+  const [rankingModalOpen, setRankingModalOpen] = useState(false);
+  const [rankingSearch, setRankingSearch] = useState('');
+  const [rankingSort, setRankingSort] = useState('total'); // 'total' | 'site' | 'wpp'
+
   // Modal Criar / Editar
   const [editingAgent, setEditingAgent] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -829,8 +834,17 @@ export default function AgentAgencyView({
                 </div>
 
                 <div className={`rounded-2xl border p-4 space-y-2 ${cardBg}`}>
-                  <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
-                    Produtos Mais Negociados
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                      Produtos Mais Negociados
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRankingModalOpen(true)}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-black bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer transition"
+                    >
+                      Ver Ranking (Site + WPP)
+                    </button>
                   </div>
                   {(kommoReport.topProducts || []).length === 0 ? (
                     <div className={`text-xs ${mutedText}`}>Nenhum produto listado ainda.</div>
@@ -840,14 +854,216 @@ export default function AgentAgencyView({
                         <span
                           key={idx}
                           className="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                          title={`WPP: ${prod.wppCount ?? prod.count} | Site: ${prod.siteCount ?? 0}`}
                         >
-                          {prod.text} ({prod.count})
+                          {prod.text} · WPP ({prod.wppCount ?? prod.count}){(prod.siteCount || 0) > 0 ? ` · Site (${prod.siteCount})` : ''}
                         </span>
                       ))}
                     </div>
                   )}
                 </div>
               </div>
+
+              {/* Copiloto Executivo: Rigor Estatístico + Cotações Quentes Paradas (1-clique p/ Tarefa) */}
+              {kommoReport.executiveInsights && (
+                <div className={`rounded-2xl border p-4 space-y-3 ${cardBg}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black uppercase tracking-wider text-amber-400">
+                        Inteligência Comercial & Copiloto de Retomada (Anti-Viés Estatístico)
+                      </div>
+                      <p className={`text-[11px] mt-0.5 ${mutedText}`}>
+                        {kommoReport.executiveInsights.macroConclusion?.headline}
+                      </p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                      kommoReport.executiveInsights.macroConclusion?.canGeneralize
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : 'bg-sky-500/15 text-sky-400'
+                    }`}>
+                      {kommoReport.executiveInsights.macroConclusion?.canGeneralize
+                        ? `Confiança Estatística Alta (${kommoReport.executiveInsights.sampleSize} leads)`
+                        : `Amostra: ${kommoReport.executiveInsights.sampleSize}/${kommoReport.executiveInsights.thresholds?.minLeadsForMacro || 30} leads`}
+                    </span>
+                  </div>
+
+                  {kommoReport.executiveInsights.stockBreakdown && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      {[
+                        { key: 'vendido_sob_encomenda_fabrica', short: 'Vendido s/ Estoque (Encomenda/Fábrica)', color: 'text-emerald-400' },
+                        { key: 'salvo_por_substituto', short: 'Salvo por Modelo Substituto', color: 'text-teal-400' },
+                        { key: 'demanda_reprimida_aguardando_chegada', short: 'Quente Aguardando Chegada / Visita', color: 'text-amber-400' },
+                        { key: 'perda_real_por_ruptura', short: 'Perda Real por Falta Pronta-Entrega', color: 'text-rose-400' },
+                      ].map((b) => {
+                        const bucket = kommoReport.executiveInsights.stockBreakdown[b.key] || { count: 0 };
+                        return (
+                          <div key={b.key} className={`p-2.5 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                            <p className={`text-[10px] font-bold ${mutedText}`}>{b.short}</p>
+                            <p className={`text-base font-black tabular-nums mt-0.5 ${b.color}`}>{bucket.count}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {((kommoReport.executiveInsights.hotQuotesStalled?.length || 0) > 0 || (kommoReport.executiveInsights.waitingStockQueue?.length || 0) > 0) && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+                        Oportunidades na Mesa — Retomada Comercial em 1 Clique
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {[
+                          ...(kommoReport.executiveInsights.waitingStockQueue || []).map((q) => ({ ...q, _queueType: 'waiting_stock' })),
+                          ...(kommoReport.executiveInsights.hotQuotesStalled || []).slice(0, 6).map((q) => ({ ...q, _queueType: 'stalled_quote' })),
+                        ].map((q) => (
+                          <div key={`${q._queueType}-${q.talk_id}`} className={`p-3 rounded-xl border flex items-start justify-between gap-2 text-xs ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                  q._queueType === 'waiting_stock' ? 'bg-amber-500/20 text-amber-400' : 'bg-rose-500/20 text-rose-400'
+                                }`}>
+                                  {q._queueType === 'waiting_stock' ? 'Aguardando Estoque / Visita' : `Parada há ${q.daysIdle}d`}
+                                </span>
+                                <strong className="truncate">{q.contactName} (#{q.talk_id})</strong>
+                              </div>
+                              {q.products?.length > 0 && (
+                                <p className={`text-[11px] truncate ${mutedText}`}>Itens: {q.products.join(', ')}</p>
+                              )}
+                              {q.openValue > 0 && (
+                                <p className="text-[11px] font-black text-emerald-400 tabular-nums">
+                                  Na mesa: {Number(q.openValue).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const title = q._queueType === 'waiting_stock'
+                                    ? `Avisar chegada / Visita — ${q.contactName} (Talk #${q.talk_id})`
+                                    : `Retomar cotação parada (${q.daysIdle}d) — ${q.contactName} (Talk #${q.talk_id})`;
+                                  const desc = `Itens: ${(q.products || []).join(', ') || 'Verificar Talk #' + q.talk_id}${q.openValue > 0 ? ` | Valor aberto: R$ ${q.openValue}` : ''}\n${q.note || ''}`;
+                                  const res = await fetch(`${API_BASE_URL}/crm/tasks`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                                    body: JSON.stringify({
+                                      customer_id: q.customer_id || null,
+                                      title,
+                                      description: desc.slice(0, 600),
+                                      priority: 'P1',
+                                      task_category: 'manual',
+                                    }),
+                                  });
+                                  const j = await res.json();
+                                  if (!j.success) throw new Error(j.error || 'Falha ao criar tarefa');
+                                  showBanner(`Tarefa de retomada criada para ${q.contactName}!`);
+                                } catch (err) {
+                                  showBanner(err.message, 'error');
+                                }
+                              }}
+                              className="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-black bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                            >
+                              + Criar Tarefa
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {rankingModalOpen && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setRankingModalOpen(false)}>
+                  <div
+                    className={`w-full max-w-3xl max-h-[85vh] overflow-hidden rounded-2xl border flex flex-col ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="p-4 border-b border-slate-800/40 flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-black">Ranking de Produtos — Site + WhatsApp (Kommo)</h3>
+                        <p className={`text-[11px] ${mutedText}`}>
+                          Nomes normalizados (sem preço, parcelas ou frete), cruzando procuras no WhatsApp com pesquisas no catálogo do site.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRankingModalOpen(false)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                      >
+                        Fechar
+                      </button>
+                    </div>
+                    <div className="p-3 border-b border-slate-800/30 flex flex-wrap items-center gap-2">
+                      <input
+                        value={rankingSearch}
+                        onChange={(e) => setRankingSearch(e.target.value)}
+                        placeholder="Filtrar produto (ex: EAATA, MAH-4030, Thinktool, Sigma)..."
+                        className={`flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border text-xs outline-none ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                      />
+                      <div className="flex items-center gap-1 text-[11px] font-bold">
+                        {[
+                          { id: 'total', label: 'Total' },
+                          { id: 'site', label: 'Mais no Site' },
+                          { id: 'wpp', label: 'Mais no WPP' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setRankingSort(opt.id)}
+                            className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                              rankingSort === opt.id
+                                ? 'bg-emerald-600 text-white'
+                                : isDark ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="overflow-y-auto flex-1 p-3">
+                      {(() => {
+                        const q = rankingSearch.trim().toLowerCase();
+                        const list = [...(kommoReport.productRanking || kommoReport.topProducts || [])]
+                          .filter((p) => !q || String(p.text || '').toLowerCase().includes(q))
+                          .sort((a, b) => {
+                            if (rankingSort === 'site') return (b.siteCount || 0) - (a.siteCount || 0) || (b.wppCount || b.count || 0) - (a.wppCount || a.count || 0);
+                            if (rankingSort === 'wpp') return (b.wppCount || b.count || 0) - (a.wppCount || a.count || 0) || (b.siteCount || 0) - (a.siteCount || 0);
+                            return (b.totalCount || b.count || 0) - (a.totalCount || a.count || 0);
+                          });
+                        if (list.length === 0) {
+                          return <div className={`text-xs text-center py-8 ${mutedText}`}>Nenhum produto encontrado para esse filtro.</div>;
+                        }
+                        return (
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className={`text-[10px] uppercase tracking-wider border-b ${isDark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+                                <th className="py-2 px-2 text-left w-10">#</th>
+                                <th className="py-2 px-2 text-left">Produto</th>
+                                <th className="py-2 px-2 text-right">WPP (Kommo)</th>
+                                <th className="py-2 px-2 text-right">Site (Pesquisas)</th>
+                                <th className="py-2 px-2 text-right">Total</th>
+                              </tr>
+                            </thead>
+                            <tbody className={`divide-y ${isDark ? 'divide-slate-800/70' : 'divide-slate-100'}`}>
+                              {list.map((p, i) => (
+                                <tr key={`${p.text}-${i}`} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}>
+                                  <td className={`py-2 px-2 font-black ${mutedText}`}>{i + 1}</td>
+                                  <td className="py-2 px-2 font-bold">{p.text}</td>
+                                  <td className="py-2 px-2 text-right font-black text-emerald-400">{p.wppCount ?? p.count ?? 0}</td>
+                                  <td className="py-2 px-2 text-right font-black text-sky-400">{p.siteCount ?? 0}</td>
+                                  <td className="py-2 px-2 text-right font-black">{p.totalCount ?? ((p.wppCount ?? p.count ?? 0) + (p.siteCount ?? 0))}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {(() => {
                 const trafficOptions = [...new Set((kommoReport.items || []).map((i) => i.traffic_source).filter(Boolean))];

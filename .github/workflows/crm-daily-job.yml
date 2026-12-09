@@ -1,0 +1,24 @@
+name: Athena CRM Daily Job
+
+on:
+  schedule:
+    # 07:30 Horário de Brasília (UTC-3 = 10:30 UTC) todos os dias
+    - cron: '30 10 * * *'
+  workflow_dispatch:
+
+jobs:
+  run-daily-crm-job:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Athena CRM Daily Job
+        env:
+          CRM_API_URL: ${{ secrets.CRM_API_URL }}
+          CRM_JOB_TOKEN: ${{ secrets.CRM_JOB_TOKEN }}
+        run: |
+          TARGET_URL="${CRM_API_URL:-https://athena-backend-hu1m.onrender.com}"
+          echo "Disparando job diário em ${TARGET_URL}/api/crm/jobs/daily ..."
+          curl --fail --silent --show-error --max-time 120 \
+            -X POST "${TARGET_URL}/api/crm/jobs/daily" \
+            -H "Content-Type: application/json" \
+            -H "X-CRM-Job-Token: ${CRM_JOB_TOKEN}" \
+            -d '{}'

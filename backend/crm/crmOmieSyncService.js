@@ -1,0 +1,460 @@
+const crypto = require('crypto');
+const { crmPool, recordAuditLog } = require('./db');
+const crmIntelligenceService = require('./crmIntelligenceService');
+const crmOperationsService = require('./crmOperationsService');
+
+async function callOmie(endpoint, call, param) {
+  if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) return null;
+  const res = await fetch(`https://app.omie.com.br/api/v1/${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      call,
+      app_key: process.env.OMIE_APP_KEY,
+      app_secret: process.env.OMIE_APP_SECRET,
+      param: [param],
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function parseBrDate(dStr) {
+  if (!dStr) return new Date().toISOString().slice(0, 10);
+  const parts = String(dStr).split('/');
+  if (parts.length === 3) {
+    return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function syncIncrementalOmieOrders({ maxPages = 3 } = {}) {
+  if (!crmPool) return { imported: 0, skipped: 0, errors: 0 };
+  if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) {
+    return { imported: 0, skipped: 0, errors: 0, reason: 'omie_env_missing' };
+  }
+
+  let imported = 0;
+  let skipped = 0;
+  let errors = 0;
+
+  for (let page = 1; page <= maxPages; page++) {
+    const data = await callOmie('produtos/pedido/', 'ListarPedidos', {
+      pagina: page,
+      registros_por_pagina: 50,
+      apenas_importado_api: 'N',
+      filtrar_por_etapa: '60', // Faturado
+    });
+    const pedidos = data?.pedido_venda_produto || [];
+    if (pedidos.length === 0) break;
+
+    for (const p of pedidos) {
+      try {
+        const codigoPedido = p.cabecalho?.codigo_pedido || p.cabecalho?.numero_pedido;
+        if (!codigoPedido) continue;
+        const dedupKey = `omie:${codigoPedido}`;
+
+        const exists = await crmPool.query('SELECT id FROM crm_orders WHERE dedup_key = $1', [dedupKey]);
+        if (exists.rows.length > 0) {
+          skipped++;
+          continue;
+        }
+
+        const omieClientId = p.cabecalho?.codigo_cliente;
+        let customerId = null;
+        if (omieClientId) {
+          const cli = await callOmie('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: omieClientId });
+          const cleanDoc = String(cli?.cnpj_cpf || '').replace(/\D/g, '');
+          if (cleanDoc) {
+            const cRes = await crmPool.query(
+              `SELECT id FROM crm_customers
+               WHERE REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1
+                  OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
+               LIMIT 1`,
+              [cleanDoc]
+            );
+            if (cRes.rows[0]) {
+              customerId = cRes.rows[0].id;
+            } else {
+              customerId = `cust_omie_${crypto.randomBytes(5).toString('hex')}`;
+              const isCnpj = cleanDoc.length > 11;
+              await crmPool.query(
+                `INSERT INTO crm_customers (id, name, fantasy_name, cnpj, cpf, phone, city, state, relationship_type, commercial_origin, acquisition_origin, created_at, updated_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'comprador','distribuicao','em_analise',NOW(),NOW())`,
+                [
+                  customerId,
+                  cli.razao_social || cli.nome_fantasia || `Cliente Omie ${omieClientId}`,
+                  cli.nome_fantasia || null,
+                  isCnpj ? cleanDoc : null,
+                  !isCnpj ? cleanDoc : null,
+                  cli.telefone1_numero ? `(${cli.telefone1_ddd || ''}) ${cli.telefone1_numero}` : null,
+                  cli.cidade || null,
+                  cli.estado || null,
+                ]
+              );
+            }
+          }
+        }
+        if (!customerId) {
+          skipped++;
+          continue;
+        }
+
+        const orderId = `ord_omie_${crypto.randomBytes(6).toString('hex')}`;
+        const orderDate = parseBrDate(p.infoCadastro?.dInc || p.cabecalho?.data_previsao);
+        const netAmount = Number(p.total_pedido?.valor_total_pedido || 0);
+        const discount = Number(p.total_pedido?.valor_descontos || 0);
+
+        await crmPool.query(
+          `INSERT INTO crm_orders (
+             id, customer_id, origin, supplier, external_id, dedup_key,
+             order_date, status, gross_amount, discount_amount, net_amount, notes
+           ) VALUES ($1,$2,'distribuicao','Athena',$3,$4,$5,'valido',$6,$7,$8,'Sincronizado automaticamente do Omie')
+           ON CONFLICT (dedup_key) DO NOTHING`,
+          [orderId, customerId, String(p.cabecalho?.numero_pedido || codigoPedido), dedupKey, orderDate, netAmount + discount, discount, netAmount]
+        );
+
+        for (const d of (p.det || [])) {
+          const prod = d.produto || {};
+          await crmPool.query(
+            `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [
+              `oi_${crypto.randomBytes(6).toString('hex')}`,
+              orderId,
+              prod.descricao || 'Produto Omie',
+              prod.codigo || null,
+              Number(prod.quantidade || 1),
+              Number(prod.valor_unitario || 0),
+              Number(prod.valor_total || 0),
+            ]
+          ).catch(() => {});
+        }
+        imported++;
+      } catch (_) {
+        errors++;
+      }
+    }
+    if (pedidos.length < 50) break;
+  }
+
+  if (imported > 0) {
+    await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
+    await crmOperationsService.generateReguaTasks().catch(() => {});
+  }
+
+  return { imported, skipped, errors };
+}
+
+async function createManualOrder({
+  customer_id,
+  origin = 'representacao',
+  supplier = 'EAATA',
+  external_id = null,
+  order_date = null,
+  net_amount,
+  commission_amount = null,
+  product_name = '',
+  needs_installation = false,
+  notes = '',
+  actor = {},
+} = {}) {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  if (!customer_id) throw new Error('Selecione o cliente.');
+  const val = Number(net_amount || 0);
+  if (val <= 0) throw new Error('Informe um valor líquido maior que zero.');
+
+  const orderId = `ord_man_${crypto.randomBytes(6).toString('hex')}`;
+  const dateStr = order_date || new Date().toISOString().slice(0, 10);
+  const extRef = external_id && String(external_id).trim() ? String(external_id).trim() : null;
+  const dedupKey = extRef
+    ? `manual:${customer_id}:${supplier}:${extRef}`
+    : `manual:${customer_id}:${supplier}:${dateStr}:${val.toFixed(2)}:${crypto.randomBytes(3).toString('hex')}`;
+  const instFlag = Boolean(needs_installation);
+  const instStatus = instFlag ? 'aguardando_instalacao' : 'nao_aplicavel';
+
+  const res = await crmPool.query(
+    `INSERT INTO crm_orders (
+       id, customer_id, origin, supplier, external_id, dedup_key, order_date, status,
+       gross_amount, net_amount, commission_amount, needs_installation, installation_status, notes
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,'valido',$8,$8,$9,$10,$11,$12)
+     ON CONFLICT (dedup_key) DO UPDATE SET
+       gross_amount = EXCLUDED.gross_amount,
+       net_amount = EXCLUDED.net_amount,
+       needs_installation = EXCLUDED.needs_installation,
+       updated_at = NOW()
+     RETURNING *`,
+    [
+      orderId,
+      customer_id,
+      origin,
+      supplier,
+      extRef,
+      dedupKey,
+      dateStr,
+      val,
+      commission_amount != null ? Number(commission_amount) : null,
+      instFlag,
+      instStatus,
+      notes || null,
+    ]
+  );
+  const persistedOrder = res.rows[0];
+
+  if (product_name && String(product_name).trim()) {
+    await crmPool.query(
+      `INSERT INTO crm_order_items (id, order_id, product_name, quantity, unit_price, total_price)
+       VALUES ($1,$2,$3,1,$4,$4)`,
+      [`oi_${crypto.randomBytes(6).toString('hex')}`, persistedOrder.id, String(product_name).trim(), val]
+    ).catch(() => {});
+  }
+
+  recordAuditLog({
+    actor,
+    action: 'manual_order_created',
+    targetId: persistedOrder.id,
+    targetName: `${supplier} — R$ ${val.toFixed(2)}`,
+    details: { customer_id, origin, supplier, external_id: extRef, net_amount: val, commission_amount, product_name, needs_installation: instFlag },
+  });
+
+  if (instFlag) {
+    await crmOperationsService.ensureOrderInstallationTicket(persistedOrder.id, {
+      equipmentSummary: product_name ? String(product_name).trim() : '',
+      notes: notes || '',
+      actorName: actor.name || actor.email || 'Comercial',
+    }).catch(() => {});
+  }
+
+  await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
+  await crmOperationsService.generateReguaTasks().catch(() => {});
+  return persistedOrder;
+}
+
+async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) {
+  if (!crmPool) return { handled: false, reason: 'crm_db_unavailable' };
+
+  const topic = String(body?.topic || '').toLowerCase();
+  const event = body?.event || body?.data || body || {};
+  const codigoPedido = event.idPedido || event.codigo_pedido || event.numeroPedido || event.codigo_pedido_integracao || body?.idPedido;
+  const numeroPedido = event.numeroPedido || event.numero_pedido || null;
+
+  if (!codigoPedido && !numeroPedido) {
+    return { handled: false, reason: 'missing_order_id' };
+  }
+
+  const dedupKey = `omie:${codigoPedido || numeroPedido}`;
+  const externalRef = String(numeroPedido || codigoPedido);
+
+  const isCancellation =
+    topic.includes('cancelad') ||
+    topic.includes('devolv') ||
+    topic.includes('excluid') ||
+    String(event.etapa || '') === '90';
+
+  if (isCancellation) {
+    const nextStatus = topic.includes('devolv') ? 'devolvido' : 'cancelado';
+    const upd = await crmPool.query(
+      `UPDATE crm_orders
+       SET status = $1,
+           notes = COALESCE(notes, '') || $2,
+           updated_at = NOW()
+       WHERE dedup_key = $3 OR external_id = $4
+       RETURNING id, customer_id, external_id`,
+      [nextStatus, ` [Atualizado em tempo real via Webhook Omie: ${body?.topic || nextStatus}]`, dedupKey, externalRef]
+    );
+
+    const affectedIds = upd.rows.map((r) => r.id);
+    if (affectedIds.length > 0) {
+      await crmPool.query(
+        `UPDATE crm_tasks
+         SET status = 'cancelada',
+             outcome = $2,
+             updated_at = NOW()
+         WHERE order_id = ANY($1::text[])
+           AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')`,
+        [affectedIds, `Cancelada automaticamente: pedido ${nextStatus} no Omie`]
+      ).catch(() => {});
+      await crmPool.query(
+        `UPDATE crm_sector_tickets
+         SET status = 'cancelado',
+             updated_at = NOW()
+         WHERE order_id = ANY($1::text[])
+           AND status NOT IN ('concluido', 'cancelado')`,
+        [affectedIds]
+      ).catch(() => {});
+
+      recordAuditLog({
+        actor: { name: 'Omie Webhook' },
+        action: 'omie_webhook_order_cancelled',
+        targetId: affectedIds[0],
+        targetName: `Pedido Omie ${externalRef}`,
+        details: { topic: body?.topic, nextStatus, affectedOrders: affectedIds },
+      });
+
+      await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
+      await crmOperationsService.generateReguaTasks().catch(() => {});
+    }
+    return { handled: true, action: nextStatus, updatedOrders: affectedIds.length };
+  }
+
+  // Faturamento / Pedido válido em tempo real
+  const isBilledSignal =
+    topic.includes('faturad') ||
+    String(event.etapa || '') === '60' ||
+    topic.startsWith('vendaproduto.');
+
+  if (!isBilledSignal) {
+    return { handled: false, reason: 'non_billed_topic', topic };
+  }
+
+  const lookupParam = /^\d+$/.test(String(codigoPedido || ''))
+    ? { codigo_pedido: Number(codigoPedido) }
+    : { numero_pedido: String(numeroPedido || codigoPedido) };
+
+  const rawOrder = await omieCaller('produtos/pedido/', 'ConsultarPedido', lookupParam);
+  const p = rawOrder?.pedido_venda_produto || rawOrder;
+  if (!p || !p.cabecalho) {
+    return { handled: false, reason: 'omie_order_not_found' };
+  }
+
+  const etapaStr = String(p.cabecalho?.etapa || event.etapa || '');
+  const isFaturado =
+    topic.includes('faturad') ||
+    etapaStr === '60' ||
+    String(p.infoCadastro?.faturado || '').toUpperCase() === 'S';
+
+  if (!isFaturado) {
+    return { handled: false, reason: 'order_not_billed_yet', etapa: etapaStr };
+  }
+
+  const realCodigo = p.cabecalho?.codigo_pedido || codigoPedido || p.cabecalho?.numero_pedido;
+  const realDedupKey = `omie:${realCodigo}`;
+  const omieClientId = p.cabecalho?.codigo_cliente || event.idCliente || event.codigo_cliente;
+
+  let customerId = null;
+  if (omieClientId) {
+    const cli = await omieCaller('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: Number(omieClientId) });
+    const cleanDoc = String(cli?.cnpj_cpf || '').replace(/\D/g, '');
+    if (cleanDoc) {
+      const cRes = await crmPool.query(
+        `SELECT id FROM crm_customers
+         WHERE REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1
+            OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
+         LIMIT 1`,
+        [cleanDoc]
+      );
+      if (cRes.rows[0]) {
+        customerId = cRes.rows[0].id;
+      } else {
+        customerId = `cust_omie_${crypto.randomBytes(5).toString('hex')}`;
+        const isCnpj = cleanDoc.length > 11;
+        await crmPool.query(
+          `INSERT INTO crm_customers (id, name, fantasy_name, cnpj, cpf, phone, city, state, relationship_type, commercial_origin, acquisition_origin, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'comprador','distribuicao','em_analise',NOW(),NOW())`,
+          [
+            customerId,
+            cli.razao_social || cli.nome_fantasia || `Cliente Omie ${omieClientId}`,
+            cli.nome_fantasia || null,
+            isCnpj ? cleanDoc : null,
+            !isCnpj ? cleanDoc : null,
+            cli.telefone1_numero ? `(${cli.telefone1_ddd || ''}) ${cli.telefone1_numero}` : null,
+            cli.cidade || null,
+            cli.estado || null,
+          ]
+        );
+      }
+    }
+  }
+
+  if (!customerId) {
+    return { handled: false, reason: 'customer_document_missing' };
+  }
+
+  const orderId = `ord_omie_${crypto.randomBytes(6).toString('hex')}`;
+  const orderDate = parseBrDate(p.infoCadastro?.dFat || p.infoCadastro?.dInc || p.cabecalho?.data_previsao);
+  const netAmount = Number(p.total_pedido?.valor_total_pedido || event.valorTotal || 0);
+  const discount = Number(p.total_pedido?.valor_descontos || 0);
+
+  const upsertRes = await crmPool.query(
+    `INSERT INTO crm_orders (
+       id, customer_id, origin, supplier, external_id, dedup_key,
+       order_date, status, gross_amount, discount_amount, net_amount, notes
+     ) VALUES ($1,$2,'distribuicao','Athena',$3,$4,$5,'valido',$6,$7,$8,'Sincronizado em tempo real via Webhook Omie')
+     ON CONFLICT (dedup_key) DO UPDATE SET
+       status = 'valido',
+       gross_amount = EXCLUDED.gross_amount,
+       discount_amount = EXCLUDED.discount_amount,
+       net_amount = EXCLUDED.net_amount,
+       updated_at = NOW()
+     RETURNING id`,
+    [
+      orderId,
+      customerId,
+      String(p.cabecalho?.numero_pedido || realCodigo),
+      realDedupKey,
+      orderDate,
+      netAmount + discount,
+      discount,
+      netAmount,
+    ]
+  );
+
+  const persistedOrderId = upsertRes.rows[0]?.id || orderId;
+  const existingItems = await crmPool.query('SELECT COUNT(*)::int AS cnt FROM crm_order_items WHERE order_id = $1', [persistedOrderId]);
+  if (Number(existingItems.rows[0]?.cnt || 0) === 0) {
+    for (const d of (p.det || [])) {
+      const prod = d.produto || {};
+      await crmPool.query(
+        `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          `oi_${crypto.randomBytes(6).toString('hex')}`,
+          persistedOrderId,
+          prod.descricao || 'Produto Omie',
+          prod.codigo || null,
+          Number(prod.quantidade || 1),
+          Number(prod.valor_unitario || 0),
+          Number(prod.valor_total || 0),
+        ]
+      ).catch(() => {});
+    }
+  }
+
+  recordAuditLog({
+    actor: { name: 'Omie Webhook' },
+    action: 'omie_webhook_order_synced',
+    targetId: persistedOrderId,
+    targetName: `Pedido Omie ${p.cabecalho?.numero_pedido || realCodigo}`,
+    details: { customerId, netAmount, topic: body?.topic },
+  });
+
+  await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
+  await crmOperationsService.generateReguaTasks().catch(() => {});
+
+  return { handled: true, action: 'upserted', orderId: persistedOrderId, customerId };
+}
+
+let omieSyncSchedulerStarted = false;
+function startDailyOmieSyncScheduler() {
+  if (omieSyncSchedulerStarted || !crmPool) return;
+  omieSyncSchedulerStarted = true;
+  const run = async () => {
+    try {
+      const r = await syncIncrementalOmieOrders({ maxPages: 2 });
+      console.log(`[CRM Omie Sync] Incremental concluído: imported=${r.imported}, skipped=${r.skipped}, errors=${r.errors}`);
+    } catch (err) {
+      console.error('[CRM Omie Sync] Erro:', err.message);
+    }
+  };
+  setTimeout(run, 45000);
+  const timer = setInterval(run, 24 * 60 * 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
+module.exports = {
+  syncIncrementalOmieOrders,
+  createManualOrder,
+  handleOmieSaleWebhook,
+  startDailyOmieSyncScheduler,
+};

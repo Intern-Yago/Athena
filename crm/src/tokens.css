@@ -1,0 +1,30 @@
+/* Hallmark + Impeccable Design Tokens — Athena CRM 2.0 */
+:root {
+  --crm-surface: #0f172a;
+  --crm-surface-elevated: #1e293b;
+  --crm-border: #1e293b;
+  --crm-accent: #f59e0b;
+  --crm-danger: #f43f5e;
+  --crm-success: #10b981;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

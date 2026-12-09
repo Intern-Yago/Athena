@@ -1196,13 +1196,13 @@ async function getEquipmentSalesHistory(id) {
     const refs = [e.omie_code, e.omie_codigo_produto, e.sku].filter((v) => v !== null && v !== undefined && v !== '').map(String);
     const { rows } = await crmPool.query(`
       SELECT o.id, c.name AS client_name, COALESCE(c.cnpj, c.cpf) AS client_document,
-             NULLIF(CONCAT_WS(' / ', c.city, c.state), '') AS city, o.ordered_at AS date,
-             i.quantity, o.modality AS pricing_type, i.unit_value, i.total_value, o.status
+             NULLIF(CONCAT_WS(' / ', c.city, c.state), '') AS city, o.order_date AS date,
+             i.quantity, o.origin AS pricing_type, i.unit_price AS unit_value, i.total_price AS total_value, o.status
         FROM crm_order_items i
         JOIN crm_orders o ON o.id = i.order_id
         LEFT JOIN crm_customers c ON c.id = o.customer_id
-       WHERE i.product_ref = ANY($1::text[]) OR (i.description IS NOT NULL AND lower(i.description) = lower($2))
-       ORDER BY o.ordered_at DESC
+       WHERE i.sku = ANY($1::text[]) OR (i.product_name IS NOT NULL AND lower(i.product_name) = lower($2))
+       ORDER BY o.order_date DESC
        LIMIT 200`, [refs, e.name || '']);
     return rows.map((r) => ({ ...r, quantity: Number(r.quantity || 0), unit_value: Number(r.unit_value || 0),
       total_value: Number(r.total_value || 0) }));
@@ -1652,7 +1652,10 @@ async function listAppointments({ start, end, type = '' } = {}) {
 }
 
 async function createAppointment(data) {
-  const id = generateId('apt');
+  // Aceita o id gerado no navegador (agenda local/ScheduleVisitModal) para não duplicar o evento
+  // ao mesclar localStorage + servidor e para que exclusões/cancelamentos achem o mesmo registro.
+  const clientId = typeof data.id === 'string' && /^apt_[\w-]{4,58}$/.test(data.id) ? data.id : null;
+  const id = clientId || generateId('apt');
   let { customer_id = null, title, description = '', start_time, end_time, type = 'visita', status = 'agendado', location = '' } = data;
   if (!title) throw new Error('Título do agendamento é obrigatório.');
 
@@ -1689,12 +1692,17 @@ async function createAppointment(data) {
       }
     }
 
+    const leadId = data.lead_id ? String(data.lead_id).slice(0, 64) : null;
+    const workshopId = data.workshop_id ? String(data.workshop_id).slice(0, 64) : null;
     const res = await crmPool.query(`
-      INSERT INTO crm_appointments (id, customer_id, title, description, start_time, end_time, type, status, location)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      INSERT INTO crm_appointments (id, customer_id, title, description, start_time, end_time, type, status, location, lead_id, workshop_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      ON CONFLICT (id) DO NOTHING
       RETURNING *
-    `, [id, resolvedCustomerId, title.trim(), description.trim(), start_time, end_time, type, status, location.trim()]);
+    `, [id, resolvedCustomerId, String(title).trim().slice(0, 180), String(description || '').trim(), start_time, end_time, type, status, String(location || '').trim(), leadId, workshopId]);
 
+    // Reenvio do mesmo id (retry do navegador): devolve o registro existente sem sobrescrever
+    if (res.rows.length === 0) return (await crmPool.query('SELECT * FROM crm_appointments WHERE id = $1', [id])).rows[0];
     const createdApt = res.rows[0];
 
     if (resolvedCustomerId) {

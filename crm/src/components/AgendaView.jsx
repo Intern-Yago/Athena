@@ -45,7 +45,7 @@ function buildGoogleCalendarUrl(apt) {
     startIso = sDate.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
     endIso = eDate.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   } catch (_) {
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const today = ymdLocal(new Date()).replace(/-/g, '');
     startIso = `${today}T130000Z`;
     endIso = `${today}T140000Z`;
   }
@@ -94,7 +94,7 @@ function downloadIcsCalendar(appointments) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `athena-agenda-${new Date().toISOString().slice(0, 10)}.ics`;
+  a.download = `athena-agenda-${ymdLocal(new Date())}.ics`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -124,12 +124,18 @@ function getBirthdaysForDate(date, members) {
   });
 }
 
+// Data local AAAA-MM-DD (toISOString usa UTC: depois das 21h em Brasília caía no dia seguinte)
+const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export default function AgendaView({ onNavigate }) {
   const { isDark } = useTheme();
   const { user, hasPermission } = useAuth();
-  const canUseAgendaSync = hasPermission('agenda');
-  const canAccessAssinaturas = hasPermission('assinaturas');
-  const [viewMode, setViewMode] = useState('semanal'); // 'mensal' | 'semanal' | 'diario'
+  const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
+  const checkPerm = (key) => (typeof hasPermission === 'function' ? hasPermission(key) : (isAdmin || Boolean(user?.permissions?.[key]) || key === 'agenda'));
+  const canUseAgendaSync = checkPerm('agenda');
+  const canAccessAssinaturas = checkPerm('assinaturas');
+  // No celular a semana inteira (7 colunas) fica ilegível: abre no dia
+  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? 'diario' : 'semanal')); // 'mensal' | 'semanal' | 'diario'
   const [currentDate, setCurrentDate] = useState(new Date());
   const [appointments, setAppointments] = useState([]);
   const [teamMembers, setTeamMembers] = useState([]);
@@ -373,7 +379,7 @@ export default function AgendaView({ onNavigate }) {
     title: '',
     customer_id: '',
     description: '',
-    date: new Date().toISOString().slice(0, 10),
+    date: ymdLocal(new Date()),
     start_time: '10:00',
     end_time: '11:00',
     type: 'visita',
@@ -402,8 +408,14 @@ export default function AgendaView({ onNavigate }) {
       if (res.ok) {
         const data = await res.json();
         const serverApts = Array.isArray(data.data) ? data.data : [];
+        // Servidor é a fonte da verdade. Do cache local só ficam os eventos recém-criados que ainda
+        // não chegaram ao servidor (≤ 10 min); antes, eventos apagados em outro lugar nunca saíam da tela.
         const map = new Map();
-        localApts.forEach(a => map.set(a.id, a));
+        const recent = Date.now() - 10 * 60 * 1000;
+        localApts.forEach(a => {
+          const created = Date.parse(a.created_at || '') || 0;
+          if (a?.id && created >= recent) map.set(a.id, a);
+        });
         serverApts.forEach(a => map.set(a.id, a));
         const merged = Array.from(map.values());
         setAppointments(merged);
@@ -464,7 +476,7 @@ export default function AgendaView({ onNavigate }) {
 
   // Abrir modal de criação pré-preenchido com a data/hora clicada (Igual ao Google Agenda)
   const openQuickCreate = (targetDate, targetHour = 10) => {
-    const dStr = targetDate instanceof Date ? targetDate.toISOString().slice(0, 10) : targetDate;
+    const dStr = targetDate instanceof Date ? ymdLocal(targetDate) : targetDate;
     const startHourStr = String(targetHour).padStart(2, '0') + ':00';
     const endHourStr = String(Math.min(23, targetHour + 1)).padStart(2, '0') + ':00';
 
@@ -575,7 +587,7 @@ export default function AgendaView({ onNavigate }) {
       title: '',
       customer_id: '',
       description: '',
-      date: new Date().toISOString().slice(0, 10),
+      date: ymdLocal(new Date()),
       start_time: '10:00',
       end_time: '11:00',
       type: 'visita',
@@ -595,7 +607,7 @@ export default function AgendaView({ onNavigate }) {
   // Abrir Modal de Detalhes do Agendamento
   const handleOpenAppointmentDetails = (apt) => {
     setSelectedAppointment(apt);
-    const startDate = apt.start_time ? apt.start_time.slice(0, 10) : new Date().toISOString().slice(0, 10);
+    const startDate = apt.start_time ? apt.start_time.slice(0, 10) : ymdLocal(new Date());
     const startH = apt.start_time ? apt.start_time.slice(11, 16) : '10:00';
     const endH = apt.end_time ? apt.end_time.slice(11, 16) : '11:00';
 
@@ -1017,7 +1029,7 @@ export default function AgendaView({ onNavigate }) {
 
                 {(viewMode === 'semanal' ? weekDays : [currentDate]).map((d, colIdx) => {
                   const today = isToday(d);
-                  const dayDateStr = d.toISOString().slice(0, 10);
+                  const dayDateStr = ymdLocal(d);
                   const dayAppointments = appointments.filter(a => a.start_time && a.start_time.startsWith(dayDateStr));
 
                   return (
@@ -1170,7 +1182,7 @@ export default function AgendaView({ onNavigate }) {
               }
 
               const isCurr = isToday(dObj);
-              const dateStr = dObj.toISOString().slice(0, 10);
+              const dateStr = ymdLocal(dObj);
               const dayApts = appointments.filter(a => a.start_time && a.start_time.startsWith(dateStr));
 
               return (

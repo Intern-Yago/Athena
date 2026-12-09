@@ -59,7 +59,22 @@ export default function TeamManagementView({ onOpenCreateModal }) {
   const { user: currentUser, API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
 
-  const [activeSubTab, setActiveSubTab] = useState('members'); // 'members' | 'roles'
+  const [activeSubTab, setActiveSubTab] = useState('members'); // 'members' | 'roles' | 'audit'
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [loadingAudit, setLoadingAudit] = useState(false);
+
+  const loadAuditLogs = async () => {
+    setLoadingAudit(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/audit-logs?limit=150`, { headers: getAuthHeaders() });
+      const j = await res.json();
+      if (j.success && Array.isArray(j.data)) setAuditLogs(j.data);
+    } catch (_) {
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
   const [rolePerms, setRolePerms] = useState({});
   const [savingRole, setSavingRole] = useState(null);
   const [team, setTeam] = useState([]);
@@ -418,9 +433,73 @@ export default function TeamManagementView({ onOpenCreateModal }) {
         >
           Padrões de Acesso por Cargo
         </button>
+        <button
+          type="button"
+          onClick={() => { setActiveSubTab('audit'); loadAuditLogs(); }}
+          className={`px-4 py-2 rounded-t-xl text-xs font-bold cursor-pointer transition border-b-2 ${
+            activeSubTab === 'audit'
+              ? 'border-amber-500 text-amber-400 bg-amber-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Logs e Auditoria
+        </button>
       </div>
 
-      {activeSubTab === 'roles' ? (
+      {activeSubTab === 'audit' ? (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 min-h-0">
+          <div className="max-w-6xl mx-auto space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="text-xs text-slate-400">
+                Histórico imutável de acessos, IPs, criação de contas, alterações de permissão, tarefas e assinaturas.
+              </p>
+              <input
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Filtrar por usuário, ação, alvo ou IP..."
+                className={`px-3 py-1.5 rounded-xl text-xs border outline-none sm:w-72 ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-white border-slate-300'}`}
+              />
+            </div>
+            <div className={`rounded-xl border overflow-x-auto ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className={`border-b ${isDark ? 'bg-slate-950 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                  <tr>
+                    <th className="p-3 font-semibold">Data / Hora</th>
+                    <th className="p-3 font-semibold">Usuário</th>
+                    <th className="p-3 font-semibold">Ação</th>
+                    <th className="p-3 font-semibold">Alvo / Detalhe</th>
+                    <th className="p-3 font-semibold">IP</th>
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${isDark ? 'divide-slate-800/60' : 'divide-slate-200'}`}>
+                  {loadingAudit ? (
+                    <tr><td colSpan={5} className="p-8 text-center text-slate-400">Carregando logs...</td></tr>
+                  ) : auditLogs
+                    .filter((l) => {
+                      const q = auditSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${l.actor_name || ''} ${l.actor_email || ''} ${l.action || ''} ${l.target_name || ''} ${l.details?.ip || ''}`.toLowerCase().includes(q);
+                    })
+                    .map((l) => (
+                      <tr key={l.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}>
+                        <td className="p-3 tabular-nums text-slate-400 whitespace-nowrap">
+                          {new Date(l.created_at).toLocaleString('pt-BR')}
+                        </td>
+                        <td className="p-3 font-medium">
+                          {l.actor_name || l.actor_email || 'Sistema'}
+                          {l.actor_role && <span className="ml-1.5 text-[10px] text-slate-500">({l.actor_role})</span>}
+                        </td>
+                        <td className="p-3 font-mono text-[11px] text-amber-400">{l.action}</td>
+                        <td className="p-3 max-w-xs truncate text-slate-300">{l.target_name || l.target_id || '—'}</td>
+                        <td className="p-3 font-mono text-[11px] text-slate-400">{l.details?.ip || '—'}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : activeSubTab === 'roles' ? (
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 min-h-0">
           <div className="max-w-5xl mx-auto space-y-4">
             <div className="text-xs text-slate-400">

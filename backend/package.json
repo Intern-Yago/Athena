@@ -30,5 +30,9 @@
     "sanitize-html": "^2.18.1",
     "sharp": "^0.35.4",
     "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1"
   }
 }

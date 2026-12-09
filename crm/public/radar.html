@@ -1022,6 +1022,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
         .badge { padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; display: inline-block; }
         .badge-ra { background: rgba(99, 102, 241, 0.15); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.3); }
         .badge-cat { background: rgba(148, 163, 184, 0.1); color: #cbd5e1; }
+        .badge-cliente { background: rgba(245, 158, 11, 0.18); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.35); font-size: 10px; margin-left: 4px; vertical-align: middle; }
         
         .status-select { background: #0f172a; border: 1px solid var(--border); color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 13px; outline: none; cursor: pointer; }
         .status-select.nao-visitado { border-color: var(--warning); color: #fde68a; }
@@ -1066,6 +1067,20 @@ svg.leaflet-image-layer.leaflet-interactive path {
             z-index: 999999 !important;
         }
         
+        .mapa-busca-wrap { position: relative; }
+        .mapa-busca-wrap input { background:#1e293b; color:#fff; border:1px solid #334155; padding:8px 30px 8px 32px; border-radius:6px; font-size:13px; width:260px; outline:none; }
+        .mapa-busca-wrap input:focus { border-color:#38bdf8; box-shadow:0 0 0 2px rgba(56,189,248,.25); }
+        .mapa-busca-wrap .busca-lupa { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#64748b; pointer-events:none; }
+        .mapa-busca-wrap .busca-limpar { position:absolute; right:6px; top:50%; transform:translateY(-50%); background:none; border:0; color:#94a3b8; cursor:pointer; font-size:14px; padding:2px 6px; display:none; }
+        .mapa-busca-resultados { position:absolute; top:calc(100% + 4px); left:0; width:340px; max-height:320px; overflow-y:auto; background:#0f172a; border:1px solid #334155; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); z-index:10000; display:none; }
+        .mapa-busca-resultados .res-item { padding:9px 12px; cursor:pointer; border-bottom:1px solid #1e293b; }
+        .mapa-busca-resultados .res-item:last-child { border-bottom:0; }
+        .mapa-busca-resultados .res-item:hover, .mapa-busca-resultados .res-item.ativo { background:#1e293b; }
+        .mapa-busca-resultados .res-nome { color:#fff; font-size:13px; font-weight:600; }
+        .mapa-busca-resultados .res-sub { color:#94a3b8; font-size:11px; margin-top:2px; }
+        .mapa-busca-resultados .res-vazio { padding:12px; color:#94a3b8; font-size:12px; }
+        .pin-destaque { width:56px !important; height:56px !important; margin-left:-28px !important; margin-top:-28px !important; border-radius:50%; border:3px solid #facc15; background:rgba(250,204,21,.18); animation: pulsoDestaque 1.2s ease-out infinite; pointer-events:none; }
+        @keyframes pulsoDestaque { 0% { transform:scale(.5); opacity:1; } 100% { transform:scale(1.6); opacity:0; } }
         .custom-pin-red { background: #ef4444; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.5); }
         .custom-pin-blue { background: #3b82f6; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.5); }
         .custom-pin-green { background: #10b981; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.5); }
@@ -1099,8 +1114,167 @@ svg.leaflet-image-layer.leaflet-interactive path {
         #toast { position: fixed; bottom: 20px; right: 20px; background: var(--primary); color: #fff; padding: 12px 20px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); transform: translateY(100px); opacity: 0; transition: all 0.3s ease; z-index: 3000; font-weight: 600; }
         #toast.show { transform: translateY(0); opacity: 1; }
     </style>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style id="radar-crm-visual">
+        /* Radar alinhado ao CRM: grafite + âmbar, Plus Jakarta Sans, sem faixas laterais, celular primeiro */
+        :root {
+            --bg: #020617; --card: #0f172a; --card-2: #0b1222; --border: #1e293b; --border-strong: #334155;
+            --text: #f1f5f9; --text-muted: #94a3b8;
+            --primary: #f59e0b; --primary-hover: #fbbf24; --on-primary: #0f172a; --accent: #f59e0b;
+            --radius: 14px;
+        }
+        html.light, body.light { --bg: #f8fafc; --card: #ffffff; --card-2: #f8fafc; --border: #e2e8f0; --border-strong: #cbd5e1; --text: #0f172a; --text-muted: #64748b; --primary: #d97706; --primary-hover: #b45309; --on-primary: #ffffff; }
+        * { font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
+        ::selection { background: rgba(245, 158, 11, .35); }
+        :where(button, a, input, select, textarea, .nav-tab, .status-tab):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        body { background: var(--bg); padding: clamp(12px, 2.5vw, 24px); font-size: 14px; }
+        html.embutido body { padding-top: 12px; }
+
+        /* Cabeçalho: compacto; dentro do CRM o título já está na barra de cima */
+        header { padding-bottom: 14px; margin-bottom: 16px; border-color: var(--border); gap: 12px; }
+        .header-title h1 { font-size: clamp(18px, 2.4vw, 24px); letter-spacing: -0.02em; color: var(--text); }
+        .header-title h1 span { color: var(--primary); }
+        .header-title h1 img { width: 32px !important; height: 32px !important; border-radius: 10px; }
+        .header-title p { font-size: 13px; }
+        html.embutido .header-title { display: none; }
+        html.embutido header { justify-content: flex-end; }
+        .btn { padding: 9px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; min-height: 40px; }
+        .btn-primary { background: var(--primary); color: var(--on-primary); }
+        .btn-primary:hover { background: var(--primary-hover); transform: none; }
+        .btn-outline { border-color: var(--border-strong); color: var(--text); }
+        .btn-outline:hover { background: var(--card); border-color: var(--primary); }
+        .btn-excel, .btn-success { background: transparent; border: 1px solid rgba(16,185,129,.45); color: #34d399; }
+        .btn-excel:hover, .btn-success:hover { background: rgba(16,185,129,.12); opacity: 1; }
+        body.light .btn-excel, body.light .btn-success { color: #047857; border-color: #6ee7b7; }
+
+        /* Abas como controle segmentado (igual ao CRM) */
+        .main-nav { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+        .nav-tab { padding: 8px 16px; font-size: 13px; font-weight: 700; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); min-height: 40px; }
+        .nav-tab:hover { color: var(--text); border: 0; }
+        .nav-tab.active { background: var(--primary); color: var(--on-primary); box-shadow: 0 2px 8px rgba(245, 158, 11, .25); }
+
+        /* Indicadores: sem faixa lateral; a cor vai no número e no ponto de status */
+        .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .kpi-card { background: var(--card); border-color: var(--border); border-radius: var(--radius); padding: 16px; }
+        .kpi-card::before { display: none; }
+        .kpi-label { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .kpi-value { font-size: clamp(22px, 3vw, 30px); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+        .kpi-card.amber .kpi-value { color: var(--primary); }
+        .kpi-card.emerald .kpi-value { color: #34d399; }
+        body.light .kpi-card.emerald .kpi-value { color: #047857; }
+        .kpi-sub { font-size: 12px; }
+        .dot-red, .dot-blue, .dot-green { box-shadow: none; }
+
+        .chart-box, .filter-panel, .table-card, .map-wrapper { background: var(--card); border-color: var(--border); border-radius: var(--radius); }
+        .chart-box { min-height: 0; padding: 18px; }
+        .chart-header { font-size: 15px; letter-spacing: -0.01em; }
+        .search-box input, .select-box select, .status-select, .form-control, .page-btn { background: var(--card-2); border-color: var(--border-strong); color: var(--text); border-radius: 10px; }
+        .search-box input:focus, .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(245, 158, 11, .2); }
+        .status-tab { background: var(--card-2); border-color: var(--border-strong); min-height: 36px; display: inline-flex; align-items: center; }
+        .status-tab.active { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+        .badge-ra { background: rgba(245, 158, 11, .12); color: #fbbf24; border-color: rgba(245, 158, 11, .3); }
+        body.light .badge-ra { color: #b45309; }
+        body.light .badge-cat { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+        .status-select.cliente { border-color: var(--primary); color: #fcd34d; }
+        th { background: var(--card-2); }
+        td { border-color: var(--border); }
+        .table-meta span, td { font-variant-numeric: tabular-nums; }
+        .table-responsive { max-height: none; }
+
+        /* Mapa */
+        .map-toolbar { background: var(--card-2); border-color: var(--border); }
+        #mapa-filtro-ra, #mapa-filtro-st { background: var(--card) !important; border-color: var(--border-strong) !important; border-radius: 10px !important; min-height: 40px; }
+        .mapa-busca-wrap input { background: var(--card); border-color: var(--border-strong); border-radius: 10px; min-height: 40px; width: 280px; color: var(--text); }
+        .mapa-busca-wrap input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(245, 158, 11, .2); }
+        .mapa-busca-resultados { background: var(--card); border-color: var(--border-strong); border-radius: 12px; }
+        .mapa-busca-resultados .res-item { border-color: var(--border); }
+        .mapa-busca-resultados .res-item:hover, .mapa-busca-resultados .res-item.ativo { background: rgba(245, 158, 11, .1); }
+        .mapa-busca-resultados .res-nome { color: var(--text); }
+        .pin-destaque { border-color: var(--primary); background: rgba(245, 158, 11, .18); }
+        .custom-pin-athena { border-color: var(--primary) !important; box-shadow: 0 2px 10px rgba(245, 158, 11, .55) !important; }
+        .dot-athena { border-color: var(--primary) !important; }
+        #mapaDF { height: min(740px, calc(100dvh - 210px)); min-height: 420px; }
+        .leaflet-popup-content-wrapper { background: var(--card) !important; border-color: var(--border-strong) !important; border-radius: 14px !important; }
+        .leaflet-popup-tip { background: var(--card) !important; }
+        .modal-content { background: var(--card); border-color: var(--border); border-radius: 16px; }
+        #toast { background: var(--card); color: var(--text); border: 1px solid var(--primary); border-radius: 12px; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--primary); }
+
+        /* Telas médias: 2 + 3 indicadores, sem o último sobrando sozinho */
+        @media (min-width: 641px) and (max-width: 1180px) {
+            .kpi-grid { grid-template-columns: repeat(6, 1fr); }
+            .kpi-grid .kpi-card { grid-column: span 2; }
+            .kpi-grid .kpi-card:nth-child(-n+2) { grid-column: span 3; }
+        }
+        @media (min-width: 1181px) { .kpi-grid { grid-template-columns: repeat(5, 1fr); } }
+
+        /* ===== Celular ===== */
+        @media (max-width: 640px) {
+            header { flex-direction: column; align-items: stretch; }
+            .header-actions { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding-bottom: 2px; scrollbar-width: none; }
+            .header-actions::-webkit-scrollbar { display: none; }
+            .header-actions .btn { flex: 0 0 auto; min-height: 44px; }
+            .main-nav { display: flex; width: 100%; }
+            .nav-tab { flex: 1; justify-content: center; min-height: 44px; }
+            .kpi-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+            .kpi-card { padding: 12px 14px; }
+            .kpi-card:first-child { grid-column: 1 / -1; }
+            .kpi-sub { display: none; }
+            .chart-box { padding: 14px; }
+            .filter-panel { padding: 14px; }
+            .search-box, .select-box { min-width: 100%; flex: 1 1 100%; }
+            .filter-row { gap: 10px; }
+            .search-box input, .select-box select { min-height: 44px; font-size: 16px; }
+            .status-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+            .status-tabs::-webkit-scrollbar { display: none; }
+            .status-tab { flex: 0 0 auto; min-height: 40px; }
+            .table-meta > div:last-child { display: none; }
+
+            /* tabela vira lista de cartões */
+            .table-responsive { overflow: visible; }
+            .table-responsive table, .table-responsive tbody { display: block; }
+            .table-responsive thead { display: none; }
+            #tabela-corpo tr { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "nome nome" "ra cat" "tel tel" "end end" "st acoes"; gap: 8px 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+            #tabela-corpo td { display: block; padding: 0; border: 0; min-width: 0; }
+            #tabela-corpo td[colspan] { grid-column: 1 / -1; }
+            #tabela-corpo tr:hover td { background: transparent; }
+            .td-nome { grid-area: nome; } .td-ra { grid-area: ra; } .td-cat { grid-area: cat; justify-self: end; }
+            .td-tel { grid-area: tel; } .td-end { grid-area: end; font-size: 13px; color: var(--text-muted); }
+            .td-st { grid-area: st; } .td-acoes { grid-area: acoes; align-self: center; }
+            .td-st select { width: 100%; min-height: 44px; font-size: 15px; }
+            .td-acoes button { min-width: 44px; min-height: 44px; }
+            .nome-oficina { font-size: 15px; }
+            .whatsapp-btn { padding: 8px 12px; }
+            .pagination { flex-direction: column; gap: 10px; }
+            .page-btn { min-height: 44px; min-width: 110px; }
+
+            /* mapa */
+            .map-toolbar { padding: 12px; gap: 10px; }
+            .map-legend { gap: 10px; font-size: 12px; }
+            .map-legend > span:first-child { display: none; }
+            .map-toolbar > div:last-child { width: 100%; }
+            .mapa-busca-wrap { flex: 1 1 100%; }
+            .mapa-busca-wrap input { width: 100%; min-height: 44px; font-size: 16px; }
+            .mapa-busca-resultados { width: 100%; }
+            .mapa-busca-resultados .res-item { padding: 12px; }
+            #mapa-filtro-ra, #mapa-filtro-st { flex: 1 1 calc(50% - 6px); min-width: 0; min-height: 44px; }
+            .map-toolbar .btn { flex: 1 1 calc(50% - 6px); justify-content: center; min-height: 44px; }
+            #mapaDF { height: calc(100dvh - 300px); min-height: 380px; }
+            .form-row { grid-template-columns: 1fr; }
+            .modal-content { width: 100%; max-width: none; height: 100%; max-height: 100dvh; overflow-y: auto; border-radius: 0; padding: 18px; }
+            .modal-overlay { align-items: stretch; }
+            .popup-card { max-width: 250px; }
+        }
+        @media (prefers-reduced-motion: reduce) { .pin-destaque { animation: none; } }
+    </style>
 </head>
 <body>
+<script>if (window.parent && window.parent !== window) document.documentElement.classList.add("embutido");</script>
 
 <div class="container">
     <header>
@@ -1119,37 +1293,37 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <!-- NAVEGAÇÃO POR ABAS -->
     <div class="main-nav">
         <div class="nav-tab active" onclick="trocarAbaPrincipal('dash')">
-            <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Dashboard & Tabela de Oficinas
+            <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Painel e lista
         </div>
         <div class="nav-tab" onclick="trocarAbaPrincipal('mapa')">
-            <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>Mapa Geográfico de Brasília (Pins & Rotas)
+            <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>Mapa
         </div>
     </div>
 
     <!-- CARDS DE METRICAS (KPIS) -->
     <div class="kpi-grid">
         <div class="kpi-card blue">
-            <div class="kpi-label">Oficinas Ativas Mapeadas</div>
+            <div class="kpi-label">Oficinas mapeadas</div>
             <div class="kpi-value" id="kpi-total">9.211</div>
             <div class="kpi-sub">Empresas abertas no mercado</div>
         </div>
         <div class="kpi-card purple">
-            <div class="kpi-label">Meta Global Athena (50%)</div>
+            <div class="kpi-label">Meta Athena (50%)</div>
             <div class="kpi-value" id="kpi-meta">4.606</div>
             <div class="kpi-sub">Objetivo de presença no DF</div>
         </div>
         <div class="kpi-card amber">
-            <div class="kpi-label"><span class="dot dot-red"></span> Faltam Visitar (Pins Vermelhos)</div>
+            <div class="kpi-label"><span class="dot dot-red"></span> Faltam visitar</div>
             <div class="kpi-value" id="kpi-pendentes">9.211</div>
             <div class="kpi-sub">Oportunidades em aberto</div>
         </div>
-        <div class="kpi-card rose">
-            <div class="kpi-label"><span class="dot dot-green"></span> Já Visitadas (Pins Verdes)</div>
+        <div class="kpi-card emerald">
+            <div class="kpi-label"><span class="dot dot-green"></span> Já visitadas</div>
             <div class="kpi-value" id="kpi-visitados">0</div>
             <div class="kpi-sub">Visitas de prospecção feitas</div>
         </div>
-        <div class="kpi-card emerald">
-            <div class="kpi-label"><span class="dot-athena" style="display:inline-block; vertical-align:middle; width:14px; height:14px;"></span> Clientes Athena (Logo)</div>
+        <div class="kpi-card amber">
+            <div class="kpi-label"><span class="dot-athena" style="display:inline-block; vertical-align:middle; width:14px; height:14px;"></span> Clientes Athena</div>
             <div class="kpi-value" id="kpi-clientes">0</div>
             <div class="kpi-sub">Oficinas ativas na base</div>
         </div>
@@ -1256,6 +1430,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
                 </div>
 
                 <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                    <div class="mapa-busca-wrap">
+                        <svg class="busca-lupa" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                        <input id="mapa-busca" type="search" autocomplete="off" placeholder="Buscar oficina no mapa..." oninput="onBuscaMapa()" onkeydown="onBuscaMapaTecla(event)" onfocus="onBuscaMapa()">
+                        <button class="busca-limpar" id="mapa-busca-limpar" onclick="limparBuscaMapa()" title="Limpar busca">✕</button>
+                        <div class="mapa-busca-resultados" id="mapa-busca-resultados"></div>
+                    </div>
                     <select id="mapa-filtro-ra" style="background:#1e293b; color:#fff; border:1px solid #334155; padding:8px 12px; border-radius:6px; font-size:13px;" onchange="renderizarMapa()">
                         <option value="">Todo o Distrito Federal</option>
                     </select>
@@ -1330,6 +1510,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
                         <option value="Cliente Athena">Cliente Athena</option>
                         <option value="Sem Interesse">Sem Interesse</option>
                     </select>
+                    <label style="display:flex; align-items:center; gap:6px; margin-top:8px; font-size:12px; cursor:pointer;">
+                        <input type="checkbox" id="edit-cli"> Já é cliente Athena (mantém o logo qualquer que seja o status da visita)
+                    </label>
                 </div>
             </div>
 
@@ -1421,6 +1604,7 @@ async function carregarOficinasDoSupabase() {
             if (ed.tel !== undefined) item.tel = ed.tel;
             if (ed.end !== undefined) item.end = ed.end;
             if (ed.st !== undefined) item.st = ed.st;
+            if (ed.cli !== undefined) item.cli = ed.cli;
             if (ed.obs !== undefined) item.obs = ed.obs;
         }
     });
@@ -1455,6 +1639,35 @@ const LISTA_RAS = [
 let edicoesSalvas = {};
 let idsExcluidos = new Set();
 
+// Marcação de cliente é independente do status da visita: uma oficina que já é cliente Athena
+// continua cliente quando recebe "Visita Agendada"/"Já Visitado" (antes o status sobrescrevia e ela perdia o logo).
+const ST_CLIENTE = ["Cliente Athena", "Parceria Fechada"];
+function ehCliente(item) {
+    if (!item) return false;
+    if (item.cli !== undefined) return item.cli === true;
+    return ST_CLIENTE.includes(item.st);
+}
+function aplicarStatus(item, novoStatus) {
+    const eraCliente = ehCliente(item);
+    item.st = novoStatus;
+    item.cli = eraCliente || ST_CLIENTE.includes(novoStatus);
+    if (!edicoesSalvas[item.id]) edicoesSalvas[item.id] = {};
+    edicoesSalvas[item.id].st = novoStatus;
+    edicoesSalvas[item.id].cli = item.cli;
+}
+function persistirStatusBackend(id, status, observacoes) {
+    try {
+        const token = localStorage.getItem('athena_crm_token') || localStorage.getItem('athena_token') || '';
+        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const url = (isLocal ? 'http://localhost:3001' : 'https://athena-backend-hu1m.onrender.com') + '/api/crm/workshops/' + id + '/status';
+        fetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': 'Bearer ' + token } : {}) },
+            body: JSON.stringify({ status, observacoes })
+        }).catch(() => {});
+    } catch (_) {}
+}
+
 try {
     const s = localStorage.getItem('athena_edicoes_v3');
     if (s) edicoesSalvas = JSON.parse(s);
@@ -1486,6 +1699,10 @@ let chartRAInstance = null;
 let chartCatInstance = null;
 let leafletMap = null;
 let markerClusterGroup = null;
+let marcadoresPorId = {};
+let buscaIdxAtivo = -1;
+let buscaTimer = null;
+let camadaDestaque = null;
 
 // INICIALIZAÇÃO INSTANTÂNEA
 document.addEventListener("DOMContentLoaded", () => {
@@ -1529,7 +1746,7 @@ function inicializarGraficos() {
                 {
                     label: 'Meta 50% Athena',
                     data: PRE_RA_METAS,
-                    backgroundColor: 'rgba(99, 102, 241, 0.75)'
+                    backgroundColor: 'rgba(245, 158, 11, 0.8)'
                 },
                 {
                     label: 'Visitados / Conquistados',
@@ -1556,7 +1773,7 @@ function inicializarGraficos() {
             labels: PRE_CAT_LABELS,
             datasets: [{
                 data: PRE_CAT_DATA,
-                backgroundColor: ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#38bdf8', '#8b5cf6', '#64748b']
+                backgroundColor: ['#f59e0b', '#10b981', '#38bdf8', '#f43f5e', '#a78bfa', '#facc15', '#64748b']
             }]
         },
         options: {
@@ -1575,7 +1792,7 @@ function atualizarGraficos() {
     const raClientes = {};
     DADOS_ORIGINAIS.forEach(d => {
         raCount[d.ra] = (raCount[d.ra] || 0) + 1;
-        if (d.st === "Cliente Athena" || d.st === "Visitado") {
+        if (ehCliente(d) || d.st === "Visitado") {
             raClientes[d.ra] = (raClientes[d.ra] || 0) + 1;
         }
     });
@@ -1673,24 +1890,28 @@ function renderizarMapa() {
     });
 
     const marcadores = [];
+    marcadoresPorId = {};
+    const termoBusca = normBusca(document.getElementById("mapa-busca")?.value || "");
     
     DADOS_ORIGINAIS.forEach(item => {
         if (raFiltro && item.ra !== raFiltro) return;
+        if (termoBusca && !textoBuscaItem(item).includes(termoBusca)) return;
         
         if (stFiltro === "FALTA") {
-            if (item.st === "Visitado" || item.st === "Já Visitado" || item.st === "Cliente Athena" || item.st === "Visita Agendada" || item.st === "Agendado") return;
+            if (ehCliente(item) || item.st === "Visitado" || item.st === "Já Visitado" || item.st === "Visita Agendada" || item.st === "Agendado") return;
         } else if (stFiltro === "AGENDADO") {
             if (item.st !== "Visita Agendada" && item.st !== "Agendado") return;
         } else if (stFiltro === "VISITADO") {
             if (item.st !== "Visitado" && item.st !== "Já Visitado" && item.st !== "Visita Realizada" && item.st !== "Negociação") return;
         } else if (stFiltro === "CLIENTE") {
-            if (item.st !== "Cliente Athena" && item.st !== "Parceria Fechada") return;
+            if (!ehCliente(item)) return;
         }
         
+        // Cliente mantém o logo Athena qualquer que seja o status da visita
         let icon = iconRed;
-        if (item.st === "Visita Agendada" || item.st === "Agendado") icon = iconBlue;
+        if (ehCliente(item)) icon = iconAthena;
+        else if (item.st === "Visita Agendada" || item.st === "Agendado") icon = iconBlue;
         else if (item.st === "Visitado" || item.st === "Já Visitado" || item.st === "Visita Realizada" || item.st === "Negociação") icon = iconGreen;
-        else if (item.st === "Cliente Athena" || item.st === "Parceria Fechada") icon = iconAthena;
         
         const marker = L.marker([item.lat, item.lng], { icon: icon });
         
@@ -1704,23 +1925,23 @@ function renderizarMapa() {
         
         const popupContent = `
             <div class="popup-card">
-                <div class="popup-title">${item.nome}</div>
-                <div class="popup-sub">${item.rz} | CNPJ: ${item.cnpj}</div>
+                <div class="popup-title">${escBusca(item.nome)}${ehCliente(item) ? ' <span class="badge badge-cliente">Cliente Athena</span>' : ''}</div>
+                <div class="popup-sub">${escBusca(item.rz)} | CNPJ: ${escBusca(item.cnpj)}</div>
                 
                 <div class="popup-row">
                     <span class="popup-label">Região / Pólo</span>
-                    <span class="popup-val"><span class="badge badge-ra">${item.ra}</span> <span class="badge badge-cat">${item.cat}</span></span>
+                    <span class="popup-val"><span class="badge badge-ra">${escBusca(item.ra)}</span> <span class="badge badge-cat">${escBusca(item.cat)}</span></span>
                 </div>
                 
                 <div class="popup-row">
                     <span class="popup-label">Endereço</span>
-                    <span class="popup-val">${item.end}</span>
+                    <span class="popup-val">${escBusca(item.end)}</span>
                 </div>
                 
                 <div class="popup-row">
                     <span class="popup-label">Telefone</span>
                     <div style="display:flex; align-items:center; margin-top:2px;">
-                        <span class="popup-val">${item.tel || 'Não cadastrado'}</span>
+                        <span class="popup-val">${escBusca(item.tel) || 'Não cadastrado'}</span>
                         ${waLink}
                     </div>
                 </div>
@@ -1743,11 +1964,108 @@ function renderizarMapa() {
         `;
         
         marker.bindPopup(popupContent);
+        marcadoresPorId[item.id] = marker;
         marcadores.push(marker);
     });
     
     markerClusterGroup.addLayers(marcadores);
+    return marcadores;
 }
+
+// ===== Busca de oficina no mapa: filtra os pinos, dá zoom e destaca o escolhido =====
+function normBusca(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); }
+function textoBuscaItem(item) { return normBusca([item.nome, item.end, item.ra, item.tel].filter(Boolean).join(" ")); }
+function escBusca(t) { return String(t || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function resultadosBusca(termo) {
+    if (!termo) return [];
+    const ini = [], meio = [];
+    DADOS_ORIGINAIS.forEach((item) => {
+        if (item.lat == null || item.lng == null) return;
+        const nome = normBusca(item.nome);
+        if (nome.startsWith(termo)) ini.push(item);
+        else if (textoBuscaItem(item).includes(termo)) meio.push(item);
+    });
+    return ini.concat(meio).slice(0, 12);
+}
+
+function onBuscaMapa() {
+    const input = document.getElementById("mapa-busca");
+    const termo = normBusca(input.value);
+    document.getElementById("mapa-busca-limpar").style.display = input.value ? "block" : "none";
+    const box = document.getElementById("mapa-busca-resultados");
+    const lista = resultadosBusca(termo);
+    buscaIdxAtivo = lista.length ? 0 : -1;
+    if (!termo) { box.style.display = "none"; }
+    else if (!lista.length) { box.innerHTML = '<div class="res-vazio">Nenhuma oficina encontrada.</div>'; box.style.display = "block"; }
+    else {
+        box.innerHTML = lista.map((it, i) => `<div class="res-item${i === 0 ? " ativo" : ""}" data-id="${escBusca(it.id)}" onmousedown="event.preventDefault(); focarOficina('${String(it.id).replace(/'/g, "\\'")}')">
+            <div class="res-nome">${escBusca(it.nome)}${ehCliente(it) ? ' <span class="badge badge-cliente">Cliente</span>' : ""}</div>
+            <div class="res-sub">${escBusca(it.ra || "")}${it.end ? " · " + escBusca(it.end) : ""}${it.st ? " · " + escBusca(it.st) : ""}</div>
+        </div>`).join("");
+        box.style.display = "block";
+    }
+    // filtra os pinos e enquadra o resultado (com pequena espera para não redesenhar a cada tecla)
+    clearTimeout(buscaTimer);
+    buscaTimer = setTimeout(() => {
+        const marcadores = renderizarMapa() || [];
+        if (termo && marcadores.length) {
+            const bounds = L.latLngBounds(marcadores.map((m) => m.getLatLng()));
+            leafletMap.fitBounds(bounds.pad(0.2), { maxZoom: 16 });
+        }
+    }, 250);
+}
+
+function onBuscaMapaTecla(e) {
+    const box = document.getElementById("mapa-busca-resultados");
+    const itens = [...box.querySelectorAll(".res-item")];
+    if (e.key === "Escape") { limparBuscaMapa(); return; }
+    if (!itens.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        buscaIdxAtivo = (buscaIdxAtivo + (e.key === "ArrowDown" ? 1 : -1) + itens.length) % itens.length;
+        itens.forEach((el, i) => el.classList.toggle("ativo", i === buscaIdxAtivo));
+        itens[buscaIdxAtivo].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+        e.preventDefault();
+        focarOficina(itens[Math.max(0, buscaIdxAtivo)].dataset.id);
+    }
+}
+
+function limparBuscaMapa() {
+    const input = document.getElementById("mapa-busca");
+    input.value = "";
+    document.getElementById("mapa-busca-resultados").style.display = "none";
+    document.getElementById("mapa-busca-limpar").style.display = "none";
+    if (camadaDestaque) { leafletMap.removeLayer(camadaDestaque); camadaDestaque = null; }
+    renderizarMapa();
+}
+
+function focarOficina(id) {
+    const item = DADOS_ORIGINAIS.find((x) => String(x.id) === String(id));
+    if (!item) return;
+    document.getElementById("mapa-busca-resultados").style.display = "none";
+    const input = document.getElementById("mapa-busca");
+    input.value = item.nome; input.blur();
+    document.getElementById("mapa-busca-limpar").style.display = "block";
+    // se os filtros de RA/status esconderiam essa oficina, solta os filtros para ela aparecer
+    const selRA = document.getElementById("mapa-filtro-ra"), selSt = document.getElementById("mapa-filtro-st");
+    clearTimeout(buscaTimer);
+    let marcadores = renderizarMapa() || [];
+    if (!marcadoresPorId[item.id]) { selRA.value = ""; selSt.value = "TODOS"; marcadores = renderizarMapa() || []; }
+    const marker = marcadoresPorId[item.id];
+    if (!marker) return;
+    if (camadaDestaque) leafletMap.removeLayer(camadaDestaque);
+    camadaDestaque = L.marker(marker.getLatLng(), { icon: L.divIcon({ className: "pin-destaque", iconSize: [56, 56] }), interactive: false, zIndexOffset: -1000 }).addTo(leafletMap);
+    leafletMap.stop(); // interrompe o enquadramento da digitação, se ainda estiver animando
+    leafletMap.setView(marker.getLatLng(), 17, { animate: false });
+    markerClusterGroup.zoomToShowLayer(marker, () => marker.openPopup());
+    setTimeout(() => { if (camadaDestaque) { leafletMap.removeLayer(camadaDestaque); camadaDestaque = null; } }, 8000);
+}
+
+document.addEventListener("click", (e) => {
+    if (!e.target.closest(".mapa-busca-wrap")) { const b = document.getElementById("mapa-busca-resultados"); if (b) b.style.display = "none"; }
+});
 
 function popularDropdowns() {
     const selRA = document.getElementById("filtro-ra");
@@ -1789,7 +2107,7 @@ function atualizarKPIs() {
     let pendentes = 0;
     
     DADOS_ORIGINAIS.forEach(d => {
-        if (d.st === "Cliente Athena") clientes++;
+        if (ehCliente(d)) clientes++;
         else if (d.st === "Visitado") visitados++;
         else pendentes++;
     });
@@ -1828,11 +2146,11 @@ function aplicarFiltros(resetPage = false) {
     
     dadosFiltrados = DADOS_ORIGINAIS.filter(d => {
         if (statusFiltroAtual === "FALTA") {
-            if (d.st === "Visitado" || d.st === "Cliente Athena") return false;
+            if (d.st === "Visitado" || ehCliente(d)) return false;
         } else if (statusFiltroAtual === "VISITADO") {
             if (d.st !== "Visitado") return false;
         } else if (statusFiltroAtual === "CLIENTE") {
-            if (d.st !== "Cliente Athena") return false;
+            if (!ehCliente(d)) return false;
         }
         
         if (ra && d.ra !== ra) return false;
@@ -1873,7 +2191,7 @@ function renderizarTabela() {
     paginaItens.forEach(item => {
         const tr = document.createElement("tr");
         
-        let telFormatado = item.tel || '<span style="color:var(--text-muted); font-size:12px;">Não cadastrado</span>';
+        let telFormatado = escBusca(item.tel) || '<span style="color:var(--text-muted); font-size:12px;">Não cadastrado</span>';
         let waBtn = "";
         const telLimpo = (item.tel || "").replace(/\D/g, "");
         if (telLimpo.length >= 10) {
@@ -1890,23 +2208,23 @@ function renderizarTabela() {
         else if (item.st === "Sem Interesse") stClass = "sem-interesse";
         
         tr.innerHTML = `
-            <td><span class="badge badge-ra">${item.ra}</span></td>
-            <td>
-                <div style="font-weight: 700; color: #fff;">${item.nome}</div>
-                <div style="font-size: 11px; color: var(--text-muted);">${item.rz} | CNPJ: ${item.cnpj}</div>
+            <td class="td-ra"><span class="badge badge-ra">${escBusca(item.ra)}</span></td>
+            <td class="td-nome">
+                <div class="nome-oficina" style="font-weight: 700; color: #fff;">${escBusca(item.nome)}${ehCliente(item) ? ' <span class="badge badge-cliente">Cliente Athena</span>' : ''}</div>
+                <div style="font-size: 11px; color: var(--text-muted);">${escBusca(item.rz)} | CNPJ: ${escBusca(item.cnpj)}</div>
             </td>
-            <td><span class="badge badge-cat">${item.cat}</span></td>
-            <td>
+            <td class="td-cat"><span class="badge badge-cat">${escBusca(item.cat)}</span></td>
+            <td class="td-tel">
                 <div style="display:flex; align-items:center; gap:8px;">
                     <span>${telFormatado}</span>
                     ${waBtn}
                 </div>
             </td>
-            <td>
-                <div>${item.end}</div>
+            <td class="td-end">
+                <div>${escBusca(item.end)}</div>
                 <a href="${mapsLink}" target="_blank" class="action-link">Abrir no Google Maps</a>
             </td>
-            <td>
+            <td class="td-st">
                 <select class="status-select ${stClass}" onchange="atualizarStatusItem(${item.id}, this.value)">
                     <option value="Não Visitado" ${item.st === 'Não Visitado' ? 'selected' : ''}>Não Visitado</option>
                     <option value="Visita Agendada" ${(item.st === 'Visita Agendada' || item.st === 'Agendado') ? 'selected' : ''}>Visita Agendada</option>
@@ -1915,7 +2233,7 @@ function renderizarTabela() {
                     <option value="Sem Interesse" ${item.st === 'Sem Interesse' ? 'selected' : ''}>Sem Interesse</option>
                 </select>
             </td>
-            <td style="text-align: center;">
+            <td class="td-acoes" style="text-align: center;">
                 <div style="display: flex; gap: 6px; justify-content: center;">
                     <button class="btn-edit" onclick="abrirModalEdicao(${item.id})" title="Editar dados da oficina"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
                     <button class="btn-delete" onclick="excluirOficina(${item.id})" title="Excluir da lista (empresa fechou)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
@@ -1935,11 +2253,11 @@ function atualizarStatusItem(id, novoStatus) {
     const item = DADOS_ORIGINAIS.find(d => d.id === id);
     if (!item) return;
     
-    item.st = novoStatus;
-    if (!edicoesSalvas[id]) edicoesSalvas[id] = {};
-    edicoesSalvas[id].st = novoStatus;
+    const stAnterior = item.st;
+    aplicarStatus(item, novoStatus);
     
     salvarLocalStorage();
+    persistirStatusBackend(id, novoStatus, item.obs);
     atualizarKPIs();
     mostrarToast(`Status de "${item.nome}" atualizado para: ${novoStatus}`);
     
@@ -1965,8 +2283,12 @@ function atualizarStatusItem(id, novoStatus) {
                     tel: item.tel,
                     end: item.end,
                     st: novoStatus,
+                    cli: item.cli,
                     obs: item.obs
-                }
+                },
+                stAnterior,
+                // Visita Agendada precisa de data/hora: o CRM abre o modal e cria o evento na Agenda
+                pedirAgendamento: novoStatus === 'Visita Agendada' && stAnterior !== 'Visita Agendada'
             }, '*');
         }
     } catch(e) {
@@ -2038,7 +2360,8 @@ function abrirModalEdicao(id) {
     document.getElementById("edit-cat").value = item.cat;
     document.getElementById("edit-tel").value = item.tel;
     document.getElementById("edit-end").value = item.end;
-    document.getElementById("edit-st").value = item.st;
+    document.getElementById("edit-st").value = ST_CLIENTE.includes(item.st) ? "Cliente Athena" : item.st;
+    document.getElementById("edit-cli").checked = ehCliente(item);
     document.getElementById("edit-obs").value = item.obs || "";
     
     document.getElementById("editModal").classList.add("open");
@@ -2059,7 +2382,10 @@ function salvarEdicao(event) {
     item.cat = document.getElementById("edit-cat").value;
     item.tel = document.getElementById("edit-tel").value.trim();
     item.end = document.getElementById("edit-end").value.trim();
+    const stAnteriorEd = item.st;
     item.st = document.getElementById("edit-st").value;
+    // checkbox permite desmarcar um cliente; status "Cliente Athena" sempre marca
+    item.cli = document.getElementById("edit-cli").checked || ST_CLIENTE.includes(item.st);
     item.obs = document.getElementById("edit-obs").value.trim();
     
     edicoesSalvas[id] = {
@@ -2069,33 +2395,13 @@ function salvarEdicao(event) {
         tel: item.tel,
         end: item.end,
         st: item.st,
+        cli: item.cli,
         obs: item.obs
     };
     
     salvarLocalStorage();
-    // Persiste atualização no banco de dados Supabase e em cache
-    try {
-        const token = localStorage.getItem('athena_crm_token') || localStorage.getItem('athena_token') || '';
-        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        const primaryUrl = isLocal ? 'http://localhost:3001/api/crm/workshops/' + id + '/status' : 'https://athena-backend-hu1m.onrender.com/api/crm/workshops/' + id + '/status';
-        fetch(primaryUrl, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-                ...(token ? { 'Authorization': 'Bearer ' + token } : {})
-            },
-            body: JSON.stringify({ status: item.st, observacoes: item.obs })
-        }).catch(() => {
-            fetch('/api/crm/workshops/' + id + '/status', {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { 'Authorization': 'Bearer ' + token } : {})
-                },
-                body: JSON.stringify({ status: item.st, observacoes: item.obs })
-            }).catch(e => console.warn('Aviso ao sincronizar no Supabase:', e));
-        });
-    } catch (e) {}
+    // Persiste atualização no banco de dados
+    persistirStatusBackend(id, item.st, item.obs);
     fecharModal();
     atualizarKPIs();
     aplicarFiltros(false);
@@ -2116,8 +2422,11 @@ function salvarEdicao(event) {
                     tel: item.tel,
                     end: item.end,
                     st: item.st,
+                    cli: item.cli,
                     obs: item.obs
-                }
+                },
+                stAnterior: stAnteriorEd,
+                pedirAgendamento: item.st === 'Visita Agendada' && stAnteriorEd !== 'Visita Agendada'
             }, '*');
         }
     } catch(e) {
@@ -2241,9 +2550,7 @@ window.addEventListener("message", function(e) {
             (name && d.nome && d.nome.trim().toLowerCase() === String(name).trim().toLowerCase())
         );
         if (item) {
-            item.st = status;
-            if (!edicoesSalvas[item.id]) edicoesSalvas[item.id] = {};
-            edicoesSalvas[item.id].st = status;
+            aplicarStatus(item, status);
             salvarLocalStorage();
             atualizarKPIs();
             if (leafletMap) renderizarMapa();

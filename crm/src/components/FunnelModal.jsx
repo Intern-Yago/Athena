@@ -241,6 +241,19 @@ export default function FunnelModal({
                   {color === c && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
                 </button>
               ))}
+              <label
+                title="Escolher qualquer cor personalizada"
+                className="w-7 h-7 rounded-xl border border-dashed border-slate-500 hover:border-amber-400 flex items-center justify-center cursor-pointer overflow-hidden relative"
+                style={{ backgroundColor: !PRESET_COLORS.includes(color) ? color : 'transparent' }}
+              >
+                <input
+                  type="color"
+                  value={color}
+                  onChange={(e) => setColor(e.target.value)}
+                  className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
+                />
+                <span className="text-[10px] font-black text-slate-300 pointer-events-none">+</span>
+              </label>
             </div>
           </div>
 

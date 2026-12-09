@@ -7,15 +7,18 @@ const db = require('../services/db');
 const crmService = require('./crmService');
 const { lookupCustomerByDoc } = require('./customerLookupService');
 const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, rateLimitLookup } = require('./crmAuthMiddleware');
-const { isCrmDbAvailable, crmPool } = require('./db');
+const { isCrmDbAvailable, crmPool, recordAuditLog } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const crmIntelligenceService = require('./crmIntelligenceService');
 const crmOperationsService = require('./crmOperationsService');
+const crmOmieSyncService = require('./crmOmieSyncService');
 const { DEFAULT_MODEL_CHAIN } = require('./aiAgentRunner');
 const subscriptionRoutes = require('./subscriptionRoutes');
 
 agentAgencyService.startAgencyScheduler();
 crmIntelligenceService.startDailyIntelligenceScheduler();
+crmOperationsService.startDailyOperationsScheduler();
+crmOmieSyncService.startDailyOmieSyncScheduler();
 
 const DB_JSON_PATH = path.join(__dirname, '../data/athena-db.json');
 
@@ -78,8 +81,65 @@ if (crm2Mod?.createCrm2JobHandler) {
   router.post('/v2/jobs/daily', crm2Mod.createCrm2JobHandler(getCrm2Db));
 }
 
+// Job diário unificado do CRM (chamado pelo GitHub Actions às 07:30 BRT como reforço ao UptimeRobot)
+router.post('/jobs/daily', async (req, res) => {
+  try {
+    const expectedToken = process.env.CRM_JOB_TOKEN || process.env.CRM2_JOB_TOKEN;
+    const provided = req.get('X-CRM-Job-Token') || req.get('X-CRM2-Job-Token');
+    if (!expectedToken || provided !== expectedToken) {
+      return res.status(401).json({ success: false, error: 'Token de job diário inválido ou não configurado.' });
+    }
+    const started = Date.now();
+    const omie = await crmOmieSyncService.syncIncrementalOmieOrders({ maxPages: 2 }).catch((e) => ({ error: e.message }));
+    const intel = await crmIntelligenceService.recalculateIntelligence().catch((e) => ({ error: e.message }));
+    const regua = await crmOperationsService.generateReguaTasks().catch((e) => ({ error: e.message }));
+    const reconecta = await crmOperationsService.generateReconectaTasks().catch((e) => ({ error: e.message }));
+    res.json({
+      success: true,
+      elapsedMs: Date.now() - started,
+      omie,
+      intel,
+      regua,
+      reconecta,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Guardião de Autenticação e Autorização (apenas membros autorizados da equipe)
 router.use(requireCrmAuth);
+
+// Middleware Global de Auditoria (registra todas as alterações: quem, o quê, quando, IP e dispositivo)
+router.use((req, res, next) => {
+  const method = String(req.method || '').toUpperCase();
+  const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+  const isLoginOrAccess = req.path === '/my-permissions';
+  if (!isMutation && !isLoginOrAccess) return next();
+
+  res.on('finish', () => {
+    if (res.statusCode >= 500) return;
+    const rawBody = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    for (const k of Object.keys(rawBody)) {
+      if (/pass|senha|token|secret/i.test(k)) rawBody[k] = '***';
+    }
+    const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 180);
+    recordAuditLog({
+      actor: req.crmUser || {},
+      action: isLoginOrAccess ? 'crm_access' : `${method} ${req.path}`,
+      targetId: req.params?.id || rawBody.id || rawBody.customer_id || null,
+      targetName: rawBody.name || rawBody.title || rawBody.email || req.path,
+      details: {
+        statusCode: res.statusCode,
+        ip,
+        userAgent,
+        payload: isMutation ? rawBody : undefined,
+      },
+    });
+  });
+  next();
+});
 
 // CRM 2.0 (Plano Diretor) — só responde com CRM2_ENABLED=1.
 if (crm2Mod?.createCrm2Router) {
@@ -269,29 +329,219 @@ router.put('/leads/:id', async (req, res) => {
   }
 });
 
+router.get('/leads/:id/transitions', async (req, res) => {
+  try {
+    if (!crmPool) return res.json({ success: true, data: [] });
+    const { rows } = await crmPool.query(
+      'SELECT * FROM crm_stage_transitions WHERE lead_id = $1 ORDER BY id ASC',
+      [req.params.id]
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Mover etapa com 1 clique ou arrastando (Drag and drop)
 router.put('/leads/:id/stage', async (req, res) => {
   try {
-    const { stageId, order, reason, orderId } = req.body;
+    const {
+      stageId,
+      order,
+      reason,
+      orderId,
+      orderMode,
+      orderRef,
+      orderAmount,
+      orderSupplier,
+      orderProduct,
+      customerId,
+      needsInstallation,
+    } = req.body;
     if (!stageId) return res.status(400).json({ error: 'stageId é obrigatório.' });
     let prev = null;
+    let targetStage = null;
     if (crmPool) {
-      try { prev = (await crmPool.query('SELECT funnel_id, stage_id FROM crm_leads WHERE id = $1', [req.params.id])).rows[0] || null; } catch (_) {}
+      try {
+        prev = (await crmPool.query('SELECT * FROM crm_leads WHERE id = $1', [req.params.id])).rows[0] || null;
+        targetStage = (await crmPool.query('SELECT * FROM crm_stages WHERE id = $1', [stageId])).rows[0] || null;
+      } catch (_) {}
     }
     const userId = String(req.crmUser?.id || req.crmUser?.email || '');
+    const actorName = req.crmUser?.name || req.crmUser?.email || 'Comercial';
+
     if (prev && String(prev.funnel_id).startsWith('crm2-') && process.env.CRM2_ENABLED === '1') {
-      // Funis do CRM 2.0: valida motivo de perda / pedido da venda ganha e grava a trilha.
       await require('./v2/taskEngine').moveOpportunity(crmPool, req.params.id, { stage_id: stageId, reason, order_id: orderId }, userId);
       const moved = await crmService.moveLeadStage(req.params.id, stageId, order);
       return res.json({ success: true, data: moved });
     }
-    const moved = await crmService.moveLeadStage(req.params.id, stageId, order);
-    if (prev && prev.stage_id !== stageId) {
-      // Trilha de funil para os funis antigos (best-effort: a tabela só existe após a migração do CRM 2.0).
-      crmPool.query(`INSERT INTO crm_stage_transitions (lead_id, funnel_id, from_stage_id, to_stage_id, user_id, reason)
-                     VALUES ($1,$2,$3,$4,$5,$6)`, [req.params.id, prev.funnel_id, prev.stage_id, stageId, userId || null, reason || null])
-        .catch(() => {});
+
+    // Regras do Plano Diretor para funis ativos (Perda c/ motivo, Ganha c/ pedido válido, Follow-up 48h pós-orçamento)
+    const funnelId = String(prev?.funnel_id || targetStage?.funnel_id || '');
+    const isCommercialFunnel = ['fun_comercial_dist', 'fun_comercial_rep', 'crm2-comercial'].includes(funnelId);
+
+    if (targetStage?.is_lost && isCommercialFunnel && !String(reason || prev?.lost_reason || '').trim()) {
+      return res.status(400).json({ success: false, error: 'Venda perdida exige motivo obrigatório.' });
     }
+
+    let resolvedCustomerId = customerId || prev?.customer_id || null;
+    let linkedOrderId = orderId || prev?.source_order_id || null;
+
+    if (targetStage?.is_won && isCommercialFunnel && crmPool) {
+      // Se o card do Kanban ainda não estava vinculado a um cliente da Base Central, tenta localizar por CNPJ/telefone ou cria cadastro único
+      if (!resolvedCustomerId && prev) {
+        const cleanDoc = String(prev.cnpj || prev.cpf || '').replace(/\D/g, '');
+        const cleanPhone = String(prev.phone || prev.customer_phone || '').replace(/\D/g, '').slice(-8);
+        if (cleanDoc.length >= 11) {
+          const byDoc = await crmPool.query(
+            `SELECT id FROM crm_customers
+             WHERE REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1
+                OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
+             LIMIT 1`,
+            [cleanDoc]
+          );
+          if (byDoc.rows[0]) resolvedCustomerId = byDoc.rows[0].id;
+        }
+        if (!resolvedCustomerId && cleanPhone.length === 8) {
+          const byPhone = await crmPool.query(
+            `SELECT id FROM crm_customers
+             WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 8) = $1
+             LIMIT 1`,
+            [cleanPhone]
+          );
+          if (byPhone.rows[0]) resolvedCustomerId = byPhone.rows[0].id;
+        }
+        if (!resolvedCustomerId && (prev.name || prev.customer_name || prev.company)) {
+          const newCust = await crmService.createCustomer({
+            name: prev.company || prev.name || prev.customer_name || 'Cliente Funil Comercial',
+            fantasy_name: prev.name || prev.customer_name || null,
+            cnpj: cleanDoc.length > 11 ? cleanDoc : null,
+            cpf: cleanDoc.length === 11 ? cleanDoc : null,
+            phone: prev.phone || prev.customer_phone || '',
+            city: prev.ra_df || 'Brasília',
+            state: 'DF',
+            relationship_type: 'comprador',
+            commercial_origin: funnelId === 'fun_comercial_rep' ? 'representacao' : 'distribuicao',
+          });
+          resolvedCustomerId = newCust?.id || null;
+        }
+        if (resolvedCustomerId) {
+          await crmPool.query('UPDATE crm_leads SET customer_id = $2 WHERE id = $1', [req.params.id, resolvedCustomerId]).catch(() => {});
+        }
+      }
+
+      let hasValidOrder = false;
+      if (linkedOrderId) {
+        const chk = await crmPool.query("SELECT id FROM crm_orders WHERE id = $1 AND status IN ('valido','confirmado','devolvido_parcial')", [linkedOrderId]);
+        if (chk.rows[0]) hasValidOrder = true;
+      }
+
+      // Modo 1: Vincular pedido Omie/existente pelo Nº do pedido (nunca confunde Nº 102 com R$ 102,00!)
+      if (!hasValidOrder && orderRef && (orderMode === 'existing' || !Number(orderAmount))) {
+        const chkRef = await crmPool.query(
+          "SELECT id FROM crm_orders WHERE external_id = $1 AND status IN ('valido','confirmado','devolvido_parcial') LIMIT 1",
+          [String(orderRef).trim()]
+        );
+        if (chkRef.rows[0]) {
+          linkedOrderId = chkRef.rows[0].id;
+          hasValidOrder = true;
+        }
+      }
+
+      // Modo 2: Registrar novo pedido com valor líquido explícito em R$
+      if (!hasValidOrder && Number(orderAmount) > 0 && resolvedCustomerId) {
+        const supplierLabel = orderSupplier || (funnelId === 'fun_comercial_rep' ? 'EAATA' : 'Athena');
+        const createdOrd = await crmOmieSyncService.createManualOrder({
+          customer_id: resolvedCustomerId,
+          origin: supplierLabel === 'Athena' ? 'distribuicao' : 'representacao',
+          supplier: supplierLabel,
+          external_id: orderRef ? String(orderRef).trim() : null,
+          net_amount: Number(orderAmount),
+          product_name: orderProduct || prev?.product_desired || prev?.name || 'Venda Funil Comercial',
+          needs_installation: Boolean(needsInstallation),
+          notes: orderRef ? `Pedido #${orderRef} fechado via Funil Comercial` : 'Fechado via Funil Comercial',
+          actor: req.crmUser || {},
+        });
+        linkedOrderId = createdOrd?.id || null;
+        hasValidOrder = Boolean(linkedOrderId);
+      }
+
+      // Fallback: se o cliente já possui pedido válido recente e o usuário não informou novo valor nem nº inexistente
+      if (!hasValidOrder && resolvedCustomerId && !orderRef && !orderAmount) {
+        const chkCust = await crmPool.query(
+          "SELECT id FROM crm_orders WHERE customer_id = $1 AND status IN ('valido','confirmado','devolvido_parcial') ORDER BY order_date DESC LIMIT 1",
+          [resolvedCustomerId]
+        );
+        if (chkCust.rows[0]) {
+          linkedOrderId = chkCust.rows[0].id;
+          hasValidOrder = true;
+        }
+      }
+
+      if (!hasValidOrder) {
+        const missingRefMsg = orderRef && !Number(orderAmount)
+          ? `Pedido nº "${orderRef}" ainda não foi encontrado sincronizado no CRM. Sincronize o Omie ou marque "Registrar Novo Pedido" informando o valor (R$).`
+          : 'Venda ganha no Funil Comercial exige pedido válido vinculado (vincule o cliente e informe o nº ou valor do pedido).';
+        return res.status(400).json({
+          success: false,
+          error: missingRefMsg,
+        });
+      }
+
+      if (Boolean(needsInstallation) && linkedOrderId) {
+        await crmOperationsService.ensureOrderInstallationTicket(linkedOrderId, {
+          equipmentSummary: orderProduct || prev?.name || '',
+          actorName,
+        }).catch(() => {});
+      }
+    }
+
+    const moved = await crmService.moveLeadStage(req.params.id, stageId, order);
+
+    if (crmPool) {
+      if (reason || linkedOrderId || targetStage?.is_won || targetStage?.is_lost) {
+        await crmPool.query(
+          `UPDATE crm_leads
+           SET lost_reason = CASE WHEN $2::boolean THEN COALESCE($3, lost_reason) ELSE lost_reason END,
+               source_order_id = COALESCE($4, source_order_id),
+               closed_at = CASE WHEN $2::boolean OR $5::boolean THEN NOW() ELSE closed_at END
+           WHERE id = $1`,
+          [req.params.id, Boolean(targetStage?.is_lost), reason || null, linkedOrderId, Boolean(targetStage?.is_won)]
+        ).catch(() => {});
+      }
+
+      if (!prev || prev.stage_id !== stageId) {
+        await crmPool.query(
+          `INSERT INTO crm_stage_transitions (lead_id, funnel_id, from_stage_id, to_stage_id, user_id, reason)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [req.params.id, funnelId || null, prev?.stage_id || null, stageId, userId || actorName, reason || null]
+        ).catch(() => {});
+      }
+
+      // Follow-up automático 48h ao mover para etapa de Orçamento / Proposta
+      if (targetStage && /or[cç]amento|proposta/i.test(targetStage.title || '')) {
+        const due48h = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+        const dedup48 = `followup_48h:${req.params.id}:${stageId}`;
+        const fTaskId = `tsk_f48_${Date.now().toString(36)}`;
+        await crmPool.query(
+          `INSERT INTO crm_tasks (
+             id, customer_id, task_type, task_category, campaign, channel,
+             template_id, title, due_date, assigned_to, assigned_name, priority, status, dedup_key
+           ) VALUES ($1,$2,'comercial_followup_48h','comercial','Follow-up 48h Pós-Orçamento','whatsapp','tpl_comercial_followup_48h',$3,$4,$5,$6,'P1','pendente',$7)
+           ON CONFLICT (dedup_key) DO NOTHING`,
+          [
+            fTaskId,
+            moved?.customer_id || prev?.customer_id || null,
+            `Follow-up 48h pós-orçamento — ${moved?.name || prev?.name || 'Lead'}`,
+            due48h,
+            String(req.crmUser?.email || 'admathenas2026@gmail.com').toLowerCase(),
+            actorName,
+            dedup48,
+          ]
+        ).catch(() => {});
+      }
+    }
+
     res.json({ success: true, data: moved });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1060,9 +1310,29 @@ router.use('/subscriptions', subscriptionRoutes);
 // =========================================================================
 // ATHENA CRM 2.0 — FASE 4 (CENTRAL DE TAREFAS, RÉGUA, RECONECTA, 19 ROTEIROS, HANDOFF)
 // =========================================================================
+router.get('/dashboard/overview', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const isAdmin = role === 'admin' || role === 'gestor';
+    const data = await crmOperationsService.getDashboardOverview({
+      isAdmin,
+      userEmail: req.crmUser?.email || '',
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/tasks/summary', async (req, res) => {
   try {
-    const data = await crmOperationsService.getTaskSummary();
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const email = String(req.crmUser?.email || '').toLowerCase();
+    const name = String(req.crmUser?.name || '').toLowerCase();
+    const isAdmin = role === 'admin' || role === 'gestor' || email.includes('henrique') || name.includes('henrique');
+    const assignedTo = isAdmin ? (req.query.assignedTo || '') : (req.crmUser?.email || '');
+    const includeOpenAssistencia = !isAdmin && role === 'tecnico';
+    const data = await crmOperationsService.getTaskSummary({ assignedTo, includeOpenAssistencia });
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1071,8 +1341,372 @@ router.get('/tasks/summary', async (req, res) => {
 
 router.get('/tasks', async (req, res) => {
   try {
-    const { status, priority, category, assignedTo, limit } = req.query;
-    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, limit });
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const email = String(req.crmUser?.email || '').toLowerCase();
+    const name = String(req.crmUser?.name || '').toLowerCase();
+    const isAdmin = role === 'admin' || role === 'gestor' || email.includes('henrique') || name.includes('henrique');
+    const { status, priority, category, limit } = req.query;
+    const assignedTo = isAdmin ? (req.query.assignedTo || '') : (req.crmUser?.email || '');
+    const includeOpenAssistencia = !isAdmin && role === 'tecnico';
+    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, includeOpenAssistencia, limit });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/tasks', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const userEmail = String(req.crmUser?.email || '').toLowerCase();
+    const userName = String(req.crmUser?.name || '').toLowerCase();
+    const isManager = role === 'admin' || role === 'gestor' || userEmail.includes('henrique') || userName.includes('henrique');
+    const targetEmail = String(req.body?.assigned_to || '').trim().toLowerCase();
+    if (!isManager && targetEmail && targetEmail !== userEmail) {
+      return res.status(403).json({ success: false, error: 'Apenas administradores ou gestores podem delegar tarefas para outros colaboradores.' });
+    }
+    const createdBy = req.crmUser?.name || req.crmUser?.email || 'Gestor';
+    const data = await crmOperationsService.createTask({
+      ...(req.body || {}),
+      assigned_to: isManager ? (req.body?.assigned_to || userEmail) : userEmail,
+      created_by: createdBy,
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/funnels/:id/archive', async (req, res) => {
+  try {
+    await crmPool.query('UPDATE crm_funnels SET is_archived = true, archived_at = NOW() WHERE id = $1', [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/funnels/:id/restore', async (req, res) => {
+  try {
+    const mode = String(req.body?.mode || 'keep'); // 'keep' | 'reset_stage' | 'clone_clean'
+    const funnelId = req.params.id;
+    const fRes = await crmPool.query('SELECT * FROM crm_funnels WHERE id = $1', [funnelId]);
+    if (fRes.rows.length === 0) return res.status(404).json({ success: false, error: 'Funil não encontrado.' });
+    const funnel = fRes.rows[0];
+    const stRes = await crmPool.query('SELECT * FROM crm_stages WHERE funnel_id = $1 ORDER BY "order" ASC', [funnelId]);
+    const stages = stRes.rows;
+
+    if (mode === 'clone_clean') {
+      // Nunca apaga os dados originais: cria uma cópia limpa ativa e mantém o original arquivado!
+      const newFunnelId = `fun_${Date.now().toString(36)}`;
+      const newSlug = `${funnel.slug || 'funil'}-${Date.now().toString(36).slice(-4)}`;
+      await crmPool.query(
+        `INSERT INTO crm_funnels (id, name, slug, description, color, funnel_type, is_archived)
+         VALUES ($1,$2,$3,$4,$5,$6,false)`,
+        [newFunnelId, `${funnel.name} (Novo)`, newSlug, funnel.description, funnel.color, funnel.funnel_type || 'custom']
+      );
+      for (const st of stages) {
+        const newStId = `stg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        await crmPool.query(
+          `INSERT INTO crm_stages (id, funnel_id, title, color, "order", is_won, is_lost)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [newStId, newFunnelId, st.title, st.color, st.order, st.is_won, st.is_lost]
+        );
+      }
+      return res.json({ success: true, mode, newFunnelId });
+    }
+
+    await crmPool.query('UPDATE crm_funnels SET is_archived = false, archived_at = NULL WHERE id = $1', [funnelId]);
+    if (mode === 'reset_stage' && stages.length > 0) {
+      await crmPool.query('UPDATE crm_leads SET stage_id = $1, updated_at = NOW() WHERE funnel_id = $2', [stages[0].id, funnelId]);
+    }
+    res.json({ success: true, mode, funnelId });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/audit-logs', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    if (role !== 'admin') return res.status(403).json({ success: false, error: 'Apenas administradores podem consultar o histórico de auditoria.' });
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+    const result = await crmPool.query('SELECT * FROM crm_audit_logs ORDER BY created_at DESC LIMIT $1', [limit]);
+    res.json({ success: true, data: result.rows });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/analytics/product-demand', async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim().toLowerCase();
+    const brand = String(req.query.brand || 'all').trim().toLowerCase();
+    const sort = String(req.query.sort || 'most').toLowerCase(); // 'most' | 'least'
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 40));
+
+    // 1. Produtos do catálogo + marca
+    const pParams = [];
+    let pWhere = "WHERE p.status <> 'deleted'";
+    if (brand && brand !== 'all') {
+      pParams.push(`%${brand}%`);
+      pWhere += ` AND LOWER(COALESCE(b.name, '')) LIKE $${pParams.length}`;
+    }
+    if (search) {
+      pParams.push(`%${search}%`);
+      pWhere += ` AND (LOWER(p.name) LIKE $${pParams.length} OR LOWER(COALESCE(p.sku, '')) LIKE $${pParams.length})`;
+    }
+
+    const [prodRes, searchLogsRes, kommoRes] = await Promise.all([
+      db.query(
+        `SELECT p.id, p.sku, p.name, p.price, b.name AS brand_name
+         FROM products p
+         LEFT JOIN brands b ON b.id = p.brand_id
+         ${pWhere}
+         LIMIT 500`,
+        pParams
+      ),
+      db.query(
+        `SELECT LOWER(TRIM(search_term)) AS term, COUNT(*)::int AS hits
+         FROM catalog_search_logs
+         WHERE search_term IS NOT NULL AND TRIM(search_term) <> ''
+         GROUP BY 1`
+      ).catch(() => ({ rows: [] })),
+      crmPool
+        ? crmPool.query(
+            `SELECT analysis->'products_negotiated' AS prods
+             FROM crm_kommo_analyzed_talks
+             WHERE analysis->'products_negotiated' IS NOT NULL`
+          ).catch(() => ({ rows: [] }))
+        : Promise.resolve({ rows: [] }),
+    ]);
+
+    const searchTerms = searchLogsRes.rows || [];
+    const kommoTexts = [];
+    for (const r of (kommoRes.rows || [])) {
+      if (Array.isArray(r.prods)) {
+        for (const item of r.prods) {
+          const txt = typeof item === 'string' ? item : (item?.name || item?.product || '');
+          if (txt) kommoTexts.push(String(txt).toLowerCase());
+        }
+      }
+    }
+
+    const scored = (prodRes.rows || []).map((p) => {
+      const nameLow = String(p.name || '').toLowerCase();
+      const skuLow = String(p.sku || '').toLowerCase();
+      let siteHits = 0;
+      for (const st of searchTerms) {
+        if (st.term.length >= 3 && (nameLow.includes(st.term) || (skuLow && skuLow.includes(st.term)))) {
+          siteHits += st.hits;
+        }
+      }
+      let wppHits = 0;
+      for (const kt of kommoTexts) {
+        if ((skuLow && skuLow.length >= 4 && kt.includes(skuLow)) || (kt.length >= 5 && nameLow.includes(kt))) {
+          wppHits++;
+        }
+      }
+      return {
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        brand_name: p.brand_name || '—',
+        price: Number(p.price || 0),
+        siteHits,
+        wppHits,
+        totalDemand: siteHits + wppHits,
+      };
+    });
+
+    scored.sort((a, b) =>
+      sort === 'least'
+        ? a.totalDemand - b.totalDemand || a.name.localeCompare(b.name)
+        : b.totalDemand - a.totalDemand || a.name.localeCompare(b.name)
+    );
+
+    res.json({ success: true, data: scored.slice(0, limit), totalEvaluated: scored.length });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/analytics/top-searches', async (req, res) => {
+  try {
+    const brand = String(req.query.brand || 'all').toLowerCase();
+    const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 10));
+    let where = "WHERE search_term IS NOT NULL AND TRIM(search_term) <> ''";
+    if (brand === 'sigma') {
+      where += " AND (LOWER(search_term) LIKE '%sigma%' OR LOWER(search_term) LIKE '%sgt%' OR LOWER(search_term) LIKE '%politriz%' OR LOWER(search_term) LIKE '%lixadeira%' OR LOWER(search_term) LIKE '%torquimetro%' OR LOWER(search_term) LIKE '%chave%')";
+    }
+    const result = await db.query(
+      `SELECT LOWER(TRIM(search_term)) AS term, COUNT(*)::int AS hits
+       FROM catalog_search_logs
+       ${where}
+       GROUP BY 1
+       ORDER BY hits DESC
+       LIMIT $1`,
+      [limit]
+    );
+    res.json({ success: true, data: result.rows });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/catalog/products', async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 30));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const offset = (page - 1) * limit;
+    const params = [];
+    let where = "WHERE p.status <> 'deleted'";
+    if (search) {
+      params.push(`%${search}%`);
+      where += ` AND (p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length} OR COALESCE(b.name,'') ILIKE $${params.length})`;
+    }
+    params.push(limit, offset);
+    const [rowsRes, cntRes] = await Promise.all([
+      db.query(
+        `SELECT p.id, p.sku, p.name, p.price, p.estoque_quantidade, p.status, p.is_price_visible, b.name AS brand_name
+         FROM products p
+         LEFT JOIN brands b ON b.id = p.brand_id
+         ${where}
+         ORDER BY p.name ASC
+         LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params
+      ),
+      db.query(
+        `SELECT COUNT(*) AS total FROM products p LEFT JOIN brands b ON b.id = p.brand_id ${where}`,
+        params.slice(0, params.length - 2)
+      ),
+    ]);
+    res.json({ success: true, data: rowsRes.rows, total: Number(cntRes.rows[0]?.total || 0), page, limit });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/orders', async (req, res) => {
+  try {
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const offset = (page - 1) * limit;
+    const [rowsRes, cntRes] = await Promise.all([
+      crmPool.query(
+        `SELECT o.id, o.external_id, o.origin, o.supplier, o.order_date, o.status, o.net_amount, o.commission_amount,
+                c.name AS customer_name, c.abc_class
+         FROM crm_orders o
+         JOIN crm_customers c ON c.id = o.customer_id
+         ORDER BY o.order_date DESC, o.created_at DESC
+         LIMIT $1 OFFSET $2`,
+        [limit, offset]
+      ),
+      crmPool.query('SELECT COUNT(*) AS total FROM crm_orders'),
+    ]);
+    res.json({ success: true, data: rowsRes.rows, total: Number(cntRes.rows[0]?.total || 0), page, limit });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/customers/:id/cross-sell', async (req, res) => {
+  try {
+    const data = await crmOperationsService.getCrossSellRecommendations(req.params.id);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/customers/:id/talks', async (req, res) => {
+  try {
+    const result = await crmPool.query(
+      `SELECT talk_id, lead_id, analysis, operator_note, detected_origin, detected_origin_detail, analyzed_at
+       FROM crm_kommo_analyzed_talks
+       WHERE customer_id = $1
+       ORDER BY analyzed_at DESC
+       LIMIT 20`,
+      [req.params.id]
+    );
+    res.json({ success: true, data: result.rows });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/orders/sync-omie', async (req, res) => {
+  try {
+    const data = await crmOmieSyncService.syncIncrementalOmieOrders({ maxPages: Number(req.body?.maxPages) || 2 });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/orders/manual', async (req, res) => {
+  try {
+    const data = await crmOmieSyncService.createManualOrder({
+      ...(req.body || {}),
+      actor: req.crmUser || {},
+    });
+    res.status(201).json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/orders/:id/link-omie', async (req, res) => {
+  try {
+    const data = await crmOperationsService.linkOrderToOmieByNumber(req.params.id, req.body?.omieRef);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/orders/:id/lifecycle', async (req, res) => {
+  try {
+    const actor = req.crmUser?.name || req.crmUser?.email || 'Equipe CRM';
+    const data = await crmOperationsService.updateOrderLifecycle(req.params.id, req.body || {}, actor);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/customers/:id/issues', async (req, res) => {
+  try {
+    const data = await crmOperationsService.listCustomerOpenIssues(req.params.id);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/issues/:id/resolve', async (req, res) => {
+  try {
+    const actor = req.crmUser?.name || req.crmUser?.email || 'Equipe CRM';
+    const data = await crmOperationsService.resolveCustomerIssue(req.params.id, req.body || {}, actor);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/orders/:id/items', async (req, res) => {
+  try {
+    const data = await crmOperationsService.getOrFetchOrderItemsFromOmie(req.params.id);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/tasks/:id/history', async (req, res) => {
+  try {
+    const data = await crmOperationsService.getTaskHistory(req.params.id);
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1081,11 +1715,22 @@ router.get('/tasks', async (req, res) => {
 
 router.patch('/tasks/:id', async (req, res) => {
   try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const userEmail = String(req.crmUser?.email || '').toLowerCase();
+    const userName = String(req.crmUser?.name || '').toLowerCase();
+    const isManager = role === 'admin' || role === 'gestor' || userEmail.includes('henrique') || userName.includes('henrique');
     const actor = req.crmUser?.name || req.crmUser?.email || 'Equipe CRM';
-    const data = await crmOperationsService.updateTask(req.params.id, req.body || {}, actor);
+    const body = { ...(req.body || {}) };
+    if (!isManager && body.assigned_to !== undefined) {
+      // Técnico não-gestor só pode assumir visita livre (lock atômico contra race condition)
+      body.assigned_to = userEmail;
+      body.assigned_name = req.crmUser?.name || userEmail;
+      body.claimOnly = true;
+    }
+    const data = await crmOperationsService.updateTask(req.params.id, body, actor);
     res.json({ success: true, data });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    res.status(err.status || 400).json({ success: false, error: err.message });
   }
 });
 
@@ -1116,6 +1761,19 @@ router.get('/scripts', async (req, res) => {
   }
 });
 
+router.put('/scripts/:id', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    if (role !== 'admin' && role !== 'gestor') {
+      return res.status(403).json({ success: false, error: 'Apenas Admin/Gestora pode editar roteiros oficiais.' });
+    }
+    const updated = await crmOperationsService.updateTemplateVersion(req.params.id, req.body || {}, req.crmUser || {});
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/handoffs', async (req, res) => {
   try {
     const data = await crmOperationsService.listOpportunities({
@@ -1125,6 +1783,49 @@ router.get('/handoffs', async (req, res) => {
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Fila de Chamados por Setor (ex.: Assistência e Montagem — Henrique / Pool futuro)
+router.get('/sector-tickets', async (req, res) => {
+  try {
+    const data = await crmOperationsService.listSectorTickets({
+      sector: req.query.sector || 'assistencia_montagem',
+      status: req.query.status || 'open',
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/sector-tickets/:id/assign', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const userEmail = String(req.crmUser?.email || '').toLowerCase();
+    const userName = String(req.crmUser?.name || '').toLowerCase();
+    const isSectorLead = role === 'admin' || role === 'gestor' || userEmail.includes('henrique') || userName.includes('henrique');
+    const actor = req.crmUser?.name || req.crmUser?.email || 'Henrique';
+    const body = { ...(req.body || {}) };
+    if (!isSectorLead && body.assigned_to !== undefined) {
+      body.assigned_to = userEmail;
+      body.assigned_name = req.crmUser?.name || userEmail;
+      body.claimOnly = true;
+    }
+    const data = await crmOperationsService.assignSectorTicket(req.params.id, body, actor);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(err.status || 400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/sector-tickets/:id/complete', async (req, res) => {
+  try {
+    const actor = req.crmUser?.name || req.crmUser?.email || 'Henrique';
+    const data = await crmOperationsService.completeSectorTicket(req.params.id, req.body || {}, actor);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 

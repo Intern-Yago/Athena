@@ -3,6 +3,7 @@ import { useTheme } from '../context/ThemeContext';
 import { crmApiFetch } from '../utils/api';
 import CustomerProfilePage from './CustomerProfilePage';
 import CustomerInactivityModal from './CustomerInactivityModal';
+import CustomerSlideOver from './CustomerSlideOver';
 import { 
   Users, 
   Search, 
@@ -108,7 +109,27 @@ export default function CustomersView() {
   const initialId = useMemo(() => sanitizeSafeId(initialParams.get('id') || initialParams.get('clienteId')), [initialParams]);
 
   // Grade de Cards como padrão solicitado pelo usuário
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' ou 'lista'
+  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'lista' : 'grid')); // 'grid' ou 'lista'
+  const [slideOverCustomer, setSlideOverCustomer] = useState(null);
+  const [openColMenu, setOpenColMenu] = useState(null); // 'name' | 'abc' | 'origin' | 'city' | 'total'
+  const [cityFilter, setCityFilter] = useState('all');
+
+  // Fecha popover de coluna ao clicar fora ou apertar ESC
+  useEffect(() => {
+    if (!openColMenu) return;
+    const onOutside = (e) => {
+      if (!e.target.closest('[data-col-menu]')) setOpenColMenu(null);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpenColMenu(null);
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openColMenu]);
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -125,6 +146,22 @@ export default function CustomersView() {
   const [recencyFilter, setRecencyFilter] = useState('all');
   const [frequencyFilter, setFrequencyFilter] = useState('all');
   const [acquisitionOriginFilter, setAcquisitionOriginFilter] = useState('all');
+
+  // Aplica preset vindo do Painel Executivo (ex.: Carteira em risco >90d, Distribuição, Representação, Curva A, Origem)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('athena_crm_customers_preset');
+      if (!raw) return;
+      sessionStorage.removeItem('athena_crm_customers_preset');
+      const preset = JSON.parse(raw);
+      if (preset.abcFilter) setAbcFilter(preset.abcFilter);
+      if (preset.originFilter) setOriginFilter(preset.originFilter);
+      if (preset.recencyFilter) setRecencyFilter(preset.recencyFilter);
+      if (preset.acquisitionOriginFilter) setAcquisitionOriginFilter(preset.acquisitionOriginFilter);
+      if (preset.sortBy) setSortBy(preset.sortBy);
+      setCurrentPage(1);
+    } catch (_) {}
+  }, []);
 
   const ORIGIN_BADGE_MAP = {
     google_ads: { label: 'Google Ads', cls: 'bg-blue-500/15 text-blue-400' },
@@ -576,18 +613,6 @@ export default function CustomersView() {
 
         {/* Alternador de Visualização (Grade de Cards vs Tabela) & Botão Novo Cliente */}
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={loadCustomers}
-            disabled={loading}
-            title="Recarregar clientes do banco de dados"
-            className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-              isDark ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white' : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-amber-500' : ''}`} />
-          </button>
-
           <div className={`flex items-center p-1 rounded-xl border ${
             isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
           }`}>
@@ -657,8 +682,29 @@ export default function CustomersView() {
           )}
         </div>
 
-        {/* Filtros de Categoria & Status */}
+        {/* Filtros de Categoria & Status (mantém sempre acessíveis; na Tabela evita ficar preso sem limpar) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
+          {(abcFilter !== 'all' || originFilter !== 'all' || priorityFilter !== 'all' || recencyFilter !== 'all' || frequencyFilter !== 'all' || acquisitionOriginFilter !== 'all' || cityFilter !== 'all' || selectedCategory !== 'all' || selectedStage !== 'all' || inactivityFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setAbcFilter('all');
+                setOriginFilter('all');
+                setPriorityFilter('all');
+                setRecencyFilter('all');
+                setFrequencyFilter('all');
+                setAcquisitionOriginFilter('all');
+                setCityFilter('all');
+                setSelectedCategory('all');
+                setSelectedStage('all');
+                setInactivityFilter('all');
+                setCurrentPage(1);
+              }}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 shrink-0 cursor-pointer"
+            >
+              Limpar filtros
+            </button>
+          )}
           <div className="flex items-center gap-1.5 shrink-0">
             <Filter className="w-3.5 h-3.5 text-slate-400" />
             <select
@@ -1109,7 +1155,7 @@ export default function CustomersView() {
               Tentar Novamente
             </button>
           </div>
-        ) : filteredCustomers.length === 0 ? (
+        ) : filteredCustomers.length === 0 && viewMode === 'grid' ? (
           <div className="h-72 flex flex-col items-center justify-center gap-3 text-slate-400">
             <Users className="w-12 h-12 opacity-30 text-amber-500" />
             <h3 className="text-base font-bold text-slate-300">Nenhum cliente encontrado</h3>
@@ -1439,22 +1485,157 @@ export default function CustomersView() {
                 isDark ? 'bg-slate-950 border-slate-800 text-slate-400' : 'bg-slate-100 border-slate-200 text-slate-600'
               }`}>
                 <tr>
-                  <th className="p-3.5">Cliente & Fantasia</th>
-                  <th className="p-3.5">Tipo / Categoria</th>
-                  <th className="p-3.5">Status</th>
-                  <th className="p-3.5">Documentos</th>
+                  <th className="p-3.5 relative" data-col-menu>
+                    <button
+                      type="button"
+                      onClick={() => setOpenColMenu(openColMenu === 'name' ? null : 'name')}
+                      className="flex items-center gap-1 uppercase hover:text-amber-400 cursor-pointer"
+                    >
+                      <span>Cliente &amp; Fantasia</span>
+                      <span className="text-[10px] opacity-70">{sortBy === 'name_desc' ? '↓' : '↑'}</span>
+                    </button>
+                    {openColMenu === 'name' && (
+                      <div className={`absolute left-2 top-full mt-1 z-30 w-44 p-1.5 rounded-xl border shadow-xl normal-case font-semibold ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                        <button type="button" onClick={() => { setSortBy('name_asc'); setOpenColMenu(null); }} className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-amber-500/15 cursor-pointer">Ordenar A → Z</button>
+                        <button type="button" onClick={() => { setSortBy('name_desc'); setOpenColMenu(null); }} className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-amber-500/15 cursor-pointer">Ordenar Z → A</button>
+                        <button type="button" onClick={() => { setSortBy('recent'); setOpenColMenu(null); }} className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-amber-500/15 cursor-pointer">Mais recentes</button>
+                      </div>
+                    )}
+                  </th>
+                  <th className="p-3.5 relative" data-col-menu>
+                    <button
+                      type="button"
+                      onClick={() => setOpenColMenu(openColMenu === 'abc' ? null : 'abc')}
+                      className={`flex items-center gap-1 uppercase hover:text-amber-400 cursor-pointer ${(abcFilter !== 'all' || priorityFilter !== 'all') ? 'text-amber-400' : ''}`}
+                    >
+                      <span>Curva / RFV</span>
+                      <span className="text-[10px]">▾</span>
+                    </button>
+                    {openColMenu === 'abc' && (
+                      <div className={`absolute left-2 top-full mt-1 z-30 w-48 p-2 rounded-xl border shadow-xl normal-case font-semibold space-y-1.5 ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                        <p className="text-[10px] uppercase text-slate-400 px-1">Curva ABC</p>
+                        <div className="flex gap-1">
+                          {['all', 'A', 'B', 'C'].map((c) => {
+                            const cnt = c === 'all' ? filteredCustomers.length : filteredCustomers.filter((x) => x.abc_class === c).length;
+                            return (
+                              <button key={c} type="button" onClick={() => { setAbcFilter(c); setCurrentPage(1); setOpenColMenu(null); }} className={`flex-1 py-1 rounded text-[11px] font-bold cursor-pointer tabular-nums ${abcFilter === c ? 'bg-amber-500 text-slate-950' : 'bg-slate-800/60 hover:bg-slate-700'}`}>
+                                {c === 'all' ? `Todas (${cnt})` : `${c} (${cnt})`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10px] uppercase text-slate-400 px-1 pt-1">Prioridade</p>
+                        <div className="flex gap-1">
+                          {['all', 'P0', 'P1', 'P2'].map((p) => {
+                            const cnt = p === 'all' ? filteredCustomers.length : filteredCustomers.filter((x) => x.priority_band === p).length;
+                            return (
+                              <button key={p} type="button" onClick={() => { setPriorityFilter(p); setCurrentPage(1); setOpenColMenu(null); }} className={`flex-1 py-1 rounded text-[11px] font-bold cursor-pointer tabular-nums ${priorityFilter === p ? 'bg-amber-500 text-slate-950' : 'bg-slate-800/60 hover:bg-slate-700'}`}>
+                                {p === 'all' ? `Todas` : `${p} (${cnt})`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </th>
+                  <th className="p-3.5 relative" data-col-menu>
+                    <button
+                      type="button"
+                      onClick={() => setOpenColMenu(openColMenu === 'origin' ? null : 'origin')}
+                      className={`flex items-center gap-1 uppercase hover:text-amber-400 cursor-pointer ${acquisitionOriginFilter !== 'all' ? 'text-amber-400' : ''}`}
+                    >
+                      <span>Origem</span>
+                      <span className="text-[10px]">▾</span>
+                    </button>
+                    {openColMenu === 'origin' && (
+                      <div className={`absolute left-2 top-full mt-1 z-30 w-48 p-1.5 rounded-xl border shadow-xl normal-case font-semibold ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                        {[
+                          ['all', 'Todas origens'],
+                          ['em_analise', 'Em análise'],
+                          ['google_ads', 'Google Ads'],
+                          ['site_organico', 'Site / Google Orgânico'],
+                          ['meta_ads', 'Meta Ads'],
+                          ['instagram_organico', 'Instagram Orgânico'],
+                          ['indicacao', 'Indicação'],
+                          ['equipe_externa', 'Equipe Externa'],
+                        ].map(([k, lbl]) => {
+                          const cnt = k === 'all'
+                            ? filteredCustomers.length
+                            : filteredCustomers.filter((x) => (x.acquisition_origin || 'em_analise') === k).length;
+                          return (
+                            <button key={k} type="button" onClick={() => { setAcquisitionOriginFilter(k); setCurrentPage(1); setOpenColMenu(null); }} className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer ${acquisitionOriginFilter === k ? 'bg-amber-500/20 text-amber-400 font-bold' : 'hover:bg-slate-800/60'}`}>
+                              <span>{lbl}</span>
+                              <span className="text-[10px] opacity-70 tabular-nums">{cnt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </th>
                   <th className="p-3.5">Contato</th>
-                  <th className="p-3.5">Localidade</th>
+                  <th className="p-3.5 relative" data-col-menu>
+                    <button
+                      type="button"
+                      onClick={() => setOpenColMenu(openColMenu === 'city' ? null : 'city')}
+                      className={`flex items-center gap-1 uppercase hover:text-amber-400 cursor-pointer ${cityFilter !== 'all' ? 'text-amber-400' : ''}`}
+                    >
+                      <span>Localidade</span>
+                      <span className="text-[10px]">▾</span>
+                    </button>
+                    {openColMenu === 'city' && (() => {
+                      const cityCounts = {};
+                      customers.forEach((x) => {
+                        const label = `${x.city || 'Brasília'} • ${x.state || 'DF'}`;
+                        cityCounts[label] = (cityCounts[label] || 0) + 1;
+                      });
+                      const sortedCities = Object.entries(cityCounts).sort((a, b) => b[1] - a[1]);
+                      return (
+                        <div className={`absolute left-2 top-full mt-1 z-30 w-52 max-h-64 overflow-y-auto p-1.5 rounded-xl border shadow-xl normal-case font-semibold ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                          <button type="button" onClick={() => { setCityFilter('all'); setOpenColMenu(null); }} className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer ${cityFilter === 'all' ? 'bg-amber-500/20 text-amber-400 font-bold' : 'hover:bg-slate-800/60'}`}>
+                            <span>Todas localidades</span>
+                            <span className="text-[10px] opacity-70 tabular-nums">{customers.length}</span>
+                          </button>
+                          {sortedCities.map(([lbl, cnt]) => (
+                            <button key={lbl} type="button" onClick={() => { setCityFilter(lbl); setOpenColMenu(null); }} className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer ${cityFilter === lbl ? 'bg-amber-500/20 text-amber-400 font-bold' : 'hover:bg-slate-800/60'}`}>
+                              <span className="truncate">{lbl}</span>
+                              <span className="text-[10px] opacity-70 tabular-nums">{cnt}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </th>
+                  <th className="p-3.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSortBy(sortBy === 'rfv_v_desc' ? 'name_asc' : 'rfv_v_desc')}
+                      className={`inline-flex items-center gap-1 uppercase hover:text-amber-400 cursor-pointer ${sortBy === 'rfv_v_desc' ? 'text-amber-400' : ''}`}
+                      title="Ordenar por maior valor gasto"
+                    >
+                      <span>Total (R$)</span>
+                      <span className="text-[10px]">⇅</span>
+                    </button>
+                  </th>
                   <th className="p-3.5 text-right">Ação</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/40">
-                {filteredCustomers.map((cust) => {
+                {filteredCustomers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-10 text-center text-xs text-slate-400">
+                      Nenhum cliente encontrado para os filtros ativos. Ajuste os filtros acima ou nos títulos das colunas.
+                    </td>
+                  </tr>
+                ) : filteredCustomers
+                  .filter((cust) => cityFilter === 'all' || `${cust.city || 'Brasília'} • ${cust.state || 'DF'}` === cityFilter)
+                  .map((cust) => {
                   const cleanPhone = (cust.phone || '').replace(/\D/g, '');
+                  const originKey = cust.acquisition_origin || 'em_analise';
+                  const originBadge = ORIGIN_BADGE_MAP[originKey] || ORIGIN_BADGE_MAP.em_analise;
                   return (
                     <tr 
                       key={cust.id}
-                      onClick={() => handleOpenDetails(cust)}
+                      onClick={() => setSlideOverCustomer(cust)}
                       className={`transition cursor-pointer ${
                         isDark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-50'
                       }`}
@@ -1480,53 +1661,39 @@ export default function CustomersView() {
                         )}
                       </td>
                       <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                          isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-700'
-                        }`}>
-                          {cust.category || 'Mecânica Geral'}
-                        </span>
-                      </td>
-                      <td className="p-3.5">
-                        {!cust.is_inactive ? (
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            cust.pipeline_stage === 'cliente_ativo' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'
-                          }`}>
-                            {cust.pipeline_stage === 'cliente_ativo' ? 'Ativo' : 'Lead'}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setInactivityModalCustomer(cust);
-                            }}
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-black border flex items-center gap-1 transition cursor-pointer ${
-                              cust.inactivity_reason === 'bloqueado'
-                                ? 'bg-rose-500/15 border-rose-500/40 text-rose-400 hover:bg-rose-500/25'
-                                : cust.inactivity_reason === 'distribuidor'
-                                  ? 'bg-sky-500/15 border-sky-500/40 text-sky-400 hover:bg-sky-500/25'
-                                  : 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25'
-                            }`}
-                            title="Clique para gerenciar o status de inativação"
-                          >
-                            {cust.inactivity_reason === 'bloqueado' && <ShieldAlert className="w-3 h-3 shrink-0" />}
-                            {cust.inactivity_reason === 'distribuidor' && <Handshake className="w-3 h-3 shrink-0" />}
-                            {cust.inactivity_reason === 'fechou_oficina' && <Store className="w-3 h-3 shrink-0" />}
-                            <span>
-                              {cust.inactivity_reason === 'bloqueado' ? 'Inativo • Bloqueado' :
-                               cust.inactivity_reason === 'distribuidor' ? 'Inativo • Distribuidor' :
-                               cust.inactivity_reason === 'fechou_oficina' ? 'Inativo • Fechou' : 'Inativo'}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {cust.abc_class ? (
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                              cust.abc_class === 'A' ? 'bg-amber-500/20 text-amber-400'
+                                : cust.abc_class === 'B' ? 'bg-sky-500/15 text-sky-400'
+                                : 'bg-slate-500/20 text-slate-400'
+                            }`}>
+                              {cust.abc_class}
                             </span>
-                            {cust.inactivity_reason === 'distribuidor' && cust.allow_marketing_campaigns && (
-                              <span className="text-[9px] px-1 py-0.2 rounded bg-sky-500/20 text-sky-300">
-                                Rifas OK
-                              </span>
-                            )}
-                          </button>
+                          ) : <span className="text-slate-500">—</span>}
+                          {cust.rfv_code && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/15 text-indigo-400 tabular-nums">
+                              {cust.rfv_code}
+                            </span>
+                          )}
+                          {cust.priority_band && (
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                              cust.priority_band === 'P0' ? 'bg-rose-500/20 text-rose-400'
+                                : cust.priority_band === 'P1' ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-emerald-500/15 text-emerald-400'
+                            }`}>
+                              {cust.priority_band}
+                            </span>
+                          )}
+                        </div>
+                        {cust.rfv_r_days != null && (
+                          <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">{cust.rfv_r_days}d sem compra</div>
                         )}
                       </td>
-                      <td className="p-3.5 text-[11px] text-slate-400 font-mono">
-                        <div>{cust.cnpj || cust.cpf || '—'}</div>
+                      <td className="p-3.5">
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${originBadge.cls}`}>
+                          {originBadge.label}
+                        </span>
                       </td>
                       <td className="p-3.5 text-[11px]">
                         <div className="space-y-0.5">
@@ -1566,20 +1733,13 @@ export default function CustomersView() {
                       </td>
                       <td className="p-3.5 text-[11px] text-slate-400">
                         <div className="flex items-center gap-1.5">
-                          <span>{cust.address?.trim() || `${cust.city || 'Brasília'} • ${cust.state || 'DF'}`}</span>
-                          {cust.address && cust.address.trim() && (
-                            <a
-                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${cust.address.trim()}, ${cust.city || 'DF'}`)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="p-1 rounded-md bg-blue-500/10 hover:bg-blue-500 text-blue-400 hover:text-white transition"
-                              title="Abrir endereço no Google Maps"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+                          <span className="truncate max-w-[160px]">{`${cust.city || 'Brasília'} • ${cust.state || 'DF'}`}</span>
                         </div>
+                      </td>
+                      <td className="p-3.5 text-right font-black tabular-nums text-emerald-400">
+                        {Number(cust.rfv_v_total || 0) > 0
+                          ? Number(cust.rfv_v_total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                          : '—'}
                       </td>
                       <td className="p-3.5 text-right">
                         <div className="flex items-center justify-end gap-2">
@@ -1859,6 +2019,19 @@ export default function CustomersView() {
           if (activeCustomer && activeCustomer.id === updated.id) {
             setActiveCustomer(prev => ({ ...prev, ...updated }));
           }
+        }}
+      />
+      {/* Gaveta Lateral (Slide-over) do Cliente */}
+      <CustomerSlideOver
+        customer={slideOverCustomer}
+        onClose={() => setSlideOverCustomer(null)}
+        onOpenFullProfile={(c) => {
+          setSlideOverCustomer(null);
+          handleOpenDetails(c);
+        }}
+        onCustomerUpdated={(updated) => {
+          setCustomers((prev) => prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)));
+          setSlideOverCustomer((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
         }}
       />
     </div>

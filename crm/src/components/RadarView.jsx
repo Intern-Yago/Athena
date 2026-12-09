@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import ScheduleVisitModal from './ScheduleVisitModal';
 import { 
   RefreshCw, 
   Maximize2, 
@@ -74,13 +75,24 @@ export default function RadarView({ onConvertWorkshopToLead }) {
     }
   }, [isDark]);
 
+  // Oficina marcada como "Visita Agendada" no radar aguardando data/hora (vira evento na Agenda)
+  const [pendingVisit, setPendingVisit] = useState(null);
+
+  const revertRadarStatus = (workshop, status) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: 'SYNC_LEAD_TO_RADAR', workshopId: workshop.id, status }, '*');
+  };
+
   // Escuta atualizações vindas do iframe do radar
   useEffect(() => {
     const handleMessage = (e) => {
-      if (e.data && e.data.type === 'RADAR_WORKSHOP_STATUS_CHANGED') {
-        if (onConvertWorkshopToLead && e.data.workshop) {
-          onConvertWorkshopToLead(e.data.workshop);
+      if (e.source && iframeRef.current && e.source !== iframeRef.current.contentWindow) return;
+      if (e.data && e.data.type === 'RADAR_WORKSHOP_STATUS_CHANGED' && e.data.workshop) {
+        if (e.data.pedirAgendamento) {
+          // antes o status mudava sem criar nada na Agenda; agora pede data e hora primeiro
+          setPendingVisit({ workshop: e.data.workshop, stAnterior: e.data.stAnterior || 'Não Visitado' });
+          return;
         }
+        if (onConvertWorkshopToLead) onConvertWorkshopToLead(e.data.workshop);
       }
     };
     window.addEventListener('message', handleMessage);
@@ -99,19 +111,19 @@ export default function RadarView({ onConvertWorkshopToLead }) {
         isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
       }`}>
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+          {/* O título já aparece na barra do CRM; em tela cheia essa barra some, então ele volta aqui */}
+          {isFullscreen && (
             <span className={`font-black text-sm sm:text-base ${isDark ? 'text-white' : 'text-slate-900'}`}>
               Radar de Expansão DF
             </span>
-          </div>
+          )}
           <span className={`text-xs px-2.5 py-1 rounded-full border font-medium hidden sm:inline-flex items-center gap-1.5 ${
             isDark ? 'bg-slate-800/60 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-600'
           }`}>
             <MapPin className="w-3 h-3 text-emerald-500" />
             9.211 oficinas mapeadas • DF & Região
           </span>
-          <span className={`text-xs px-2.5 py-1 rounded-full border font-medium hidden md:inline-flex items-center gap-1.5 ${
+          <span className={`text-xs px-2.5 py-1 rounded-full border font-medium hidden sm:inline-flex items-center gap-1.5 ${
             isDark ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
           }`}>
             <Layers className="w-3 h-3 text-emerald-500" />
@@ -124,7 +136,7 @@ export default function RadarView({ onConvertWorkshopToLead }) {
           <button
             type="button"
             onClick={() => setIframeKey(k => k + 1)}
-            className={`p-1.5 px-3 rounded-xl border text-xs flex items-center gap-1.5 transition cursor-pointer ${
+            className={`min-h-11 sm:min-h-0 min-w-11 sm:min-w-0 justify-center p-1.5 px-3 rounded-xl border text-xs flex items-center gap-1.5 transition cursor-pointer ${
               isDark 
                 ? 'bg-slate-950 text-slate-400 hover:text-white border-slate-800' 
                 : 'bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-200'
@@ -138,7 +150,7 @@ export default function RadarView({ onConvertWorkshopToLead }) {
           <button
             type="button"
             onClick={toggleFullscreen}
-            className={`p-1.5 px-3 rounded-xl border text-xs flex items-center gap-1.5 transition cursor-pointer ${
+            className={`min-h-11 sm:min-h-0 min-w-11 sm:min-w-0 justify-center p-1.5 px-3 rounded-xl border text-xs flex items-center gap-1.5 transition cursor-pointer ${
               isDark 
                 ? 'bg-slate-950 text-slate-400 hover:text-white border-slate-800' 
                 : 'bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-200'
@@ -153,11 +165,11 @@ export default function RadarView({ onConvertWorkshopToLead }) {
             href="/radar.html"
             target="_blank"
             rel="noopener noreferrer"
-            className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-500 hover:text-slate-950 font-bold text-xs flex items-center gap-1.5 transition"
+            className="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-500 hover:text-slate-950 font-bold text-xs flex items-center gap-1.5 transition"
             title="Abrir em Nova Aba"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span>Abrir Aba Cheia</span>
+            <span>Nova aba</span>
           </a>
         </div>
       </div>
@@ -172,11 +184,35 @@ export default function RadarView({ onConvertWorkshopToLead }) {
           src={`/radar.html?theme=${isDark ? 'dark' : 'light'}`}
           title="Radar de Expansão de Oficinas DF"
           className="w-full h-full border-0 absolute inset-0"
-          loading="lazy"
           allow="fullscreen"
           allowFullScreen
         />
       </div>
+
+      <ScheduleVisitModal
+        isOpen={Boolean(pendingVisit)}
+        lead={pendingVisit ? {
+          id: `radar_lead_${pendingVisit.workshop.id}`,
+          radarWorkshopId: pendingVisit.workshop.id,
+          name: pendingVisit.workshop.nome,
+          company: pendingVisit.workshop.rz,
+          address: pendingVisit.workshop.end,
+          ra_df: pendingVisit.workshop.ra
+        } : null}
+        onConfirmSchedule={() => {
+          onConvertWorkshopToLead?.(pendingVisit.workshop);
+          setPendingVisit(null);
+        }}
+        onMoveWithoutSchedule={() => {
+          onConvertWorkshopToLead?.(pendingVisit.workshop);
+          setPendingVisit(null);
+        }}
+        onClose={() => {
+          // fechou sem agendar: volta o status anterior no radar (a marcação de cliente é preservada)
+          revertRadarStatus(pendingVisit.workshop, pendingVisit.stAnterior);
+          setPendingVisit(null);
+        }}
+      />
     </div>
   );
 }

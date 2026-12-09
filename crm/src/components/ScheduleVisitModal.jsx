@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { crmApiFetch } from '../utils/api';
 import { autoSyncEventToGoogle } from '../utils/googleCalendarSync';
@@ -28,7 +28,8 @@ export default function ScheduleVisitModal({
   const tomorrowStr = (() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
+    // data local (toISOString usaria UTC e pularia um dia depois das 21h)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   })();
 
   const [date, setDate] = useState(tomorrowStr);
@@ -38,6 +39,14 @@ export default function ScheduleVisitModal({
   const [consultant, setConsultant] = useState(user?.name || 'Equipe Comercial Athena');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Cada abertura começa limpa (antes a pauta/data da oficina anterior ficava no formulário)
+  useEffect(() => {
+    if (isOpen) {
+      setDate(tomorrowStr); setStartTime('10:00'); setEndTime('11:00'); setNotes(''); setIsSubmitting(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, lead?.id]);
 
   if (!isOpen || !lead) return null;
 
@@ -55,8 +64,14 @@ export default function ScheduleVisitModal({
     e.preventDefault();
     setIsSubmitting(true);
 
+    // Término antes/igual ao início deixava o evento com duração negativa na agenda: assume 1h
+    let fim = endTime;
+    if (!fim || fim <= startTime) {
+      const [h, m] = startTime.split(':').map(Number);
+      fim = `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
     const startDateTime = `${date}T${startTime}:00Z`;
-    const endDateTime = `${date}T${endTime}:00Z`;
+    const endDateTime = `${date}T${fim}:00Z`;
 
     const appointmentObj = {
       id: `apt_${Date.now()}`,

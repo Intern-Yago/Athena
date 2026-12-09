@@ -7,6 +7,25 @@
 import { autoRemoveEventFromGoogle } from './googleCalendarSync.js';
 
 let memoryCache = null;
+
+// O radar.html grava em 'athena_edicoes_v3'; esta camada usava 'athena_workshops_edits'.
+// Com chaves diferentes o funil e o radar mostravam status diferentes para a mesma oficina.
+const CLIENT_STATUSES = ['cliente athena', 'parceria fechada'];
+export function readWorkshopEdits() {
+  let a = {}, b = {};
+  try { a = JSON.parse(localStorage.getItem('athena_workshops_edits') || '{}'); } catch (_) {}
+  try { b = JSON.parse(localStorage.getItem('athena_edicoes_v3') || '{}'); } catch (_) {}
+  const out = { ...a };
+  for (const [id, ed] of Object.entries(b)) out[id] = { ...(out[id] || {}), ...ed };
+  return out;
+}
+/** Oficina é cliente Athena se tem a marcação própria (cli) ou status de cliente. Não depende do status da visita. */
+export function isWorkshopClient(item = {}, edit = {}) {
+  if (edit.cli !== undefined) return Boolean(edit.cli);
+  if (item.cli !== undefined) return Boolean(item.cli);
+  const st = String(edit.st !== undefined ? edit.st : (item.st || item.status_visita || '')).toLowerCase();
+  return CLIENT_STATUSES.includes(st);
+}
 let fetchPromise = null;
 
 export async function loadWorkshopsDataset() {
@@ -48,11 +67,8 @@ export async function fetchOfflineWorkshops({
 } = {}) {
   const all = await loadWorkshopsDataset();
   
-  // Lê eventuais edições locais salvas pelo usuário
-  let edits = {};
-  try {
-    edits = JSON.parse(localStorage.getItem('athena_workshops_edits') || '{}');
-  } catch (_) {}
+  // Lê eventuais edições locais salvas pelo usuário (mesma base do radar.html)
+  const edits = readWorkshopEdits();
 
   // Normaliza busca e status
   const q = (search || '').toLowerCase().trim();
@@ -120,6 +136,7 @@ export async function fetchOfflineWorkshops({
       telefone_principal: edit.tel !== undefined ? edit.tel : w.tel,
       endereco_completo: edit.end !== undefined ? edit.end : w.end,
       status_visita: edit.st !== undefined ? edit.st : w.st,
+      is_client: isWorkshopClient(w, edit),
       observacoes: edit.obs !== undefined ? edit.obs : (w.obs || '')
     };
   });
@@ -136,10 +153,7 @@ export async function fetchOfflineWorkshops({
 
 export async function getOfflineWorkshopStats() {
   const all = await loadWorkshopsDataset();
-  let edits = {};
-  try {
-    edits = JSON.parse(localStorage.getItem('athena_workshops_edits') || '{}');
-  } catch (_) {}
+  const edits = readWorkshopEdits();
 
   const raMap = {};
   const statusMap = {};
@@ -166,13 +180,23 @@ export async function getOfflineWorkshopStats() {
 
 export function saveOfflineWorkshopStatus(id, { status, observacoes }) {
   try {
-    const edits = JSON.parse(localStorage.getItem('athena_workshops_edits') || '{}');
-    edits[id] = {
-      ...(edits[id] || {}),
+    const edits = readWorkshopEdits();
+    const prev = edits[id] || {};
+    const base = (memoryCache || []).find(w => String(w.id) === String(id)) || {};
+    // Quem já é cliente continua cliente ao agendar/registrar visita (status ≠ marcação de cliente)
+    const wasClient = isWorkshopClient(base, prev);
+    const next = {
+      ...prev,
       st: status,
-      obs: observacoes !== undefined ? observacoes : (edits[id]?.obs || '')
+      cli: wasClient || CLIENT_STATUSES.includes(String(status || '').toLowerCase()),
+      obs: observacoes !== undefined ? observacoes : (prev.obs || '')
     };
-    localStorage.setItem('athena_workshops_edits', JSON.stringify(edits));
+    for (const key of ['athena_workshops_edits', 'athena_edicoes_v3']) {
+      let store = {};
+      try { store = JSON.parse(localStorage.getItem(key) || '{}'); } catch (_) {}
+      store[id] = { ...(store[id] || {}), ...next };
+      localStorage.setItem(key, JSON.stringify(store));
+    }
   } catch (e) {
     console.warn('Erro ao salvar edição local de oficina:', e);
   }
@@ -196,10 +220,12 @@ export function cancelAppointmentsForLead(leadId, workshopId = null, leadName = 
         (workshopId && String(apt.customer_id) === String(workshopId))
       );
       const matchWorkshopId = workshopId && apt.workshop_id && Number(apt.workshop_id) === Number(workshopId);
+      const matchLeadId = leadId && apt.lead_id && String(apt.lead_id) === String(leadId);
       const cleanLeadName = (leadName || '').toLowerCase().trim();
-      const matchName = cleanLeadName && cleanLeadName.length > 3 && apt.title && apt.title.toLowerCase().includes(cleanLeadName);
+      // Pelo nome só visitas comerciais sem vínculo (antes apagava qualquer evento cujo título citasse a oficina)
+      const matchName = !apt.lead_id && !apt.workshop_id && apt.type === 'visita' && cleanLeadName && cleanLeadName.length > 3 && apt.title && apt.title.toLowerCase().includes(cleanLeadName);
 
-      if (matchCustomerId || matchWorkshopId || matchName) {
+      if (matchCustomerId || matchWorkshopId || matchLeadId || matchName) {
         toRemove.push(apt.id);
         if (apt.google_event_id) {
           autoRemoveEventFromGoogle(apt.google_event_id);

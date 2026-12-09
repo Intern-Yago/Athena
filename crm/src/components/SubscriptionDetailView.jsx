@@ -235,7 +235,11 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Erro ao registrar manutenção');
       setMaintModal(null);
-      showMsg('Manutenção registrada e histórico atualizado!');
+      showMsg(
+        data.data?.parts_quote_triggered
+          ? 'Manutenção registrada + Tarefa P1 e card de orçamento de peça criados!'
+          : 'Manutenção registrada e histórico atualizado!'
+      );
       await loadDetail();
       if (onChanged) onChanged();
     } catch (err) {
@@ -972,13 +976,75 @@ export default function SubscriptionDetailView({ subscriptionId, initialEditMode
               <h3 className="font-black text-base">Registrar Manutenção Executada</h3>
               <button type="button" onClick={() => setMaintModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-            <select value={maintModal.subscription_equipment_id || ''} onChange={(e) => setMaintModal({ ...maintModal, subscription_equipment_id: e.target.value })} className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}>
+            <label htmlFor="maint-equipment-select" className="sr-only">Equipamento atendido</label>
+            <select id="maint-equipment-select" value={maintModal.subscription_equipment_id || ''} onChange={(e) => setMaintModal({ ...maintModal, subscription_equipment_id: e.target.value })} className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}>
               <option value="">Equipamento geral da assinatura</option>
               {(detail.equipments || []).map((eq) => <option key={eq.id} value={eq.id}>{eq.model} ({eq.serial_number || 'S/N'})</option>)}
             </select>
-            <textarea required rows={3} value={maintModal.description} onChange={(e) => setMaintModal({ ...maintModal, description: e.target.value })} placeholder="Descrição do serviço executado *" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
-            <input value={maintModal.diagnosis} onChange={(e) => setMaintModal({ ...maintModal, diagnosis: e.target.value })} placeholder="Diagnóstico técnico" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
-            <input value={maintModal.parts_used} onChange={(e) => setMaintModal({ ...maintModal, parts_used: e.target.value })} placeholder="Peças utilizadas" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <label htmlFor="maint-description-input" className="sr-only">Descrição do serviço executado</label>
+            <textarea id="maint-description-input" required rows={3} value={maintModal.description} onChange={(e) => setMaintModal({ ...maintModal, description: e.target.value })} placeholder="Descrição do serviço executado *" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <label htmlFor="maint-diagnosis-input" className="sr-only">Diagnóstico técnico</label>
+            <input id="maint-diagnosis-input" value={maintModal.diagnosis} onChange={(e) => setMaintModal({ ...maintModal, diagnosis: e.target.value })} placeholder="Diagnóstico técnico" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+            <label htmlFor="maint-parts-used-input" className="sr-only">Peças utilizadas na visita</label>
+            <input id="maint-parts-used-input" value={maintModal.parts_used} onChange={(e) => setMaintModal({ ...maintModal, parts_used: e.target.value })} placeholder="Peças utilizadas" className={`w-full px-3 py-2 rounded-xl border ${inputBg}`} />
+
+            <div className="rounded-xl border border-[#FFB900]/35 bg-[#FFB900]/10 p-3 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <input
+                  id="maint-needs-parts-quote"
+                  type="checkbox"
+                  checked={Boolean(maintModal.needs_parts_quote)}
+                  onChange={(e) => setMaintModal({
+                    ...maintModal,
+                    needs_parts_quote: e.target.checked,
+                    parts_quote_funnel: maintModal.parts_quote_funnel || 'comercial_dist',
+                  })}
+                  aria-describedby="maint-needs-parts-quote-hint"
+                  className="mt-0.5 h-4 w-4 accent-[#FFB900] cursor-pointer"
+                />
+                <div>
+                  <label htmlFor="maint-needs-parts-quote" className="font-bold text-xs cursor-pointer block">
+                    Equipamento precisa de peça / reparo extra (gerar orçamento)
+                  </label>
+                  <p id="maint-needs-parts-quote-hint" className="text-[11px] text-[#A0A7C0] mt-0.5">
+                    Abre automaticamente uma tarefa P1 e um card no funil para orçar a peça ou serviço extra ao cliente.
+                  </p>
+                </div>
+              </div>
+
+              {maintModal.needs_parts_quote && (
+                <div className="space-y-2 pt-1">
+                  <div>
+                    <label htmlFor="maint-parts-quote-funnel" className="block text-[11px] font-bold mb-1">
+                      Direcionar oportunidade para:
+                    </label>
+                    <select
+                      id="maint-parts-quote-funnel"
+                      value={maintModal.parts_quote_funnel || 'comercial_dist'}
+                      onChange={(e) => setMaintModal({ ...maintModal, parts_quote_funnel: e.target.value })}
+                      className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+                    >
+                      <option value="comercial_dist">Comercial Distribuidora (Peças / Consumíveis / Acessórios)</option>
+                      <option value="assistencia">Assistência Técnica (Orçamento de Reparo / Mão de Obra Extra)</option>
+                      <option value="comercial_rep">Comercial Representação (Upgrade / Novo Equipamento)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="maint-parts-quote-notes" className="block text-[11px] font-bold mb-1">
+                      Peça ou reparo que precisa ser orçado *
+                    </label>
+                    <input
+                      id="maint-parts-quote-notes"
+                      required
+                      value={maintModal.parts_quote_notes || ''}
+                      onChange={(e) => setMaintModal({ ...maintModal, parts_quote_notes: e.target.value })}
+                      placeholder="Ex.: Cabo de aço + roldana do elevador 4T desgastados, cliente pediu cotação"
+                      className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setMaintModal(null)} className="px-4 py-2 rounded-xl border border-[#292D49] cursor-pointer">Cancelar</button>
               <button type="submit" className="px-5 py-2 rounded-xl font-black bg-[#00D69A] text-[#080914] cursor-pointer">Concluir & Salvar</button>

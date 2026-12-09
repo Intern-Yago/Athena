@@ -1,182 +1,227 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
-import { 
-  Layers, 
-  Plus, 
-  ArrowRight, 
-  Edit2, 
-  Users, 
-  DollarSign, 
-  Columns3,
-  Sparkles
-} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Layers, Plus, Edit2, Users, DollarSign, Archive, RotateCcw } from 'lucide-react';
 
 export default function FunnelsListPage({
   funnels = [],
   leads = [],
   onSelectFunnel,
   onOpenNewFunnelModal,
-  onOpenEditFunnelModal
+  onOpenEditFunnelModal,
 }) {
   const { isDark } = useTheme();
+  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  const [tab, setTab] = useState('active'); // 'active' | 'archived'
+  const [restoreFunnel, setRestoreFunnel] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  const activeFunnels = funnels.filter((f) => !f.is_archived);
+  const archivedFunnels = funnels.filter((f) => Boolean(f.is_archived));
+  const displayed = tab === 'active' ? activeFunnels : archivedFunnels;
+
+  const handleArchive = async (e, funnel) => {
+    e.stopPropagation();
+    setBusyId(funnel.id);
+    try {
+      await fetch(`${API_BASE_URL}/crm/funnels/${encodeURIComponent(funnel.id)}/archive`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      window.location.reload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRestore = async (mode) => {
+    if (!restoreFunnel) return;
+    setBusyId(restoreFunnel.id);
+    try {
+      await fetch(`${API_BASE_URL}/crm/funnels/${encodeURIComponent(restoreFunnel.id)}/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ mode }),
+      });
+      setRestoreFunnel(null);
+      window.location.reload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const cardBg = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
+  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-8 max-w-6xl mx-auto w-full select-none">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-6xl mx-auto w-full select-none space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-800/80 pb-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-500 font-bold text-xs border border-amber-500/20 mb-2">
-            <Layers className="w-3.5 h-3.5" />
-            <span>Gestão de Pipelines</span>
-          </div>
-          <h1 className={`text-2xl sm:text-3xl font-black tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-            Funis de Vendas & CRM
+          <h1 className="text-xl font-semibold tracking-tight flex items-center gap-2">
+            <Layers className="w-5 h-5 text-amber-500" />
+            Funis de vendas
           </h1>
-          <p className={`text-xs sm:text-sm ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-            Selecione qual funil deseja abrir no Kanban ou crie um novo funil para suas campanhas.
+          <p className={`text-xs mt-0.5 ${muted}`}>
+            Acesse os funis ativos, arquive campanhas encerradas ou restaure históricos sem perder dados.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenNewFunnelModal}
-          className="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg shadow-amber-500/20 transition cursor-pointer shrink-0 active:scale-95"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Criar Novo Funil</span>
-        </button>
-      </div>
-
-      {/* Grid de Funis */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {funnels.map(funnel => {
-          const funnelLeads = leads.filter(l => l.funnel_id === funnel.id);
-          const funnelValue = funnelLeads.reduce((acc, l) => acc + (parseFloat(l.estimated_value) || 0), 0);
-          const stageCount = (funnel.stages || []).length;
-
-          return (
-            <div
-              key={funnel.id}
-              onClick={() => onSelectFunnel(funnel.id)}
-              className={`p-6 rounded-3xl border transition-all cursor-pointer group relative flex flex-col justify-between shadow-md hover:shadow-xl ${
-                isDark 
-                  ? 'bg-slate-900/80 border-slate-800 hover:border-amber-400/50 hover:bg-slate-900' 
-                  : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-amber-500/10'
+        <div className="flex items-center gap-2">
+          <div className={`inline-flex p-1 rounded-xl border ${cardBg}`}>
+            <button
+              type="button"
+              onClick={() => setTab('active')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'active' ? 'bg-amber-500 text-slate-950' : muted
               }`}
             >
-              <div>
-                {/* Header do Card */}
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <span 
-                      className="w-3.5 h-3.5 rounded-full shadow-xs shrink-0" 
-                      style={{ backgroundColor: funnel.color || '#f59e0b' }} 
-                    />
-                    <h3 className={`font-black text-base group-hover:text-amber-500 transition-colors line-clamp-1 ${
-                      isDark ? 'text-white' : 'text-slate-900'
-                    }`}>
-                      {funnel.name}
-                    </h3>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenEditFunnelModal(funnel);
-                    }}
-                    className={`p-1.5 rounded-lg transition cursor-pointer ${
-                      isDark ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                    title="Editar informações do funil"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {funnel.description && (
-                  <p className={`text-xs line-clamp-2 leading-relaxed mb-4 ${
-                    isDark ? 'text-slate-400' : 'text-slate-600'
-                  }`}>
-                    {funnel.description}
-                  </p>
-                )}
-
-                {/* Métricas do Funil */}
-                <div className={`p-3 rounded-2xl border grid grid-cols-2 gap-2 mb-4 ${
-                  isDark ? 'bg-slate-950/60 border-slate-800/80' : 'bg-slate-50 border-slate-200'
-                }`}>
-                  <div>
-                    <div className="text-[10px] text-slate-400 uppercase font-bold flex items-center gap-1">
-                      <Columns3 className="w-3 h-3 text-slate-500" />
-                      <span>Colunas</span>
-                    </div>
-                    <div className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {stageCount} etapas
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[10px] text-slate-400 uppercase font-bold flex items-center gap-1">
-                      <Users className="w-3 h-3 text-slate-500" />
-                      <span>Leads</span>
-                    </div>
-                    <div className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {funnelLeads.length} contatos
-                    </div>
-                  </div>
-                </div>
-
-                {funnelValue > 0 && (
-                  <div className="flex items-center justify-between text-xs font-bold mb-2">
-                    <span className="text-slate-400 text-[11px]">Valor Previsto:</span>
-                    <span className="text-amber-500 font-mono font-black">
-                      R$ {funnelValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Botão de Ação */}
-              <div className="pt-4 border-t border-slate-800/40 flex items-center justify-between text-xs font-bold text-amber-500">
-                <span className="group-hover:translate-x-1 transition-transform flex items-center gap-1.5">
-                  <span>Abrir Kanban</span>
-                  <ArrowRight className="w-4 h-4" />
-                </span>
-
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                  isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-600'
-                }`}>
-                  Acessar
-                </span>
-              </div>
-            </div>
-          );
-        })}
-
-        {/* Card pontilhado para adicionar novo funil */}
-        <button
-          type="button"
-          onClick={onOpenNewFunnelModal}
-          className={`p-6 rounded-3xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-3 min-h-[220px] ${
-            isDark 
-              ? 'border-slate-800 hover:border-amber-400/60 bg-slate-900/20 hover:bg-slate-900/50 text-slate-400 hover:text-amber-400' 
-              : 'border-slate-200 hover:border-amber-400 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-amber-600'
-          }`}
-        >
-          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-            isDark ? 'bg-slate-800' : 'bg-white shadow-xs'
-          }`}>
-            <Plus className="w-6 h-6 stroke-[2.5]" />
+              Ativos ({activeFunnels.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('archived')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'archived' ? 'bg-amber-500 text-slate-950' : muted
+              }`}
+            >
+              Arquivados ({archivedFunnels.length})
+            </button>
           </div>
-          <div>
-            <div className="font-black text-sm">Criar Outro Funil</div>
-            <p className="text-[11px] text-slate-400 mt-0.5 max-w-[200px]">
-              Ex: Cursos, Rifas, Elevadores ou Campanhas Especiais
-            </p>
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={onOpenNewFunnelModal}
+            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Novo funil
+          </button>
+        </div>
       </div>
+
+      {displayed.length === 0 ? (
+        <div className={`p-10 rounded-xl border text-center text-xs ${cardBg} ${muted}`}>
+          {tab === 'active' ? 'Nenhum funil ativo encontrado.' : 'Nenhum funil arquivado.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {displayed.map((funnel) => {
+            const funnelLeads = leads.filter((l) => l.funnel_id === funnel.id);
+            const funnelValue = funnelLeads.reduce((acc, l) => acc + (parseFloat(l.estimated_value) || 0), 0);
+            const stageCount = (funnel.stages || []).length;
+
+            return (
+              <div
+                key={funnel.id}
+                onClick={() => !funnel.is_archived && onSelectFunnel(funnel.id)}
+                className={`p-4 rounded-xl border transition flex flex-col justify-between gap-3 ${cardBg} ${
+                  funnel.is_archived ? 'opacity-80' : 'hover:border-amber-500/50 cursor-pointer'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: funnel.color || '#f59e0b' }} />
+                      <h2 className="text-sm font-semibold truncate">{funnel.name}</h2>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {!funnel.is_archived && onOpenEditFunnelModal && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); onOpenEditFunnelModal(funnel); }}
+                          className="p-1 rounded-lg text-slate-400 hover:text-amber-400 cursor-pointer"
+                          title="Editar funil"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {!funnel.is_archived ? (
+                        <button
+                          type="button"
+                          disabled={busyId === funnel.id}
+                          onClick={(e) => handleArchive(e, funnel)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-400 cursor-pointer"
+                          title="Arquivar funil"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === funnel.id}
+                          onClick={(e) => { e.stopPropagation(); setRestoreFunnel(funnel); }}
+                          className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Restaurar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {funnel.description && (
+                    <p className={`text-xs line-clamp-2 ${muted}`}>{funnel.description}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800/60 tabular-nums">
+                  <span className={`flex items-center gap-1 ${muted}`}>
+                    <Users className="w-3.5 h-3.5" /> {funnelLeads.length} leads ({stageCount} etapas)
+                  </span>
+                  <span className="font-semibold text-emerald-400 flex items-center gap-0.5">
+                    <DollarSign className="w-3.5 h-3.5" />
+                    {funnelValue.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Restaurar Funil Arquivado (3 modos — nunca apaga dados reais) */}
+      {restoreFunnel && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={() => setRestoreFunnel(null)}>
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-md p-5 rounded-2xl border space-y-4 ${cardBg}`}>
+            <div>
+              <h2 className="text-base font-semibold">Restaurar funil: {restoreFunnel.name}</h2>
+              <p className={`text-xs mt-1 ${muted}`}>
+                Escolha como deseja reativar este funil. Nenhum dado histórico é apagado permanentemente.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => handleRestore('keep')}
+                className={`w-full p-3 rounded-xl border text-left hover:border-amber-500/50 cursor-pointer ${cardBg}`}
+              >
+                <p className="text-xs font-semibold">Restaurar no estado em que está</p>
+                <p className={`text-[11px] ${muted}`}>Reativa o funil mantendo todos os leads nas mesmas etapas.</p>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => handleRestore('reset_stage')}
+                className={`w-full p-3 rounded-xl border text-left hover:border-amber-500/50 cursor-pointer ${cardBg}`}
+              >
+                <p className="text-xs font-semibold">Mover todos os leads para Contato Inicial</p>
+                <p className={`text-[11px] ${muted}`}>Reativa o funil e coloca todos os leads na 1ª coluna.</p>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => handleRestore('clone_clean')}
+                className={`w-full p-3 rounded-xl border text-left hover:border-amber-500/50 cursor-pointer ${cardBg}`}
+              >
+                <p className="text-xs font-semibold text-amber-400">Começar do zero (criar cópia limpa)</p>
+                <p className={`text-[11px] ${muted}`}>Cria uma cópia ativa sem leads e mantém este funil arquivado como histórico.</p>
+              </button>
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setRestoreFunnel(null)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${cardBg} cursor-pointer`}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

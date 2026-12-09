@@ -17,8 +17,9 @@ import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
 import AgentAgencyView from './components/AgentAgencyView';
 import TasksCenterView from './components/TasksCenterView';
+import CatalogSalesView from './components/CatalogSalesView';
+import GlobalSearchModal from './components/GlobalSearchModal';
 import SubscriptionsView from './components/SubscriptionsView';
-import Crm2Hub from './components/crm2/Crm2Hub';
 import CreateEmployeeModal from './components/CreateEmployeeModal';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import ForceChangePasswordModal from './components/ForceChangePasswordModal';
@@ -78,12 +79,39 @@ function CRMContent() {
     } catch (_) {}
   }, [user, API_BASE_URL, getAuthHeaders]);
 
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('athena_crm_sidebar_collapsed') === '1');
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [taskSummary, setTaskSummary] = useState({});
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('athena_crm_sidebar_collapsed', next ? '1' : '0');
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     loadSubscriptionNotifications();
+    fetch(`${API_BASE_URL}/crm/tasks/summary`, { headers: getAuthHeaders() })
+      .then((r) => r.json())
+      .then((j) => { if (j.success && j.data) setTaskSummary(j.data); })
+      .catch(() => {});
     const timer = setInterval(loadSubscriptionNotifications, 60000);
     return () => clearInterval(timer);
-  }, [user, loadSubscriptionNotifications]);
+  }, [user, loadSubscriptionNotifications, API_BASE_URL, getAuthHeaders]);
 
   const handleDismissSubNotification = async (notifId) => {
     setSubNotifications((prev) => prev.filter((n) => n.id !== notifId));
@@ -458,13 +486,8 @@ function CRMContent() {
       else if (targetStageId === 'stg_exp_4') radarStatus = 'Negociação';
       else if (targetStageId === 'stg_exp_5') radarStatus = 'Cliente Athena';
 
-      try {
-        const stored = localStorage.getItem('athena_edicoes_v3');
-        const edicoes = stored ? JSON.parse(stored) : {};
-        if (!edicoes[workshopId]) edicoes[workshopId] = {};
-        edicoes[workshopId].st = radarStatus;
-        localStorage.setItem('athena_edicoes_v3', JSON.stringify(edicoes));
-      } catch (_) {}
+      // preserva a marcação de cliente (cli) ao mudar o status da visita
+      saveOfflineWorkshopStatus(workshopId, { status: radarStatus });
 
       document.querySelectorAll('iframe').forEach(ifr => {
         try {
@@ -512,17 +535,8 @@ function CRMContent() {
       if (match) workshopId = match[1];
 
       // Atualiza localStorage compartilhado entre CRM e radar.html
-      try {
-        const stored = localStorage.getItem('athena_edicoes_v3');
-        const edicoes = stored ? JSON.parse(stored) : {};
-        if (workshopId) {
-          if (!edicoes[workshopId]) edicoes[workshopId] = {};
-          edicoes[workshopId].st = radarStatus;
-        }
-        localStorage.setItem('athena_edicoes_v3', JSON.stringify(edicoes));
-      } catch (e) {
-        console.error('Erro ao sincronizar localStorage com radar:', e);
-      }
+      // Atualiza o armazenamento compartilhado com o radar.html preservando a marcação de cliente
+      if (workshopId) saveOfflineWorkshopStatus(workshopId, { status: radarStatus });
 
       // Envia notificação em tempo real caso o iframe do radar esteja montado
       const iframes = document.querySelectorAll('iframe');
@@ -542,10 +556,21 @@ function CRMContent() {
     try {
       const res = await fetch(`${API_BASE_URL}/crm/leads/${leadId}/stage`, {
         method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ stageId: targetStageId })
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          stageId: targetStageId,
+          reason: extraLead?.loss_reason || undefined,
+          orderMode: extraLead?.won_order_mode || undefined,
+          orderRef: extraLead?.won_order_ref || undefined,
+          orderAmount: extraLead?.won_order_amount || undefined,
+          orderSupplier: extraLead?.won_order_supplier || undefined,
+          orderProduct: extraLead?.won_order_product || undefined,
+          needsInstallation: extraLead?.won_needs_installation || undefined,
+        })
       });
       if (!res.ok) {
+        const errJ = await res.json().catch(() => ({}));
+        if (errJ?.error) showNotification(errJ.error, 'error');
         loadLeads(activeFunnelId);
       }
     } catch (err) {
@@ -633,6 +658,11 @@ function CRMContent() {
     if (currentPath.startsWith('/crm2')) return 'CRM 2.0 · Pós-vendas & Relacionamento';
     if (currentPath === '/radar') return 'Radar de Expansão DF';
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
+    if (currentPath === '/tarefas') return 'Central de Tarefas & Pós-Venda';
+    if (currentPath === '/produtos') return 'Produtos & Vendas';
+    if (currentPath === '/equipamentos') return 'Equipamentos & Valores';
+    if (currentPath === '/agenda') return 'Agenda Comercial';
+    if (currentPath.startsWith('/clientes')) return 'Clientes';
     if (currentPath === '/agentes') return 'Agência de Agentes IA';
     if (currentPath.startsWith('/assinaturas')) return 'Assinaturas & Manutenção';
     if (currentPath === '/configuracoes') return 'Minha Conta & Segurança';
@@ -642,9 +672,23 @@ function CRMContent() {
   };
 
   return (
-    <div className={`h-screen max-h-screen flex flex-col transition-colors overflow-hidden font-sans ${
+    <div className={`h-screen max-h-screen flex transition-colors overflow-hidden font-sans ${
       isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
     }`}>
+      {/* Sidebar Fixa Colapsável (Desktop) */}
+      <SidebarDrawer
+        variant="rail"
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapsed}
+        currentRoute={currentPath}
+        onNavigate={navigateTo}
+        onOpenAccountSettings={() => setIsAccountSettingsOpen(true)}
+        crmPermissions={crmPermissions}
+        taskSummary={taskSummary}
+        funnels={funnels}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
       {/* Toast Notification */}
       {notification && (
         <div className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold border transition-all animate-in fade-in slide-in-from-top-4 ${
@@ -667,10 +711,11 @@ function CRMContent() {
         onNavigate={navigateTo}
         onDismissNotification={handleDismissSubNotification}
         onBack={
+          // Voltar só onde leva a algo útil (o menu lateral já leva ao Início)
           currentPath.startsWith('/funil') && activeFunnelId
             ? () => navigateTo('/funil')
-            : currentPath !== '/'
-            ? () => navigateTo('/')
+            : currentPath.split('/').filter(Boolean).length > 1
+            ? () => navigateTo('/' + currentPath.split('/').filter(Boolean)[0])
             : null
         }
       />
@@ -683,6 +728,8 @@ function CRMContent() {
         onNavigate={navigateTo}
         onOpenAccountSettings={() => setIsAccountSettingsOpen(true)}
         crmPermissions={crmPermissions}
+        taskSummary={taskSummary}
+        funnels={funnels}
       />
 
       {/* Roteador Visual Principal com Altura Fixada (Sem rolagem vertical da página inteira) */}
@@ -700,7 +747,7 @@ function CRMContent() {
             onConvertWorkshopToLead={handleConvertWorkshopToLead}
           />
         ) : currentPath.startsWith('/crm2') ? (
-          <Crm2Hub currentPath={currentPath} onNavigate={navigateTo} crmPermissions={crmPermissions} />
+          <TasksCenterView />
         ) : currentPath.startsWith('/clientes') ? (
           <CustomersView />
         ) : currentPath === '/equipamentos' ? (
@@ -715,6 +762,8 @@ function CRMContent() {
           <AgendaView onNavigate={navigateTo} />
         ) : currentPath === '/tarefas' ? (
           <TasksCenterView />
+        ) : currentPath === '/produtos' ? (
+          <CatalogSalesView />
         ) : currentPath === '/equipe' ? (
           <TeamManagementView
             onOpenCreateModal={() => setIsCreateEmployeeOpen(true)}
@@ -881,6 +930,13 @@ function CRMContent() {
           )}
         </div>
       )}
+      <GlobalSearchModal
+        isOpen={globalSearchOpen}
+        onClose={() => setGlobalSearchOpen(false)}
+        onNavigate={navigateTo}
+        onSelectCustomer={() => navigateTo('/clientes')}
+      />
+      </div>
     </div>
   );
 }

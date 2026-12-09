@@ -4,9 +4,6 @@ import { useTheme } from '../context/ThemeContext';
 import { 
   Menu, 
   ShieldCheck, 
-  Sun, 
-  Moon, 
-  LogOut,
   ChevronLeft,
   Settings,
   Bell,
@@ -24,8 +21,8 @@ export default function Topbar({
   onNavigate,
   onDismissNotification
 }) {
-  const { user, logout } = useAuth();
-  const { toggleTheme, isDark } = useTheme();
+  const { user } = useAuth();
+  const { isDark } = useTheme();
   const [notifOpen, setNotifOpen] = useState(false);
   const notifRef = useRef(null);
 
@@ -48,12 +45,13 @@ export default function Topbar({
         <button
           type="button"
           onClick={onOpenMenu}
-          className={`p-2.5 rounded-xl transition cursor-pointer border flex items-center justify-center ${
+          aria-label="Abrir menu"
+          className={`lg:hidden min-w-11 min-h-11 rounded-xl transition cursor-pointer border flex items-center justify-center ${
             isDark 
               ? 'bg-slate-950 text-slate-300 hover:text-white border-slate-800 hover:bg-slate-800' 
               : 'bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-200'
           }`}
-          title="Abrir Menu Lateral"
+          title="Abrir menu"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -62,7 +60,8 @@ export default function Topbar({
           <button
             type="button"
             onClick={onBack}
-            className={`p-2 rounded-xl transition cursor-pointer text-xs font-bold flex items-center gap-1 border ${
+            aria-label="Voltar"
+            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 p-2 rounded-xl transition cursor-pointer text-xs font-bold flex items-center justify-center gap-1 border ${
               isDark 
                 ? 'bg-slate-950 text-slate-300 hover:text-amber-400 border-slate-800' 
                 : 'bg-slate-100 text-slate-700 hover:text-amber-700 border-slate-200'
@@ -75,11 +74,11 @@ export default function Topbar({
         )}
 
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-slate-900 border border-amber-500/30 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+          <div className="hidden sm:flex lg:hidden w-8 h-8 rounded-xl bg-slate-900 border border-amber-500/30 items-center justify-center shrink-0 overflow-hidden">
             <img src="/logo.jpg" alt="Athena Logo" className="w-full h-full object-cover" />
           </div>
-          <div className="truncate">
-            <div className="flex items-center gap-1.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span className={`font-black text-sm tracking-tight truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {pageTitle || 'Athena Interno'}
               </span>
@@ -97,7 +96,8 @@ export default function Topbar({
           <button
             type="button"
             onClick={() => setNotifOpen((v) => !v)}
-            className={`relative p-2 rounded-xl transition cursor-pointer border flex items-center justify-center ${
+            aria-label={`Alertas de visitas técnicas${notifications.length ? ` (${notifications.length})` : ''}`}
+            className={`relative min-w-11 min-h-11 lg:min-w-9 lg:min-h-9 rounded-xl transition cursor-pointer border flex items-center justify-center ${
               isDark
                 ? 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
@@ -113,7 +113,7 @@ export default function Topbar({
           </button>
 
           {notifOpen && (
-            <div className={`absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border shadow-2xl z-50 overflow-hidden ${
+            <div className={`absolute right-0 mt-2 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border shadow-2xl z-50 overflow-hidden ${
               isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
             }`}>
               <div className={`px-4 py-3 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
@@ -163,31 +163,17 @@ export default function Topbar({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className={`p-2 rounded-xl transition cursor-pointer border flex items-center justify-center ${
-            isDark 
-              ? 'bg-slate-950 text-amber-400 border-slate-800 hover:bg-slate-800' 
-              : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
-          }`}
-          title={isDark ? "Mudar para Tema Claro" : "Mudar para Tema Escuro"}
-        >
-          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
-
-        <div className={`h-4 w-px hidden sm:block ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />
-
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onOpenAccountSettings}
-            className={`flex items-center gap-2 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border transition cursor-pointer text-left ${
+            aria-label="Minha conta e senha"
+            className={`flex items-center justify-center gap-2 min-w-11 min-h-11 lg:min-h-9 sm:px-2.5 rounded-xl border transition cursor-pointer text-left ${
               isDark 
                 ? 'bg-slate-950 hover:bg-slate-800 border-slate-800 text-slate-200' 
                 : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
             }`}
-            title="Minha Conta & Alterar Senha"
+            title="Minha conta e senha"
           >
             <div className="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center font-black text-[10px] shrink-0 border border-amber-500/30">
               {(user?.name || 'A')[0].toUpperCase()}
@@ -196,24 +182,12 @@ export default function Topbar({
               <div className={`text-xs font-bold truncate max-w-[120px] ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {user?.name || 'Membro da Equipe'}
               </div>
-              <div className="text-[9px] text-amber-500 font-mono font-semibold uppercase leading-tight">
-                {user?.role || 'Staff'} • Ajustes
+              <div className="text-[10px] text-slate-500 font-medium leading-tight">
+                Conta e senha
               </div>
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={logout}
-            className={`p-2 rounded-xl transition cursor-pointer ${
-              isDark 
-                ? 'bg-slate-950 text-slate-400 hover:text-red-400 hover:bg-red-500/10 border border-slate-800' 
-                : 'bg-slate-100 text-slate-500 hover:text-red-600 hover:bg-red-50 border border-slate-200'
-            }`}
-            title="Sair do sistema"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
         </div>
       </div>
     </header>

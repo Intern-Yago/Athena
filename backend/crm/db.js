@@ -107,6 +107,21 @@ async function initCrmSchema() {
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS document VARCHAR(40);
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS phone2 VARCHAR(40);
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS negotiated_price NUMERIC(12, 2) DEFAULT 0;
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS lost_reason TEXT;
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS source_order_id VARCHAR(64);
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS closed_at TIMESTAMP WITH TIME ZONE;
+
+      CREATE TABLE IF NOT EXISTS crm_stage_transitions (
+        id BIGSERIAL PRIMARY KEY,
+        lead_id VARCHAR(64) NOT NULL,
+        funnel_id VARCHAR(64),
+        from_stage_id VARCHAR(64),
+        to_stage_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(100),
+        reason TEXT,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      DO $$ BEGIN CREATE INDEX IF NOT EXISTS idx_crm_stage_transitions_lead ON crm_stage_transitions (lead_id, created_at); EXCEPTION WHEN undefined_column THEN NULL; END $$; -- tabela também existe no formato do CRM 2.0
     `);
 
     // 4. Histórico e Atividades dos Leads
@@ -337,6 +352,8 @@ async function initCrmSchema() {
       ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS subscription_id VARCHAR(64);
       ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS technician_id VARCHAR(64);
       ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS technician_name VARCHAR(150);
+      ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS lead_id VARCHAR(64);
+      ALTER TABLE crm_appointments ADD COLUMN IF NOT EXISTS workshop_id VARCHAR(64);
       CREATE INDEX IF NOT EXISTS idx_crm_appointments_source ON crm_appointments(source, subscription_id);
       CREATE INDEX IF NOT EXISTS idx_crm_appointments_tech ON crm_appointments(technician_id, start_time);
     `);
@@ -533,6 +550,20 @@ async function initCrmSchema() {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS crm_audit_logs (
+        id VARCHAR(64) PRIMARY KEY,
+        actor_id VARCHAR(64),
+        actor_name VARCHAR(120),
+        actor_email VARCHAR(160),
+        actor_role VARCHAR(40),
+        action VARCHAR(64) NOT NULL,
+        target_id VARCHAR(64),
+        target_name VARCHAR(160),
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_audit_logs_created ON crm_audit_logs(created_at DESC);
+
       -- =========================================================================
       -- ATHENA CRM 2.0 — MIGRAÇÕES ADITIVAS (PEDIDOS, ABC/RFV, TAREFAS, RÉGUA)
       -- =========================================================================
@@ -553,6 +584,9 @@ async function initCrmSchema() {
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS acquisition_origin VARCHAR(40) DEFAULT 'em_analise';
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS acquisition_origin_detail TEXT;
       ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS acquisition_origin_source VARCHAR(30) DEFAULT 'auto';
+
+      ALTER TABLE crm_funnels ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT false;
+      ALTER TABLE crm_funnels ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;
 
       ALTER TABLE crm_kommo_analyzed_talks ADD COLUMN IF NOT EXISTS operator_note TEXT;
       ALTER TABLE crm_kommo_analyzed_talks ADD COLUMN IF NOT EXISTS detected_origin VARCHAR(40);
@@ -592,8 +626,18 @@ async function initCrmSchema() {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
-      CREATE INDEX IF NOT EXISTS idx_crm_orders_customer ON crm_orders(customer_id, order_date DESC);
-      CREATE INDEX IF NOT EXISTS idx_crm_orders_origin ON crm_orders(origin, status);
+      -- crm_orders do CRM 2.0 (migrations/crm2) usa ordered_at/source: só indexa colunas do formato antigo se existirem
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'crm_orders' AND column_name = 'order_date') THEN
+          CREATE INDEX IF NOT EXISTS idx_crm_orders_customer ON crm_orders(customer_id, order_date DESC);
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'crm_orders' AND column_name = 'origin') THEN
+          CREATE INDEX IF NOT EXISTS idx_crm_orders_origin ON crm_orders(origin, status);
+        END IF;
+      END $$;
+      ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS reconecta_paused_until DATE;
+      ALTER TABLE crm_orders ADD COLUMN IF NOT EXISTS needs_installation BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE crm_orders ADD COLUMN IF NOT EXISTS installation_status VARCHAR(40) NOT NULL DEFAULT 'nao_aplicavel';
 
       CREATE TABLE IF NOT EXISTS crm_order_items (
         id VARCHAR(64) PRIMARY KEY,
@@ -668,8 +712,34 @@ async function initCrmSchema() {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
-      CREATE INDEX IF NOT EXISTS idx_crm_tasks_due ON crm_tasks(status, due_date, assigned_to);
-      CREATE INDEX IF NOT EXISTS idx_crm_tasks_customer ON crm_tasks(customer_id);
+      DO $$ BEGIN CREATE INDEX IF NOT EXISTS idx_crm_tasks_due ON crm_tasks(status, due_date, assigned_to); EXCEPTION WHEN undefined_column THEN NULL; END $$; -- tabela também existe no formato do CRM 2.0
+      DO $$ BEGIN CREATE INDEX IF NOT EXISTS idx_crm_tasks_customer ON crm_tasks(customer_id); EXCEPTION WHEN undefined_column THEN NULL; END $$; -- tabela também existe no formato do CRM 2.0
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS assigned_sector VARCHAR(60);
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS sector_ticket_id VARCHAR(64);
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS template_version INTEGER;
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS sent_at TIMESTAMP WITH TIME ZONE;
+
+      CREATE TABLE IF NOT EXISTS crm_sector_tickets (
+        id VARCHAR(64) PRIMARY KEY,
+        sector VARCHAR(60) NOT NULL DEFAULT 'assistencia_montagem',
+        ticket_type VARCHAR(40) NOT NULL DEFAULT 'instalacao_montagem',
+        customer_id VARCHAR(64) NOT NULL REFERENCES crm_customers(id) ON DELETE CASCADE,
+        order_id VARCHAR(64) REFERENCES crm_orders(id) ON DELETE CASCADE,
+        task_id VARCHAR(64) REFERENCES crm_tasks(id) ON DELETE SET NULL,
+        equipment_summary TEXT,
+        status VARCHAR(40) NOT NULL DEFAULT 'aguardando_agendamento',
+        assignment_mode VARCHAR(30) NOT NULL DEFAULT 'auto_unico_setor',
+        assigned_to VARCHAR(120),
+        assigned_name VARCHAR(120),
+        distributed_by VARCHAR(120),
+        scheduled_for DATE,
+        completed_at TIMESTAMP WITH TIME ZONE,
+        notes TEXT,
+        dedup_key VARCHAR(180) UNIQUE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_sector_tickets_queue ON crm_sector_tickets(sector, status, scheduled_for);
 
       CREATE TABLE IF NOT EXISTS crm_interactions (
         id VARCHAR(64) PRIMARY KEY,
@@ -686,7 +756,7 @@ async function initCrmSchema() {
         resolution TEXT,
         occurred_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
-      CREATE INDEX IF NOT EXISTS idx_crm_interactions_customer ON crm_interactions(customer_id, occurred_at DESC);
+      DO $$ BEGIN CREATE INDEX IF NOT EXISTS idx_crm_interactions_customer ON crm_interactions(customer_id, occurred_at DESC); EXCEPTION WHEN undefined_column THEN NULL; END $$; -- tabela também existe no formato do CRM 2.0
     `);
 
     // Semente inicial de planos padrão configuráveis (sem criar clientes fictícios em produção)
@@ -712,7 +782,7 @@ async function initCrmSchema() {
       'subscription_notes', 'subscription_documents', 'subscription_notifications',
       'subscription_audit_logs', 'crm_user_permissions', 'crm_role_permissions',
       'crm_import_batches', 'crm_orders', 'crm_order_items', 'crm_opportunities',
-      'crm_message_templates', 'crm_tasks', 'crm_interactions'
+      'crm_message_templates', 'crm_tasks', 'crm_interactions', 'crm_sector_tickets'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');
@@ -834,9 +904,32 @@ async function pingSupabaseHeartbeat() {
 const heartbeatInterval = setInterval(pingSupabaseHeartbeat, 4 * 60 * 60 * 1000);
 if (heartbeatInterval.unref) heartbeatInterval.unref();
 
+async function recordAuditLog({ actor = {}, action, targetId = null, targetName = null, details = {} } = {}) {
+  if (!crmPool || !action) return;
+  try {
+    const id = `aud_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    await crmPool.query(
+      `INSERT INTO crm_audit_logs (id, actor_id, actor_name, actor_email, actor_role, action, target_id, target_name, details, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,NOW())`,
+      [
+        id,
+        actor.id || null,
+        actor.name || actor.email || 'Sistema',
+        actor.email || null,
+        actor.role || null,
+        action,
+        targetId,
+        targetName,
+        JSON.stringify(details || {}),
+      ]
+    );
+  } catch (_) {}
+}
+
 module.exports = {
   crmPool,
   isCrmDbAvailable,
   initCrmSchema,
-  pingSupabaseHeartbeat
+  pingSupabaseHeartbeat,
+  recordAuditLog,
 };

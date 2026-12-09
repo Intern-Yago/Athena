@@ -45,6 +45,10 @@ function getSubscriptionPermissions(role, overrides = {}, roleDefaults = null) {
     canAccessTechnical: isAdmin || isTech,
     canScheduleVisits: isAdmin || isTech || isCommercial,
     canAccessAI: r === 'admin',
+    // CRM 2.0 (Plano Diretor): central de tarefas, ficha de compras, Reconecta e indicadores.
+    canUseCrm2: isAdmin || isAdminFin || isCommercial,
+    canManageCrm2Config: r === 'admin',
+    canImportCrm2: r === 'admin',
   };
 
   if (roleDefaults && typeof roleDefaults === 'object') {

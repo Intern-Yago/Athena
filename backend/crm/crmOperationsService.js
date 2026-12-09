@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { crmPool } = require('./db');
+const { crmPool, recordAuditLog } = require('./db');
 
 const NATHALIA_EMAIL = 'admathenas2026@gmail.com';
 const NATHALIA_NAME = 'Nathália (Pós-Venda)';
@@ -9,11 +9,47 @@ const DEFAULT_TEMPLATES = [
   {
     code: 'regua_24h',
     category: 'regua',
-    title: 'Régua 24h — Confirmação de Entrega e Boas-Vindas',
+    title: 'Régua 24h — Agradecimento e Apresentação Pós-Vendas',
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 1,
-    body: 'Olá {{nome}}, tudo bem? Aqui é a Nathália do Pós-Venda da Athena Soluções Automotivas! Passando para confirmar se o seu pedido chegou tudo certinho e se precisa de alguma ajuda inicial na instalação ou uso.',
+    body: 'Olá {{nome}}, tudo bem? Aqui é a Nathália do Pós-Venda da Athena Soluções Automotivas! Estou passando para agradecer pela sua compra e apresentar nosso canal administrativo e pós-vendas ({{telefone_posvenda}}). Para novos orçamentos, conte com {{nome_comercial}} neste comercial. Sempre que precisar, conte com nossa equipe!',
+  },
+  {
+    code: 'regua_3d',
+    category: 'regua',
+    title: 'Régua 3d — Acompanhamento da Entrega',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 3,
+    body: 'Olá, {{nome}}! Tudo bem? Aqui é a Nathalia, da Athena Soluções. Estou passando para confirmar se recebeu seu {{produto}} e se está tudo certinho com a entrega. Precisando de alguma coisa, estou à disposição!',
+  },
+  {
+    code: 'regua_instalacao',
+    category: 'regua',
+    title: 'Pós-Instalação (+1d) — Funcionamento do Equipamento',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 1,
+    body: 'Olá, {{nome}}! Tudo certo? Estou passando para acompanhar a instalação do seu {{produto}}. Já conseguiu colocá-lo em funcionamento? Está tudo conforme esperado? Conte com a Athena Soluções!',
+  },
+  {
+    code: 'regua_entrega7',
+    category: 'regua',
+    title: '7 dias pós-entrega — Satisfação',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 7,
+    body: 'Olá, {{nome}}! Tudo bem por aí? Já conseguiu colocar seu {{produto}} para trabalhar? Queremos saber como está sendo sua experiência e se existe alguma dúvida em que possamos ajudar.',
+  },
+  {
+    code: 'regua_entrega15',
+    category: 'regua',
+    title: '15 dias pós-entrega — Avaliação (0 a 10) e Indicação',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 15,
+    body: 'Olá, {{nome}}! Tudo bem? De 0 a 10, qual nota você daria para sua experiência de compra com a Athena Soluções? Se conhecer algum amigo dono de oficina precisando de ferramentas e equipamentos, ficaremos felizes com sua indicação!',
   },
   {
     code: 'regua_7d',
@@ -34,6 +70,15 @@ const DEFAULT_TEMPLATES = [
     body: 'Olá {{nome}}! Completou 30 dias da sua compra na Athena. De 0 a 10, como você avalia o equipamento/produto e nosso atendimento? Aproveito para perguntar se há alguma outra demanda na oficina este mês.',
   },
   {
+    code: 'regua_45d',
+    category: 'regua',
+    title: 'Régua 45d — Mapeamento de Necessidades Futuras',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 45,
+    body: 'Olá, {{nome}}! Tudo bem? Estamos levantando as necessidades dos nossos clientes para buscar melhores condições junto aos fornecedores. Existe alguma ferramenta ou equipamento que você planeja adquirir nos próximos meses?',
+  },
+  {
     code: 'regua_60d',
     category: 'regua',
     title: 'Régua 60d — Manutenção Preventiva e Reposição',
@@ -50,6 +95,15 @@ const DEFAULT_TEMPLATES = [
     default_owner: 'nathalia',
     trigger_days: 90,
     body: 'Olá {{nome}}, tudo bem? Faz 3 meses desde o último pedido aqui na Athena! Chegaram novidades e condições especiais para clientes parceiros. Posso te mandar o que temos de destaque para a sua oficina?',
+  },
+  {
+    code: 'regua_120d',
+    category: 'regua',
+    title: 'Régua 120d — Reativação de Cliente Inativo',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 120,
+    body: 'Olá, {{nome}}! Tudo bem? Faz um tempinho que não conversamos! Aqui é a Nathalia, da Athena Soluções. Tem algum produto, ferramenta ou equipamento que esteja procurando atualmente para a oficina?',
   },
   {
     code: 'regua_180d',
@@ -70,7 +124,61 @@ const DEFAULT_TEMPLATES = [
     body: 'Olá {{nome}}, tudo bem? Hoje completa 1 ano da sua compra com a Athena Soluções Automotivas! Queremos agradecer pela parceria e oferecer uma revisão/condição exclusiva de cliente fiel para o próximo investimento da sua oficina.',
   },
 
-  // 8-12: Operação Reconecta
+  // Operação Reconecta (Faixas de Recência A..E + Athena Evoluiu — Plano Diretor Seções 07 e 13)
+  {
+    code: 'reconecta_a',
+    category: 'reconecta',
+    title: 'Reconexão A — até 30 dias',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 30,
+    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Gostaria de saber como está sendo sua experiência com os equipamentos adquiridos conosco. Está tudo funcionando conforme esperado? Meu contato direto de pós-vendas é {{telefone_posvenda}}. Conte com a gente!',
+  },
+  {
+    code: 'reconecta_b',
+    category: 'reconecta',
+    title: 'Reconexão B — 31 a 90 dias',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 60,
+    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Os equipamentos estão atendendo bem às suas necessidades? Existe alguma ferramenta que esteja fazendo falta no dia a dia? Meu contato de pós-vendas é {{telefone_posvenda}}.',
+  },
+  {
+    code: 'reconecta_c',
+    category: 'reconecta',
+    title: 'Reconexão C — 91 a 180 dias',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 120,
+    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Existe algum equipamento que planeja comprar nos próximos meses? Estamos mapeando necessidades para buscar oportunidades. Meu contato é {{telefone_posvenda}}.',
+  },
+  {
+    code: 'reconecta_d',
+    category: 'reconecta',
+    title: 'Reconexão D — 181 a 365 dias',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 240,
+    body: 'Olá, {{nome}}! Faz um tempinho que não conversamos. Aqui é a Nathalia, da Athena Soluções. Como estão as coisas por aí? Tem algum equipamento ou ferramenta de que esteja precisando atualmente? Meu contato direto é {{telefone_posvenda}}.',
+  },
+  {
+    code: 'reconecta_e',
+    category: 'reconecta',
+    title: 'Reconexão E — mais de 365 dias / estratégicos',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 365,
+    body: 'Oi, {{nome}}! Quanto tempo! Estava revisando o histórico da Athena e lembrei de você. Como estão os equipamentos que adquiriu conosco? Tem algum projeto ou ferramenta nos seus planos? Aproveito para apresentar a Nathalia, responsável pelo pós-vendas: {{telefone_posvenda}}. Conte comigo!',
+  },
+  {
+    code: 'reconecta_evoluiu',
+    category: 'reconecta',
+    title: 'Athena Evoluiu — exclusivos da Representação (EAATA/Mahovi)',
+    channel: 'whatsapp',
+    default_owner: 'nathalia',
+    trigger_days: 90,
+    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Hoje contamos também com distribuição própria de ferramentas e equipamentos automotivos em Brasília. Como está sua experiência com os equipamentos adquiridos conosco? Existe alguma ferramenta de que esteja precisando? Meu contato direto é {{telefone_posvenda}}.',
+  },
   {
     code: 'reconecta_p0',
     category: 'reconecta',
@@ -183,20 +291,121 @@ const DEFAULT_TEMPLATES = [
     trigger_days: null,
     body: 'Olá {{nome}}! Aqui é da Assistência Técnica da Athena. A Nathália abriu seu chamado conosco — pode me enviar um vídeo curto ou foto do equipamento para agilizar o diagnóstico?',
   },
+  // 20-28: Templates Oficiais de Resposta para Avaliações no Google (docs/TEMPLATES_RESPOSTAS_AVALIACOES_GOOGLE.md)
+  {
+    code: 'gbp_5_atendimento',
+    category: 'avaliacao_google',
+    title: '5 Estrelas — Modelo 1: Atendimento',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Muito obrigado pela avaliação e pela confiança na Athena Consultoria! Ficamos felizes em saber que nosso atendimento fez a diferença. Trabalhamos diariamente para oferecer as melhores soluções em equipamentos automotivos, sempre com atenção e suporte aos nossos clientes. Conte conosco e volte sempre!',
+  },
+  {
+    code: 'gbp_5_equipamentos',
+    category: 'avaliacao_google',
+    title: '5 Estrelas — Modelo 2: Compra de Equipamentos',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Agradecemos por escolher a Athena Consultoria! É uma satisfação fazer parte do crescimento da sua oficina. Nosso compromisso é oferecer equipamentos automotivos de qualidade, assistência técnica e um pós-venda próximo de cada cliente. Estamos à disposição sempre que precisar!',
+  },
+  {
+    code: 'gbp_5_assistencia',
+    category: 'avaliacao_google',
+    title: '5 Estrelas — Modelo 3: Assistência Técnica',
+    channel: 'google',
+    default_owner: 'assistencia',
+    trigger_days: null,
+    body: 'Muito obrigado pelo reconhecimento! Nossa prioridade é garantir que você tenha todo o suporte necessário para aproveitar ao máximo seus equipamentos automotivos. Conte sempre com nossa assistência técnica e equipe. Será um prazer atendê-lo novamente!',
+  },
+  {
+    code: 'gbp_34_parcial',
+    category: 'avaliacao_google',
+    title: '3 a 4 Estrelas — Modelo 1: Experiência Parcialmente Satisfatória',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Obrigado por compartilhar sua experiência com a Athena Consultoria! Estamos sempre buscando melhorar nosso atendimento e nossas soluções em equipamentos automotivos. Gostaríamos de entender melhor como podemos tornar sua próxima experiência ainda melhor. Conte conosco!',
+  },
+  {
+    code: 'gbp_34_suporte',
+    category: 'avaliacao_google',
+    title: '3 a 4 Estrelas — Modelo 2: Atendimento e Suporte',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Agradecemos sua avaliação! Nosso compromisso é oferecer atendimento humanizado, suporte técnico e acompanhamento dos equipamentos comercializados. Sentimos que sua experiência poderia ter sido melhor e estamos abertos a ouvir suas sugestões. Esperamos atendê-lo novamente!',
+  },
+  {
+    code: 'gbp_34_melhoria',
+    category: 'avaliacao_google',
+    title: '3 a 4 Estrelas — Modelo 3: Oportunidade de Melhoria',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Obrigado pela avaliação e pela oportunidade de melhorar! Na Athena Consultoria, valorizamos cada cliente e buscamos oferecer as melhores soluções para oficinas automotivas. Sua opinião é importante para aprimorarmos continuamente nossos serviços. Esperamos ter uma nova oportunidade de atendê-lo!',
+  },
+  {
+    code: 'gbp_12_geral',
+    category: 'avaliacao_google',
+    title: '1 a 2 Estrelas — Modelo 1: Insatisfação Geral',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Olá! Sentimos muito que sua experiência com a Athena Consultoria não tenha correspondido às suas expectativas. Nosso compromisso é oferecer atendimento humanizado, equipamentos automotivos e suporte de qualidade. Gostaríamos de entender melhor o ocorrido para buscar uma solução. Entre em contato conosco para conversarmos.',
+  },
+  {
+    code: 'gbp_12_tecnico',
+    category: 'avaliacao_google',
+    title: '1 a 2 Estrelas — Modelo 2: Problema Técnico',
+    channel: 'google',
+    default_owner: 'assistencia',
+    trigger_days: null,
+    body: 'Lamentamos pelo transtorno. Sabemos como a disponibilidade dos equipamentos automotivos é importante para o funcionamento de uma oficina. Nossa equipe está à disposição para entender o problema e verificar as possibilidades de assistência técnica. Queremos ajudar a encontrar uma solução adequada.',
+  },
+  {
+    code: 'gbp_12_atendimento',
+    category: 'avaliacao_google',
+    title: '1 a 2 Estrelas — Modelo 3: Insatisfação com Atendimento',
+    channel: 'google',
+    default_owner: 'nathalia',
+    trigger_days: null,
+    body: 'Agradecemos por compartilhar sua experiência e pedimos desculpas caso nosso atendimento não tenha sido satisfatório. A Athena Consultoria valoriza o relacionamento com seus clientes e leva cada manifestação a sério. Queremos compreender melhor a situação e trabalhar para resolver o ocorrido. Estamos à disposição para conversar.',
+  },
 ];
 
+// 12 passos oficiais da Régua Pós-Compra (Plano Diretor — Seção 06)
 const REGUA_MILESTONES = [
-  { days: 1, code: 'regua_24h', label: '24h Pós-Compra' },
-  { days: 7, code: 'regua_7d', label: '7 dias Pós-Compra' },
-  { days: 30, code: 'regua_30d', label: '30 dias (NPS)' },
-  { days: 60, code: 'regua_60d', label: '60 dias (Preventiva)' },
-  { days: 90, code: 'regua_90d', label: '90 dias (Trimestral)' },
-  { days: 180, code: 'regua_180d', label: '180 dias (Semestral)' },
-  { days: 365, code: 'regua_365d', label: '365 dias (Aniversário)' },
+  { days: 1,   code: 'regua_24h',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '24h Pós-Compra (Agradecimento)' },
+  { days: 3,   code: 'regua_3d',         anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '3 dias (Acompanhar Entrega)' },
+  { days: 1,   code: 'regua_instalacao', anchor: 'instalacao', isOffer: false, onlyIfInstallation: true,  label: 'Pós-Instalação (+1d)' },
+  { days: 7,   code: 'regua_entrega7',   anchor: 'entrega',    isOffer: false, onlyIfInstallation: false, label: '7 dias pós-entrega (Satisfação)' },
+  { days: 15,  code: 'regua_entrega15',  anchor: 'entrega',    isOffer: false, onlyIfInstallation: false, label: '15 dias pós-entrega (Avaliação/Indicação)' },
+  { days: 30,  code: 'regua_30d',        anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '30 dias (Complemento)' },
+  { days: 45,  code: 'regua_45d',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '45 dias (Mapear Necessidades)' },
+  { days: 60,  code: 'regua_60d',        anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '60 dias (Oportunidade / Preventiva)' },
+  { days: 90,  code: 'regua_90d',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '90 dias (Relacionamento / Visita)' },
+  { days: 120, code: 'regua_120d',       anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '120 dias (Reativação)' },
+  { days: 180, code: 'regua_180d',       anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '180 dias (Planejamento)' },
+  { days: 365, code: 'regua_365d',       anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '365 dias (Aniversário)' },
 ];
+
+const OPERATIONAL_REGUA_CODES = new Set(['regua_24h', 'regua_3d', 'regua_instalacao', 'regua_entrega7', 'regua_entrega15']);
+
+function findMissingTemplateVars(text) {
+  const str = String(text || '');
+  const matches = new Set();
+  for (const m of str.matchAll(/\{\{([a-z0-9_]+)\}\}|\[([a-z0-9_]+)\]/gi)) {
+    matches.add((m[1] || m[2]).toLowerCase());
+  }
+  return [...matches];
+}
 
 async function seedDefaultTemplates() {
   if (!crmPool) return { seeded: 0 };
+  await crmPool.query(`DELETE FROM crm_message_templates WHERE code IN ('avaliacao_google', 'avaliacao_google_dist', 'avaliacao_google_assistencia', 'avaliacao_google_lembrete')`).catch(() => {});
+  await crmPool.query(`UPDATE crm_message_templates SET is_active = false, updated_at = NOW() WHERE code IN ('regua_7d', 'reconecta_p1', 'reconecta_p2', 'reconecta_resgate_diretoria') AND is_active IS TRUE`).catch(() => {});
   let seeded = 0;
   for (const t of DEFAULT_TEMPLATES) {
     const id = `tpl_${t.code}`;
@@ -227,26 +436,408 @@ async function listTemplates({ category = '' } = {}) {
   return res.rows;
 }
 
+async function updateTemplateVersion(id, { title, body } = {}, actor = {}) {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  if (!String(body || '').trim()) throw new Error('O texto do roteiro não pode ficar vazio.');
+  const cur = await crmPool.query('SELECT * FROM crm_message_templates WHERE id = $1', [id]);
+  if (cur.rows.length === 0) throw new Error('Roteiro não encontrado.');
+  const prev = cur.rows[0];
+  const nextVersion = Number(prev.version || 1) + 1;
+  const res = await crmPool.query(
+    `UPDATE crm_message_templates
+     SET title = COALESCE(NULLIF($2, ''), title),
+         body = $3,
+         version = $4,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [id, String(title || '').trim(), String(body).trim(), nextVersion]
+  );
+  recordAuditLog({
+    actor,
+    action: 'template_version_updated',
+    targetId: id,
+    targetName: res.rows[0].title,
+    details: { code: prev.code, fromVersion: prev.version, toVersion: nextVersion },
+  });
+  return res.rows[0];
+}
+
 function renderTemplateBody(body, customer = {}) {
   const firstName = String(customer.name || customer.fantasy_name || 'parceiro').trim().split(/\s+/)[0];
-  return String(body || '')
+  let out = String(body || '')
     .replace(/\{\{nome\}\}/gi, firstName)
     .replace(/\{\{dias_sem_compra\}\}/gi, customer.rfv_r_days != null ? String(customer.rfv_r_days) : 'alguns')
     .replace(/\{\{curva\}\}/gi, customer.abc_class || 'A');
+  const cleanProduct = String(customer.product || '').trim();
+  if (cleanProduct) {
+    out = out.replace(/\{\{produto\}\}/gi, cleanProduct);
+  }
+  return out;
+}
+
+function getTaskOperationalGuidance(taskType = '', taskCategory = '') {
+  const t = String(taskType || '').toLowerCase();
+  const map = {
+    regua_24h: 'Apresente o canal de pós-vendas, valide {{telefone_posvenda}} e {{nome_comercial}} no texto e confirme ao cliente que acompanhará o pedido.',
+    regua_3d: 'Confira antes se o pedido já saiu ou foi entregue. Se o cliente confirmar recebimento, salve a Data Real de Entrega abaixo para liberar os passos +7d e +15d.',
+    confirmar_entrega: 'Tarefa interna (não envia WhatsApp automático): confirme com expedição/cliente a data real em que o produto chegou e preencha "Data Real de Entrega" abaixo.',
+    instalacao_montagem: 'Chamado do Setor Assistência & Montagem: defina a data da montagem com o cliente e, ao finalizar na oficina, conclua o chamado para liberar o pós-instalação (+1d).',
+    regua_instalacao: 'Disparado 1 dia após o técnico concluir a montagem/instalação. Confirme se o equipamento já está operando normalmente na oficina.',
+    regua_entrega7: '7 dias após a entrega confirmada: valide satisfação inicial e tire dúvidas de operação. Se houver qualquer falha, registre como Pendência (P0).',
+    regua_entrega15: '15 dias após a entrega: peça nota de 0 a 10 e solicite indicação de amigo dono de oficina.',
+    regua_30d: 'Passo comercial (30d): avalie satisfação e sonde reposição de insumos/ferramentas complementares.',
+    regua_45d: 'Mapeamento consultivo (45d): descubra próximos investimentos planejados pela oficina e, se houver interesse, use "Enviar p/ Funil".',
+    regua_60d: 'Passo comercial (60d): ofereça reposição de químicos/acessórios ou revisão preventiva.',
+    regua_90d: 'Relacionamento trimestral (90d): apresente novidades do portfólio para clientes ativos.',
+    regua_120d: 'Reativação (120d sem recompra): retome contato leve sondando demandas atuais da oficina.',
+    regua_180d: 'Planejamento semestral (180d): sonde expansão de serviços da oficina (diagnóstico, ar-condicionado, elevação, estética).',
+    regua_365d: 'Aniversário de 1 ano da compra: agradeça a parceria e ofereça condição de cliente fiel.',
+    pendencia_aberta: 'Prioridade Máxima P0: ofertas comerciais deste cliente estão bloqueadas até resolver o problema. Ao solucionar, clique em "Resolver Pendência".',
+    retorno_pendencia: 'Retorno obrigatório (+2 dias pós-solução): confirme com o cliente se o problema resolvido permanece 100% sanado.',
+    orcamento_peca_visita: 'Oportunidade gerada pelo técnico em visita preventiva: envie orçamento da peça/reparo apontado na descrição.',
+  };
+  if (map[t]) return map[t];
+  if (String(taskCategory || '').toLowerCase() === 'reconecta' || t.startsWith('reconecta')) {
+    return 'Operação Reconecta (lote máx. 5/dia útil): ao enviar no WhatsApp a tarefa fica em "Aguardando resposta". Se não responder em 7 dias, avança sozinha para 2ª tentativa ou pausa de 90d.';
+  }
+  return 'Revise o contexto das últimas compras do cliente antes do contato e registre o desfecho ao concluir.';
+}
+
+async function resolveCommercialOwner() {
+  try {
+    const mainDb = require('../services/db');
+    const r = await mainDb.query(
+      `SELECT name, email FROM users
+       WHERE COALESCE(role, '') <> 'cliente'
+         AND COALESCE(is_locked, false) = false
+         AND id NOT LIKE 'usr_test_%'
+         AND LOWER(COALESCE(email, '')) NOT LIKE 'teste.%'
+         AND (LOWER(name) LIKE '%lidiane%' OR role IN ('comercial', 'vendedor'))
+       ORDER BY CASE WHEN LOWER(name) LIKE '%lidiane%' THEN 0 ELSE 1 END ASC
+       LIMIT 1`
+    );
+    if (r.rows[0]?.email) {
+      return { email: String(r.rows[0].email).trim().toLowerCase(), name: r.rows[0].name || 'Lidiane — Comercial' };
+    }
+  } catch (_) {}
+  return { email: 'athena.consultoria.automotiva@gmail.com', name: 'Lidiane — Comercial' };
+}
+
+async function resolveSectorAssignee(sectorSlug = 'assistencia_montagem', { teamMembersOverride = null } = {}) {
+  let candidates = [];
+  if (Array.isArray(teamMembersOverride)) {
+    candidates = teamMembersOverride;
+  } else {
+    try {
+      const mainDb = require('../services/db');
+      const r = await mainDb.query(
+        `SELECT id, name, email, role
+         FROM users
+         WHERE COALESCE(role, '') <> 'cliente'
+           AND COALESCE(is_locked, false) = false
+           AND id NOT LIKE 'usr_test_%'
+           AND LOWER(COALESCE(email, '')) NOT LIKE 'teste.%'`
+      );
+      candidates = r.rows || [];
+    } catch (_) {
+      candidates = [];
+    }
+  }
+
+  const sectorMembers = candidates.filter((u) => {
+    const role = String(u.role || '').toLowerCase();
+    const nm = String(u.name || '').toLowerCase();
+    const em = String(u.email || '').toLowerCase();
+    if (sectorSlug === 'assistencia_montagem') {
+      return role === 'tecnico' || nm.includes('henrique') || em.includes('henrique');
+    }
+    return false;
+  });
+
+  if (sectorMembers.length === 1) {
+    return {
+      sector: sectorSlug,
+      assignment_mode: 'auto_unico_setor',
+      assigned_to: String(sectorMembers[0].email || '').trim().toLowerCase(),
+      assigned_name: sectorMembers[0].name || 'Henrique — Assistência e Montagem',
+      memberCount: 1,
+    };
+  }
+
+  if (sectorMembers.length === 0 && sectorSlug === 'assistencia_montagem') {
+    // Enquanto só existe o Henrique como responsável pelo setor (mesmo antes de criar login individual)
+    return {
+      sector: sectorSlug,
+      assignment_mode: 'auto_unico_setor',
+      assigned_to: 'henrique@athenaconsultoria.com.br',
+      assigned_name: 'Henrique (Assistência e Montagem)',
+      memberCount: 1,
+    };
+  }
+
+  // Futuro: 2+ técnicos ativos no setor -> cai na fila do setor para escolha ou distribuição pelo Henrique
+  return {
+    sector: sectorSlug,
+    assignment_mode: 'fila_setor',
+    assigned_to: null,
+    assigned_name: null,
+    memberCount: sectorMembers.length,
+  };
+}
+
+async function ensureOrderInstallationTicket(orderId, { equipmentSummary = '', notes = '', scheduledFor = null, actorName = 'Sistema CRM' } = {}) {
+  if (!crmPool || !orderId) return null;
+  const ordRes = await crmPool.query(
+    `SELECT o.*, c.name AS customer_name, c.phone AS customer_phone, c.city AS customer_city, c.state AS customer_state,
+            (SELECT STRING_AGG(product_name, ', ') FROM crm_order_items oi WHERE oi.order_id = o.id) AS items_summary
+     FROM crm_orders o
+     JOIN crm_customers c ON c.id = o.customer_id
+     WHERE o.id = $1`,
+    [orderId]
+  );
+  const ord = ordRes.rows[0];
+  if (!ord) throw new Error('Pedido não encontrado para gerar chamado de instalação.');
+
+  const eqText = String(equipmentSummary || ord.items_summary || ord.notes || `${ord.supplier || 'Equipamento'} — Pedido ${ord.external_id || ord.id}`).trim();
+  const assignee = await resolveSectorAssignee('assistencia_montagem');
+  const dedupTicket = `instalacao_montagem:${orderId}`;
+  const dedupTask = `task_instalacao_montagem:${orderId}`;
+  const ticketId = `stkt_${crypto.randomBytes(6).toString('hex')}`;
+  const taskId = `tsk_inst_${crypto.randomBytes(5).toString('hex')}`;
+  const dueStr = scheduledFor || ord.delivery_date
+    ? String(scheduledFor || ord.delivery_date).slice(0, 10)
+    : new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+
+  await crmPool.query(
+    `UPDATE crm_orders
+     SET needs_installation = true,
+         installation_status = CASE WHEN installation_date IS NOT NULL THEN 'concluida' ELSE 'aguardando_instalacao' END,
+         updated_at = NOW()
+     WHERE id = $1`,
+    [orderId]
+  );
+
+  const tRes = await crmPool.query(
+    `INSERT INTO crm_tasks (
+       id, customer_id, order_id, task_type, task_category, campaign, channel,
+       title, due_date, assigned_to, assigned_name, assigned_sector, priority, status, next_action, dedup_key
+     ) VALUES ($1,$2,$3,'instalacao_montagem','assistencia','Setor Assistência e Montagem','visita',$4,$5,$6,$7,'assistencia_montagem','P1','pendente',$8,$9)
+     ON CONFLICT (dedup_key) DO UPDATE SET
+       updated_at = NOW()
+     RETURNING *`,
+    [
+      taskId,
+      ord.customer_id,
+      orderId,
+      `Instalação / Montagem — ${ord.customer_name}`,
+      dueStr,
+      assignee.assigned_to,
+      assignee.assigned_name,
+      `Equipamento: ${eqText}${notes ? ` | Obs.: ${notes}` : ''}`,
+      dedupTask,
+    ]
+  );
+  const persistedTask = tRes.rows[0];
+
+  const stRes = await crmPool.query(
+    `INSERT INTO crm_sector_tickets (
+       id, sector, ticket_type, customer_id, order_id, task_id, equipment_summary,
+       status, assignment_mode, assigned_to, assigned_name, scheduled_for, notes, dedup_key
+     ) VALUES ($1,'assistencia_montagem','instalacao_montagem',$2,$3,$4,$5,'aguardando_agendamento',$6,$7,$8,$9,$10,$11)
+     ON CONFLICT (dedup_key) DO UPDATE SET
+       equipment_summary = COALESCE(NULLIF(EXCLUDED.equipment_summary, ''), crm_sector_tickets.equipment_summary),
+       scheduled_for = COALESCE(EXCLUDED.scheduled_for, crm_sector_tickets.scheduled_for),
+       updated_at = NOW()
+     RETURNING *`,
+    [
+      ticketId,
+      ord.customer_id,
+      orderId,
+      persistedTask.id,
+      eqText,
+      assignee.assignment_mode,
+      assignee.assigned_to,
+      assignee.assigned_name,
+      scheduledFor || null,
+      notes || null,
+      dedupTicket,
+    ]
+  );
+  const persistedTicket = stRes.rows[0];
+
+  if (persistedTask && persistedTicket && persistedTask.sector_ticket_id !== persistedTicket.id) {
+    await crmPool.query('UPDATE crm_tasks SET sector_ticket_id = $1 WHERE id = $2', [persistedTicket.id, persistedTask.id]).catch(() => {});
+  }
+
+  recordAuditLog({
+    actor: { name: actorName },
+    action: 'installation_sector_ticket_created',
+    targetId: persistedTicket.id,
+    targetName: `Instalação — ${ord.customer_name}`,
+    details: { orderId, sector: 'assistencia_montagem', assignment_mode: assignee.assignment_mode, assigned_to: assignee.assigned_to },
+  });
+
+  return { ticket: persistedTicket, task: persistedTask, assignee };
+}
+
+async function listSectorTickets({ sector = 'assistencia_montagem', status = 'open' } = {}) {
+  if (!crmPool) return [];
+  const params = [sector];
+  let statusClause = `AND st.status NOT IN ('concluido', 'cancelado')`;
+  if (status && status !== 'open' && status !== 'all') {
+    params.push(status);
+    statusClause = `AND st.status = $${params.length}`;
+  } else if (status === 'all') {
+    statusClause = '';
+  }
+  const res = await crmPool.query(
+    `SELECT st.*,
+            c.name AS customer_name, c.phone AS customer_phone, c.city AS customer_city, c.state AS customer_state, c.address AS customer_address,
+            o.supplier AS order_supplier, o.external_id AS order_external_id, o.order_date, o.delivery_date, o.installation_date
+     FROM crm_sector_tickets st
+     JOIN crm_customers c ON c.id = st.customer_id
+     LEFT JOIN crm_orders o ON o.id = st.order_id
+     WHERE st.sector = $1 ${statusClause}
+     ORDER BY
+       CASE WHEN st.scheduled_for IS NULL THEN 0 ELSE 1 END ASC,
+       st.scheduled_for ASC NULLS FIRST,
+       st.created_at ASC`,
+    params
+  );
+  return res.rows;
+}
+
+async function assignSectorTicket(ticketId, { assigned_to, assigned_name, scheduled_for, notes, claimOnly = false } = {}, actorName = 'Henrique') {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  const fields = [];
+  const params = [];
+  if (assigned_to !== undefined) {
+    params.push(assigned_to ? String(assigned_to).trim().toLowerCase() : null);
+    fields.push(`assigned_to = $${params.length}`);
+    params.push(actorName);
+    fields.push(`distributed_by = $${params.length}`);
+  }
+  if (assigned_name !== undefined) {
+    params.push(assigned_name || null);
+    fields.push(`assigned_name = $${params.length}`);
+  }
+  if (scheduled_for !== undefined) {
+    params.push(scheduled_for || null);
+    fields.push(`scheduled_for = $${params.length}`);
+    if (scheduled_for) {
+      fields.push(`status = CASE WHEN status = 'aguardando_agendamento' THEN 'agendado' ELSE status END`);
+    }
+  }
+  if (notes !== undefined) {
+    params.push(notes || null);
+    fields.push(`notes = $${params.length}`);
+  }
+  if (fields.length === 0) throw new Error('Nenhum campo informado para atualizar o chamado.');
+  params.push(ticketId);
+  const whereSql = claimOnly
+    ? `WHERE id = $${params.length} AND (assigned_to IS NULL OR TRIM(assigned_to) = '')`
+    : `WHERE id = $${params.length}`;
+  const res = await crmPool.query(
+    `UPDATE crm_sector_tickets SET ${fields.join(', ')}, updated_at = NOW() ${whereSql} RETURNING *`,
+    params
+  );
+  if (res.rows.length === 0) {
+    if (claimOnly) {
+      const conflictErr = new Error('Este chamado de montagem já foi assumido por outro técnico.');
+      conflictErr.status = 409;
+      throw conflictErr;
+    }
+    throw new Error('Chamado do setor não encontrado.');
+  }
+  const ticket = res.rows[0];
+  if (ticket.task_id) {
+    await crmPool.query(
+      `UPDATE crm_tasks
+       SET assigned_to = $2,
+           assigned_name = $3,
+           due_date = COALESCE($4::date, due_date),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [ticket.task_id, ticket.assigned_to, ticket.assigned_name, ticket.scheduled_for || null]
+    ).catch(() => {});
+  }
+  return ticket;
+}
+
+async function completeSectorTicket(ticketId, { installation_date, notes = '' } = {}, actorName = 'Henrique') {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  const instDate = installation_date || new Date().toISOString().slice(0, 10);
+  const res = await crmPool.query(
+    `UPDATE crm_sector_tickets
+     SET status = 'concluido',
+         completed_at = NOW(),
+         notes = CASE WHEN $2 <> '' THEN COALESCE(notes || ' | ', '') || $2 ELSE notes END,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [ticketId, String(notes || '').trim()]
+  );
+  if (res.rows.length === 0) throw new Error('Chamado de instalação não encontrado.');
+  const ticket = res.rows[0];
+
+  if (ticket.task_id) {
+    await crmPool.query(
+      `UPDATE crm_tasks
+       SET status = 'concluida',
+           outcome = $2,
+           completed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1 AND status <> 'concluida'`,
+      [ticket.task_id, `Montagem/instalação concluída em ${instDate} por ${actorName}${notes ? `: ${notes}` : ''}`]
+    ).catch(() => {});
+  }
+
+  if (ticket.order_id) {
+    await crmPool.query(
+      `UPDATE crm_orders
+       SET installation_date = COALESCE(installation_date, $2::date),
+           delivery_date = COALESCE(delivery_date, $2::date),
+           installation_status = 'concluida',
+           updated_at = NOW()
+       WHERE id = $1`,
+      [ticket.order_id, instDate]
+    ).catch(() => {});
+  }
+
+  await generateReguaTasks().catch(() => {});
+  return ticket;
 }
 
 async function generateReguaTasks() {
   if (!crmPool) return { created: 0 };
   await seedDefaultTemplates();
 
+  // 1. Cancela tarefas futuras abertas de pedidos cancelados ou devolvidos (Plano Diretor — Teste 3)
+  await crmPool.query(`
+    UPDATE crm_tasks t
+    SET status = 'cancelada',
+        outcome = COALESCE(NULLIF(t.outcome, ''), 'Cancelada automaticamente: pedido cancelado/devolvido'),
+        updated_at = NOW()
+    FROM crm_orders o
+    WHERE t.order_id = o.id
+      AND o.status IN ('cancelado', 'devolvido')
+      AND t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+  `).catch(() => {});
+
   const ordersRes = await crmPool.query(`
-    SELECT o.id AS order_id, o.customer_id, COALESCE(o.delivery_date, o.order_date) AS base_date,
+    SELECT o.id AS order_id, o.customer_id, o.order_date, o.delivery_date, o.installation_date,
            o.origin, o.net_amount, c.name AS customer_name, c.priority_band, c.contact_preference, c.is_inactive
     FROM crm_orders o
     JOIN crm_customers c ON c.id = o.customer_id
-    WHERE o.status = 'confirmado'
+    WHERE o.status IN ('valido', 'confirmado', 'devolvido_parcial')
+      AND o.import_batch_id IS NULL
       AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
       AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_interactions i
+        WHERE i.customer_id = c.id AND i.is_issue IS TRUE AND COALESCE(i.issue_status, 'aberta') <> 'resolvida'
+      )
   `);
 
   const now = new Date();
@@ -255,15 +846,73 @@ async function generateReguaTasks() {
 
   let created = 0;
   for (const row of ordersRes.rows) {
-    const base = new Date(row.base_date);
-    if (Number.isNaN(base.getTime())) continue;
+    const orderBase = row.order_date ? new Date(row.order_date) : null;
+    const deliveryBase = row.delivery_date ? new Date(row.delivery_date) : null;
+    const installBase = row.installation_date ? new Date(row.installation_date) : null;
+    if (!orderBase || Number.isNaN(orderBase.getTime())) continue;
 
+    // 2. Sem data de entrega não se presume entrega: cria tarefa interna confirmar_entrega (D+7)
+    const confirmDedup = `confirmar_entrega:${row.order_id}`;
+    if (!deliveryBase || Number.isNaN(deliveryBase.getTime())) {
+      const confirmDue = new Date(orderBase.getTime() + 7 * 86400000);
+      if (confirmDue >= minWindow && confirmDue <= maxWindow) {
+        const cId = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+        const cRes = await crmPool.query(
+          `INSERT INTO crm_tasks (
+             id, customer_id, order_id, task_type, task_category, campaign, channel,
+             title, due_date, assigned_to, assigned_name, priority, status, dedup_key
+           ) VALUES ($1,$2,$3,'confirmar_entrega','regua','Regua 24h-365d','interno',$4,$5,$6,$7,'P2','pendente',$8)
+           ON CONFLICT (dedup_key) DO NOTHING`,
+          [
+            cId,
+            row.customer_id,
+            row.order_id,
+            `Confirmar data real de entrega — ${row.customer_name}`,
+            confirmDue.toISOString().slice(0, 10),
+            NATHALIA_EMAIL,
+            NATHALIA_NAME,
+            confirmDedup,
+          ]
+        );
+        if (cRes.rowCount > 0) created++;
+      }
+    } else {
+      // Entrega informada -> conclui tarefa confirmar_entrega automaticamente
+      await crmPool.query(
+        `UPDATE crm_tasks SET status = 'concluida', outcome = 'Data de entrega informada', completed_at = NOW(), updated_at = NOW()
+         WHERE dedup_key = $1 AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')`,
+        [confirmDedup]
+      ).catch(() => {});
+    }
+
+    // 3. Gera os 12 passos respeitando cada âncora (venda / entrega / instalacao) e consolidação anti-spam (15 dias)
     for (const m of REGUA_MILESTONES) {
-      const due = new Date(base.getTime() + m.days * 86400000);
+      if (m.isOffer && row.contact_preference === 'restrito') continue;
+      let anchor = null;
+      if (m.anchor === 'venda') anchor = orderBase;
+      else if (m.anchor === 'entrega') anchor = deliveryBase;
+      else if (m.anchor === 'instalacao') anchor = installBase;
+      if (!anchor || Number.isNaN(anchor.getTime())) continue;
+
+      const due = new Date(anchor.getTime() + m.days * 86400000);
       if (due < minWindow || due > maxWindow) continue;
 
       const dueStr = due.toISOString().slice(0, 10);
-      const dedupKey = `regua:${row.order_id}:${m.days}d`;
+
+      // Consolidação anti-spam: evita 2 contatos de relacionamento iguais do mesmo cliente em <15 dias
+      if (!OPERATIONAL_REGUA_CODES.has(m.code)) {
+        const near = await crmPool.query(
+          `SELECT 1 FROM crm_tasks
+           WHERE customer_id = $1 AND task_type = $2 AND order_id <> $3
+             AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+             AND ABS(due_date - $4::date) < 15
+           LIMIT 1`,
+          [row.customer_id, m.code, row.order_id, dueStr]
+        );
+        if (near.rows.length > 0) continue;
+      }
+
+      const dedupKey = `regua:${row.order_id}:${m.code}`;
       const id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
       const res = await crmPool.query(
         `INSERT INTO crm_tasks (
@@ -291,25 +940,175 @@ async function generateReguaTasks() {
   return { created, scannedOrders: ordersRes.rows.length };
 }
 
-async function generateReconectaTasks() {
+function selectReconectaTemplateCode({ commercial_origin = '', rfv_r_days = 0, priority_band = 'P2' } = {}) {
+  if (String(commercial_origin || '').toLowerCase() === 'representacao') return 'reconecta_evoluiu';
+  const days = Number(rfv_r_days || 0);
+  if (priority_band === 'P0' || days > 365) return 'reconecta_e';
+  if (days <= 30) return 'reconecta_a';
+  if (days <= 90) return 'reconecta_b';
+  if (days <= 180) return 'reconecta_c';
+  return 'reconecta_d';
+}
+
+async function advanceReconectaAfterTask(task, outcomeText = '') {
+  if (!crmPool || !task || task.task_category !== 'reconecta') return { scheduled: 0 };
+  const normOutcome = String(outcomeText || '').toLowerCase();
+  const now = new Date();
+  const addDaysYmd = (n) => new Date(now.getTime() + n * 86400000).toISOString().slice(0, 10);
+
+  if (normOutcome.includes('recusou_contato') || normOutcome.includes('não contatar') || normOutcome.includes('nao_contatar')) {
+    await crmPool.query(
+      `UPDATE crm_customers SET contact_preference = 'nao_contatar', allow_marketing_campaigns = false, updated_at = NOW() WHERE id = $1`,
+      [task.customer_id]
+    ).catch(() => {});
+    await crmPool.query(
+      `UPDATE crm_tasks SET status = 'cancelada', outcome = 'Cancelada: cliente recusou contato', updated_at = NOW()
+       WHERE customer_id = $1 AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada') AND id <> $2`,
+      [task.customer_id, task.id]
+    ).catch(() => {});
+    return { scheduled: 0, blockedContact: true };
+  }
+
+  let scheduled = 0;
+  const isD7 = String(task.task_type || '').includes('d7');
+  if (normOutcome.includes('sem_resposta') || normOutcome.includes('sem resposta')) {
+    if (!isD7) {
+      // D0 sem resposta -> agenda D+7
+      const d7Id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+      const d7Due = addDaysYmd(7);
+      const r = await crmPool.query(
+        `INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, channel, template_id, title, due_date, assigned_to, assigned_name, priority, status, dedup_key)
+         VALUES ($1,$2,'reconecta_d7','reconecta','Operação Reconecta','whatsapp','tpl_reconecta_sem_resposta',$3,$4,$5,$6,'P2','pendente',$7)
+         ON CONFLICT (dedup_key) DO NOTHING`,
+        [d7Id, task.customer_id, `Reconecta D+7 (2ª tentativa) — ${task.title}`, d7Due, NATHALIA_EMAIL, NATHALIA_NAME, `reconecta_d7:${task.customer_id}:${d7Due.slice(0, 7)}`]
+      );
+      if (r.rowCount > 0) scheduled++;
+    } else {
+      // D7 sem resposta -> pausa 90 dias (grava bloqueio real no cliente + interação de auditoria)
+      const pauseUntil = addDaysYmd(90);
+      await crmPool.query(
+        `UPDATE crm_customers SET reconecta_paused_until = $2::date, updated_at = NOW() WHERE id = $1`,
+        [task.customer_id, pauseUntil]
+      ).catch(() => {});
+      await crmPool.query(
+        `INSERT INTO crm_interactions (id, customer_id, task_id, author_name, channel, summary, occurred_at)
+         VALUES ($1,$2,$3,'Sistema CRM','interno',$4,NOW())`,
+        [`int_${crypto.randomBytes(6).toString('hex')}`, task.customer_id, task.id, `Reconecta pausado por 90 dias (até ${pauseUntil}) após 2 tentativas sem resposta.`]
+      ).catch(() => {});
+    }
+  } else if (normOutcome.includes('respondeu') || normOutcome.includes('satisfeito') || normOutcome.includes('reconectado')) {
+    for (const stepDays of [30, 60, 90, 180]) {
+      const sId = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+      const due = addDaysYmd(stepDays);
+      const r = await crmPool.query(
+        `INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, channel, title, due_date, assigned_to, assigned_name, priority, status, dedup_key)
+         VALUES ($1,$2,$3,'reconecta','Operação Reconecta','whatsapp',$4,$5,$6,$7,'P2','pendente',$8)
+         ON CONFLICT (dedup_key) DO NOTHING`,
+        [sId, task.customer_id, `reconecta_d${stepDays}`, `Reconecta D+${stepDays} (Acompanhamento) — ${task.title}`, due, NATHALIA_EMAIL, NATHALIA_NAME, `reconecta_d${stepDays}:${task.customer_id}:${due.slice(0, 7)}`]
+      );
+      if (r.rowCount > 0) scheduled++;
+    }
+  }
+  return { scheduled };
+}
+
+async function schedulePostIssueReturn(customerId, issueSummary = '') {
+  if (!crmPool || !customerId) return null;
+  const due = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+  const dedup = `retorno_pendencia:${customerId}:${due}`;
+  const res = await crmPool.query(
+    `INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, channel, title, due_date, assigned_to, assigned_name, priority, status, dedup_key)
+     VALUES ($1,$2,'retorno_pendencia','regua','Retorno Pós-Pendência','whatsapp',$3,$4,$5,$6,'P1','pendente',$7)
+     ON CONFLICT (dedup_key) DO NOTHING
+     RETURNING *`,
+    [id, customerId, `Retorno pós-pendência (+2d): ${issueSummary || 'Confirmar resolução'}`, due, NATHALIA_EMAIL, NATHALIA_NAME, dedup]
+  );
+  return res.rows[0] || null;
+}
+
+async function processAwaitingResponseTimeouts() {
+  if (!crmPool) return { timedOut: 0 };
+  const staleRes = await crmPool.query(
+    `SELECT * FROM crm_tasks
+     WHERE status = 'aguardando_resposta'
+       AND task_category = 'reconecta'
+       AND COALESCE(sent_at, updated_at) <= NOW() - INTERVAL '7 days'`
+  );
+  let timedOut = 0;
+  for (const t of staleRes.rows) {
+    await crmPool.query(
+      `UPDATE crm_tasks
+       SET status = 'concluida',
+           outcome = 'Sem resposta após 7 dias (avanço automático)',
+           completed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [t.id]
+    );
+    await advanceReconectaAfterTask(t, 'sem_resposta').catch(() => {});
+    timedOut++;
+  }
+  return { timedOut };
+}
+
+async function generateReconectaTasks({ dailyCap = 5 } = {}) {
   if (!crmPool) return { created: 0 };
   await seedDefaultTemplates();
+  await processAwaitingResponseTimeouts().catch(() => {});
 
-  const ym = new Date().toISOString().slice(0, 7); // YYYY-MM
-  const todayStr = new Date().toISOString().slice(0, 10);
+  // Respeita dias úteis (seg-sex) e lote controlado de até 5 contatos/dia útil (Plano Diretor)
+  const now = new Date();
+  const dow = now.getDay();
+  if (dow === 0 || dow === 6) {
+    return { created: 0, skippedReason: 'weekend' };
+  }
+
+  const ym = now.toISOString().slice(0, 7); // YYYY-MM
+  const todayStr = now.toISOString().slice(0, 10);
+
+  const todayCountRes = await crmPool.query(
+    `SELECT COUNT(*) AS cnt FROM crm_tasks WHERE task_category = 'reconecta' AND due_date = $1`,
+    [todayStr]
+  );
+  const alreadyToday = Number(todayCountRes.rows[0]?.cnt || 0);
+  const remainingSlots = Math.max(0, Number(dailyCap || 5) - alreadyToday);
+  if (remainingSlots === 0) {
+    return { created: 0, skippedReason: 'daily_cap_reached', alreadyToday };
+  }
 
   const custRes = await crmPool.query(`
-    SELECT id, name, abc_class, priority_band, rfv_r_days
-    FROM crm_customers
-    WHERE priority_band IN ('P0', 'P1', 'P2')
-      AND (is_inactive IS FALSE OR is_inactive IS NULL)
-      AND COALESCE(contact_preference, 'permitido') <> 'nao_contatar'
-    ORDER BY priority_band ASC, rfv_v_total DESC NULLS LAST
-  `);
+    SELECT c.id, c.name, c.abc_class, c.priority_band, c.rfv_r_days, c.commercial_origin
+    FROM crm_customers c
+    WHERE c.priority_band IN ('P0', 'P1', 'P2')
+      AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
+      AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
+      AND (c.reconecta_paused_until IS NULL OR c.reconecta_paused_until <= CURRENT_DATE)
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_interactions i
+        WHERE i.customer_id = c.id AND i.is_issue IS TRUE AND COALESCE(i.issue_status, 'aberta') <> 'resolvida'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_tasks open_t
+        WHERE open_t.customer_id = c.id
+          AND open_t.task_category = 'reconecta'
+          AND open_t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_tasks t
+        WHERE t.customer_id = c.id AND t.task_category = 'reconecta' AND t.dedup_key = 'reconecta:' || c.id || ':' || $1
+      )
+    ORDER BY c.priority_band ASC, c.rfv_v_total DESC NULLS LAST
+    LIMIT $2
+  `, [ym, remainingSlots]);
 
   let created = 0;
   for (const c of custRes.rows) {
-    const code = c.priority_band === 'P0' ? 'reconecta_p0' : c.priority_band === 'P1' ? 'reconecta_p1' : 'reconecta_p2';
+    const code = selectReconectaTemplateCode({
+      commercial_origin: c.commercial_origin,
+      rfv_r_days: c.rfv_r_days,
+      priority_band: c.priority_band,
+    });
     const dedupKey = `reconecta:${c.id}:${ym}`;
     const id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
     const res = await crmPool.query(
@@ -336,12 +1135,76 @@ async function generateReconectaTasks() {
   return { created, eligibleCustomers: custRes.rows.length };
 }
 
-async function listTasks({ status = 'pendente', priority = 'all', category = 'all', assignedTo = '', limit = 100 } = {}) {
+async function createTask({
+  customer_id = null,
+  title,
+  description = '',
+  assigned_to,
+  assigned_name = '',
+  priority = 'P2',
+  due_date = null,
+  task_category = 'manual',
+  created_by = 'Gestor',
+} = {}) {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  if (!title || !String(title).trim()) throw new Error('Título da tarefa é obrigatório.');
+  if (!assigned_to) throw new Error('Selecione o responsável pela tarefa.');
+
+  const id = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+  const dueStr = due_date || new Date().toISOString().slice(0, 10);
+
+  // Permite customer_id opcional (se vier null, usa primeiro cliente apenas se FK exigir, ou null após ALTER)
+  await crmPool.query('ALTER TABLE crm_tasks ALTER COLUMN customer_id DROP NOT NULL').catch(() => {});
+
+  const res = await crmPool.query(
+    `INSERT INTO crm_tasks (
+       id, customer_id, task_type, task_category, campaign, channel,
+       title, due_date, assigned_to, assigned_name, priority, status, next_action, outcome
+     ) VALUES ($1,$2,'manual',$3,'Delegação Gestor','interno',$4,$5,$6,$7,$8,'pendente',$9,$10)
+     RETURNING *`,
+    [
+      id,
+      customer_id || null,
+      task_category,
+      String(title).trim(),
+      dueStr,
+      String(assigned_to).trim().toLowerCase(),
+      assigned_name || assigned_to,
+      String(priority || 'P2').toUpperCase(),
+      description ? String(description).trim() : null,
+      `Criada por ${created_by}`,
+    ]
+  );
+  const created = res.rows[0];
+  await crmPool.query(
+    `INSERT INTO crm_interactions (id, customer_id, task_id, author_name, channel, summary, occurred_at)
+     VALUES ($1, $2, $3, $4, 'interno', $5, NOW())`,
+    [
+      `int_${crypto.randomBytes(6).toString('hex')}`,
+      created.customer_id || null,
+      created.id,
+      created_by,
+      `Tarefa criada por ${created_by} e atribuída para ${created.assigned_name || created.assigned_to}`,
+    ]
+  ).catch(() => {});
+  recordAuditLog({
+    actor: { name: created_by },
+    action: 'task_created',
+    targetId: created.id,
+    targetName: created.title,
+    details: { assigned_to: created.assigned_to, assigned_name: created.assigned_name, priority: created.priority, due_date: created.due_date },
+  });
+  return created;
+}
+
+async function listTasks({ status = 'fila_ativa', priority = 'all', category = 'all', assignedTo = '', includeOpenAssistencia = false, limit = 100 } = {}) {
   if (!crmPool) return [];
   const params = [];
   let where = 'WHERE 1=1';
 
-  if (status && status !== 'all') {
+  if (status === 'fila_ativa') {
+    where += ` AND t.status IN ('pendente', 'aguardando_resposta')`;
+  } else if (status && status !== 'all') {
     params.push(status);
     where += ` AND t.status = $${params.length}`;
   }
@@ -353,9 +1216,13 @@ async function listTasks({ status = 'pendente', priority = 'all', category = 'al
     params.push(category);
     where += ` AND t.task_category = $${params.length}`;
   }
-  if (assignedTo) {
-    params.push(assignedTo);
-    where += ` AND t.assigned_to = $${params.length}`;
+  if (assignedTo && assignedTo !== 'all') {
+    params.push(String(assignedTo).trim().toLowerCase());
+    if (includeOpenAssistencia) {
+      where += ` AND (LOWER(COALESCE(t.assigned_to, '')) = $${params.length} OR t.assigned_sector = 'assistencia_montagem' OR (t.task_category = 'assistencia' AND (t.assigned_to IS NULL OR TRIM(t.assigned_to) = '')))`;
+    } else {
+      where += ` AND LOWER(COALESCE(t.assigned_to, '')) = $${params.length}`;
+    }
   }
   params.push(Math.min(250, Math.max(1, Number(limit) || 100)));
 
@@ -363,14 +1230,29 @@ async function listTasks({ status = 'pendente', priority = 'all', category = 'al
     `SELECT t.*,
             c.name AS customer_name, c.phone AS customer_phone, c.city AS customer_city, c.state AS customer_state,
             c.abc_class, c.rfv_code, c.rfv_r_days, c.rfv_v_total, c.acquisition_origin,
-            tpl.code AS template_code, tpl.title AS template_title, tpl.body AS template_body
+            tpl.code AS template_code, tpl.title AS template_title, tpl.body AS template_body, tpl.version AS current_template_version,
+            o.needs_installation AS order_needs_installation, o.installation_status AS order_installation_status,
+            o.delivery_date AS order_delivery_date, o.installation_date AS order_installation_date,
+            COALESCE(
+              (SELECT STRING_AGG(oi.product_name, ', ') FROM crm_order_items oi WHERE oi.order_id = t.order_id),
+              (SELECT STRING_AGG(oi2.product_name, ', ')
+               FROM crm_order_items oi2
+               WHERE oi2.order_id = (
+                 SELECT o2.id FROM crm_orders o2
+                 WHERE o2.customer_id = t.customer_id AND o2.status IN ('valido', 'confirmado', 'devolvido_parcial')
+                 ORDER BY o2.order_date DESC LIMIT 1
+               ))
+            ) AS order_product_summary
      FROM crm_tasks t
-     JOIN crm_customers c ON c.id = t.customer_id
+     LEFT JOIN crm_customers c ON c.id = t.customer_id
      LEFT JOIN crm_message_templates tpl ON tpl.id = t.template_id
+     LEFT JOIN crm_orders o ON o.id = t.order_id
      ${where}
      ORDER BY
+       CASE t.status WHEN 'pendente' THEN 0 WHEN 'aguardando_resposta' THEN 1 WHEN 'concluida' THEN 2 ELSE 3 END ASC,
        CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END ASC,
        t.due_date ASC,
+       t.completed_at DESC NULLS LAST,
        t.created_at DESC
      LIMIT $${params.length}`,
     params
@@ -378,43 +1260,257 @@ async function listTasks({ status = 'pendente', priority = 'all', category = 'al
 
   return res.rows.map((r) => ({
     ...r,
+    operational_guidance: getTaskOperationalGuidance(r.task_type, r.task_category),
     rendered_script: r.template_body
       ? renderTemplateBody(r.template_body, {
           name: r.customer_name,
           rfv_r_days: r.rfv_r_days,
           abc_class: r.abc_class,
+          product: r.order_product_summary || '',
         })
       : null,
   }));
 }
 
-async function getTaskSummary() {
-  if (!crmPool) return { pendentes: 0, atrasadas: 0, p0Abertas: 0, concluidasHoje: 0 };
-  const res = await crmPool.query(`
-    SELECT
+async function getTaskSummary({ assignedTo = '', includeOpenAssistencia = false } = {}) {
+  if (!crmPool) return { pendentes: 0, aguardandoResposta: 0, filaAtiva: 0, atrasadas: 0, p0Abertas: 0, concluidasHoje: 0, concluidasTotal: 0 };
+  const params = [];
+  let where = 'WHERE 1=1';
+  if (assignedTo && assignedTo !== 'all') {
+    params.push(String(assignedTo).trim().toLowerCase());
+    if (includeOpenAssistencia) {
+      where += ` AND (LOWER(COALESCE(assigned_to, '')) = $${params.length} OR assigned_sector = 'assistencia_montagem' OR (task_category = 'assistencia' AND (assigned_to IS NULL OR TRIM(assigned_to) = '')))`;
+    } else {
+      where += ` AND LOWER(COALESCE(assigned_to, '')) = $${params.length}`;
+    }
+  }
+  const res = await crmPool.query(
+    `SELECT
       COUNT(*) FILTER (WHERE status = 'pendente') AS pendentes,
-      COUNT(*) FILTER (WHERE status = 'pendente' AND due_date < CURRENT_DATE) AS atrasadas,
-      COUNT(*) FILTER (WHERE status = 'pendente' AND priority = 'P0') AS p0_abertas,
-      COUNT(*) FILTER (WHERE status = 'concluida' AND completed_at::date = CURRENT_DATE) AS concluidas_hoje
-    FROM crm_tasks
-  `);
+      COUNT(*) FILTER (WHERE status = 'aguardando_resposta') AS aguardando_resposta,
+      COUNT(*) FILTER (WHERE status IN ('pendente', 'aguardando_resposta') AND due_date < CURRENT_DATE) AS atrasadas,
+      COUNT(*) FILTER (WHERE status IN ('pendente', 'aguardando_resposta') AND priority = 'P0') AS p0_abertas,
+      COUNT(*) FILTER (WHERE status = 'concluida' AND completed_at::date = CURRENT_DATE) AS concluidas_hoje,
+      COUNT(*) FILTER (WHERE status = 'concluida') AS concluidas_total
+    FROM crm_tasks ${where}`,
+    params
+  );
   const r = res.rows[0] || {};
+  const pendentes = Number(r.pendentes || 0);
+  const aguardandoResposta = Number(r.aguardando_resposta || 0);
   return {
-    pendentes: Number(r.pendentes || 0),
+    pendentes,
+    aguardandoResposta,
+    filaAtiva: pendentes + aguardandoResposta,
     atrasadas: Number(r.atrasadas || 0),
     p0Abertas: Number(r.p0_abertas || 0),
     concluidasHoje: Number(r.concluidas_hoje || 0),
+    concluidasTotal: Number(r.concluidas_total || 0),
   };
 }
 
-async function updateTask(id, { status, outcome, next_action, due_date } = {}, actorName = 'Equipe CRM') {
+const dashboardOverviewCache = new Map();
+
+async function getDashboardOverview({ isAdmin = false, userEmail = '' } = {}) {
+  if (!crmPool) return {};
+  const cacheKey = isAdmin ? 'admin' : `member:${String(userEmail || '').toLowerCase()}`;
+  const cached = dashboardOverviewCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 60000) {
+    return cached.data;
+  }
+  const taskSummary = await getTaskSummary({ assignedTo: isAdmin ? '' : userEmail });
+
+  const [abcRes, originRes, teamTasksRes, handoffRes, finRes, buyersRes, riskRes, kommoRes, subRes, monthlyRes, topCustRes, supplierRes, recencyRes] = await Promise.all([
+    crmPool.query(`
+      SELECT COALESCE(abc_class, 'Sem Curva') AS label,
+             COUNT(*) AS count,
+             COALESCE(SUM(rfv_v_total), 0) AS revenue
+      FROM crm_customers
+      WHERE abc_class IS NOT NULL
+      GROUP BY abc_class
+      ORDER BY abc_class ASC
+    `),
+    crmPool.query(`
+      SELECT COALESCE(NULLIF(acquisition_origin, ''), 'em_analise') AS origin,
+             COUNT(*) AS count,
+             COALESCE(SUM(rfv_v_total), 0) AS revenue
+      FROM crm_customers
+      GROUP BY 1
+      ORDER BY revenue DESC, count DESC
+      LIMIT 8
+    `),
+    crmPool.query(`
+      SELECT COALESCE(NULLIF(assigned_name, ''), assigned_to, 'Sem responsável') AS owner,
+             COUNT(*) FILTER (WHERE status = 'pendente') AS pendentes,
+             COUNT(*) FILTER (WHERE status = 'concluida') AS concluidas
+      FROM crm_tasks
+      GROUP BY 1
+      ORDER BY pendentes DESC
+      LIMIT 8
+    `),
+    crmPool.query(`
+      SELECT funnel_slug, COUNT(*) AS count
+      FROM crm_opportunities
+      WHERE status = 'aberta'
+      GROUP BY funnel_slug
+    `),
+    crmPool.query(`
+      SELECT
+        COALESCE(SUM(net_amount), 0) AS total_volume,
+        COALESCE(SUM(net_amount) FILTER (WHERE origin = 'distribuicao'), 0) AS dist_revenue,
+        COALESCE(SUM(net_amount) FILTER (WHERE origin = 'representacao'), 0) AS rep_volume,
+        COALESCE(SUM(commission_amount) FILTER (WHERE origin = 'representacao'), 0) AS rep_commission,
+        COUNT(*) AS total_orders
+      FROM crm_orders
+      WHERE status IN ('valido', 'confirmado')
+    `),
+    crmPool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE rfv_f_count >= 1) AS buyers_count,
+        COUNT(*) FILTER (WHERE rfv_f_count >= 2) AS recurrent_count
+      FROM crm_customers
+    `),
+    crmPool.query(`
+      SELECT
+        COUNT(*) AS risk_count,
+        COALESCE(SUM(rfv_v_total), 0) AS risk_revenue
+      FROM crm_customers
+      WHERE abc_class IN ('A', 'B') AND rfv_r_days > 90
+        AND (is_inactive IS FALSE OR is_inactive IS NULL)
+    `),
+    crmPool.query(`
+      SELECT
+        COUNT(*) AS analyzed_count,
+        AVG(NULLIF((analysis->>'first_response_seconds')::numeric, 0)) AS avg_first_resp_sec,
+        COUNT(*) FILTER (WHERE (analysis->>'converted')::boolean IS TRUE) AS converted_count
+      FROM crm_kommo_analyzed_talks
+      WHERE COALESCE(analysis->>'conversation_category', 'lead_comercial') = 'lead_comercial'
+    `).catch(() => ({ rows: [{}] })),
+    crmPool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE status = 'active') AS active_count,
+        COALESCE(SUM(monthly_price) FILTER (WHERE status = 'active'), 0) AS mrr,
+        COUNT(*) FILTER (WHERE status = 'active' AND next_visit_date < CURRENT_DATE) AS overdue_visits
+      FROM subscriptions
+    `).catch(() => ({ rows: [{}] })),
+    crmPool.query(`
+      SELECT TO_CHAR(order_date, 'YYYY-MM') AS ym,
+             COUNT(*) AS orders,
+             COALESCE(SUM(net_amount), 0) AS revenue
+      FROM crm_orders
+      WHERE status IN ('valido', 'confirmado') AND order_date IS NOT NULL
+      GROUP BY 1
+      ORDER BY 1 DESC
+      LIMIT 6
+    `),
+    crmPool.query(`
+      SELECT id, name, abc_class, rfv_f_count, rfv_r_days, COALESCE(rfv_v_total, 0) AS total
+      FROM crm_customers
+      WHERE rfv_v_total > 0
+      ORDER BY rfv_v_total DESC
+      LIMIT 5
+    `),
+    crmPool.query(`
+      SELECT COALESCE(NULLIF(supplier, ''), 'Athena') AS supplier,
+             COUNT(*) AS orders,
+             COALESCE(SUM(net_amount), 0) AS revenue
+      FROM crm_orders
+      WHERE status IN ('valido', 'confirmado')
+      GROUP BY 1
+      ORDER BY revenue DESC
+      LIMIT 6
+    `),
+    crmPool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE rfv_r_days <= 30) AS r_0_30,
+        COUNT(*) FILTER (WHERE rfv_r_days > 30 AND rfv_r_days <= 90) AS r_31_90,
+        COUNT(*) FILTER (WHERE rfv_r_days > 90 AND rfv_r_days <= 180) AS r_91_180,
+        COUNT(*) FILTER (WHERE rfv_r_days > 180 AND rfv_r_days <= 365) AS r_181_365,
+        COUNT(*) FILTER (WHERE rfv_r_days > 365) AS r_366_plus
+      FROM crm_customers
+      WHERE rfv_r_days IS NOT NULL
+    `),
+  ]);
+
+  const f = finRes.rows[0] || {};
+  const b = buyersRes.rows[0] || {};
+  const rk = riskRes.rows[0] || {};
+  const km = kommoRes.rows[0] || {};
+  const sb = subRes.rows[0] || {};
+  const rc = recencyRes.rows[0] || {};
+
+  const totalVolume = Number(f.total_volume || 0);
+  const totalOrders = Number(f.total_orders || 0);
+  const buyersCount = Number(b.buyers_count || 0);
+  const recurrentCount = Number(b.recurrent_count || 0);
+  const analyzedCount = Number(km.analyzed_count || 0);
+  const convertedCount = Number(km.converted_count || 0);
+
+  const payload = {
+    scope: isAdmin ? 'admin' : 'member',
+    taskSummary,
+    financials: isAdmin ? {
+      totalVolume,
+      distRevenue: Number(f.dist_revenue || 0),
+      repVolume: Number(f.rep_volume || 0),
+      repCommission: Number(f.rep_commission || 0),
+      totalOrders,
+      avgTicket: totalOrders > 0 ? totalVolume / totalOrders : 0,
+      buyersCount,
+      recurrentPct: buyersCount > 0 ? Math.round((recurrentCount / buyersCount) * 100) : 0,
+    } : null,
+    atRisk: isAdmin ? {
+      customersCount: Number(rk.risk_count || 0),
+      revenueAtRisk: Number(rk.risk_revenue || 0),
+    } : null,
+    kommoSla: isAdmin ? {
+      analyzedCount,
+      avgFirstRespMin: km.avg_first_resp_sec ? Math.round(Number(km.avg_first_resp_sec) / 60) : null,
+      convertedCount,
+      conversionRate: analyzedCount > 0 ? Math.round((convertedCount / analyzedCount) * 100) : 0,
+    } : null,
+    subscriptions: {
+      activeCount: Number(sb.active_count || 0),
+      mrr: Number(sb.mrr || 0),
+      overdueVisits: Number(sb.overdue_visits || 0),
+    },
+    monthlyRevenue: isAdmin ? monthlyRes.rows.reverse().map((r) => ({ ym: r.ym, orders: Number(r.orders), revenue: Number(r.revenue) })) : [],
+    topCustomers: isAdmin ? topCustRes.rows.map((r) => ({ id: r.id, name: r.name, abc: r.abc_class, orders: Number(r.rfv_f_count || 0), recency: r.rfv_r_days, total: Number(r.total) })) : [],
+    supplierBreakdown: isAdmin ? supplierRes.rows.map((r) => ({ supplier: r.supplier, orders: Number(r.orders), revenue: Number(r.revenue) })) : [],
+    recencyBands: isAdmin ? [
+      { key: '0-30', label: '0–30 dias (Quentes)', count: Number(rc.r_0_30 || 0) },
+      { key: '31-90', label: '31–90 dias (Ativos)', count: Number(rc.r_31_90 || 0) },
+      { key: '91-180', label: '91–180 dias (Esfriando)', count: Number(rc.r_91_180 || 0) },
+      { key: '181-365', label: '181–365 dias (Frios)', count: Number(rc.r_181_365 || 0) },
+      { key: '366+', label: '366+ dias (Dormentes)', count: Number(rc.r_366_plus || 0) },
+    ] : [],
+    abcBreakdown: abcRes.rows.map((r) => ({ label: r.label, count: Number(r.count), revenue: Number(r.revenue) })),
+    originBreakdown: originRes.rows.map((r) => ({ origin: r.origin, count: Number(r.count), revenue: Number(r.revenue || 0) })),
+    teamTasks: isAdmin ? teamTasksRes.rows.map((r) => ({ owner: r.owner, pendentes: Number(r.pendentes), concluidas: Number(r.concluidas) })) : [],
+    handoffsByFunnel: handoffRes.rows.map((r) => ({ funnel: r.funnel_slug, count: Number(r.count) })),
+  };
+  dashboardOverviewCache.set(cacheKey, { ts: Date.now(), data: payload });
+  return payload;
+}
+
+async function updateTask(id, { status, outcome, result_type, script_sent, next_action, due_date, assigned_to, assigned_name, claimOnly = false } = {}, actorName = 'Equipe CRM') {
   if (!crmPool) throw new Error('Banco CRM indisponível');
+  if (script_sent) {
+    const missing = findMissingTemplateVars(script_sent);
+    if (missing.length > 0) {
+      throw new Error(`Preencha todas as variáveis do roteiro antes de enviar/concluir: ${missing.map((v) => `{{${v}}}`).join(', ')}`);
+    }
+  }
   const fields = [];
   const params = [];
   if (status) {
     params.push(status);
     fields.push(`status = $${params.length}`);
     if (status === 'concluida') fields.push(`completed_at = NOW()`);
+    if (status === 'aguardando_resposta') fields.push(`sent_at = COALESCE(sent_at, NOW())`);
+  }
+  if (script_sent) {
+    fields.push(`template_version = COALESCE(template_version, (SELECT version FROM crm_message_templates tpl WHERE tpl.id = crm_tasks.template_id))`);
   }
   if (outcome !== undefined) {
     params.push(outcome);
@@ -428,37 +1524,347 @@ async function updateTask(id, { status, outcome, next_action, due_date } = {}, a
     params.push(due_date);
     fields.push(`due_date = $${params.length}`);
   }
+  if (assigned_to !== undefined) {
+    params.push(assigned_to ? String(assigned_to).trim().toLowerCase() : null);
+    fields.push(`assigned_to = $${params.length}`);
+  }
+  if (assigned_name !== undefined) {
+    params.push(assigned_name || null);
+    fields.push(`assigned_name = $${params.length}`);
+  }
   if (fields.length === 0) throw new Error('Nenhum campo para atualizar');
   params.push(id);
+  const atomicWhere = claimOnly
+    ? `WHERE id = $${params.length} AND (assigned_to IS NULL OR TRIM(assigned_to) = '')`
+    : `WHERE id = $${params.length}`;
   const res = await crmPool.query(
-    `UPDATE crm_tasks SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${params.length} RETURNING *`,
+    `UPDATE crm_tasks SET ${fields.join(', ')}, updated_at = NOW() ${atomicWhere} RETURNING *`,
     params
   );
-  if (res.rows.length === 0) throw new Error('Tarefa não encontrada');
+  if (res.rows.length === 0) {
+    if (claimOnly) {
+      const exists = await crmPool.query('SELECT assigned_name, assigned_to FROM crm_tasks WHERE id = $1', [id]);
+      if (exists.rows.length > 0) {
+        const owner = exists.rows[0].assigned_name || exists.rows[0].assigned_to || 'outro técnico';
+        const conflictErr = new Error(`Esta visita já foi assumida por ${owner}.`);
+        conflictErr.status = 409;
+        throw conflictErr;
+      }
+    }
+    throw new Error('Tarefa não encontrada');
+  }
   const task = res.rows[0];
 
-  if (status === 'concluida' || outcome) {
+  // Sincroniza o técnico responsável na visita técnica e na agenda quando uma visita é assumida ou reatribuída
+  if (assigned_to !== undefined && task.metadata?.visit_id) {
+    const techLabel = task.assigned_name || task.assigned_to || null;
     await crmPool.query(
-      `INSERT INTO crm_interactions (id, customer_id, task_id, order_id, author_name, channel, summary, created_at)
+      `UPDATE maintenance_visits SET technician_name = $1, updated_at = NOW() WHERE id = $2`,
+      [techLabel, task.metadata.visit_id]
+    ).catch(() => {});
+    if (task.metadata?.appointment_id) {
+      await crmPool.query(
+        `UPDATE crm_appointments SET technician_name = $1, updated_at = NOW() WHERE id = $2`,
+        [techLabel, task.metadata.appointment_id]
+      ).catch(() => {});
+    }
+  }
+
+  const normResult = String(result_type || outcome || '').toLowerCase();
+
+  // Efeitos colaterais oficiais do Plano Diretor ao concluir tarefa:
+  if (status === 'concluida' && task.customer_id) {
+    if (result_type === 'pendencia' || normResult.startsWith('pendencia:')) {
+      const issueId = `int_iss_${crypto.randomBytes(5).toString('hex')}`;
+      await crmPool.query(
+        `INSERT INTO crm_interactions (id, customer_id, task_id, order_id, author_name, channel, summary, is_issue, issue_status, occurred_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,true,'aberta',NOW())`,
+        [issueId, task.customer_id, task.id, task.order_id || null, actorName, task.channel || 'whatsapp', `Pendência aberta: ${outcome || task.title}`]
+      ).catch(() => {});
+      const p0TaskId = `tsk_${crypto.randomBytes(6).toString('hex')}`;
+      await crmPool.query(
+        `INSERT INTO crm_tasks (id, customer_id, order_id, task_type, task_category, campaign, channel, title, due_date, assigned_to, assigned_name, priority, status, dedup_key)
+         VALUES ($1,$2,$3,'pendencia_aberta','regua','Tratativa de Pendência','interno',$4,CURRENT_DATE,$5,$6,'P0','pendente',$7)
+         ON CONFLICT (dedup_key) DO NOTHING`,
+        [p0TaskId, task.customer_id, task.order_id || null, `Resolver Pendência P0: ${outcome || task.title}`, NATHALIA_EMAIL, NATHALIA_NAME, `pendencia_p0:${issueId}`]
+      ).catch(() => {});
+      // Suspende ofertas comerciais já abertas na fila enquanto houver pendência
+      await crmPool.query(
+        `UPDATE crm_tasks
+         SET status = 'cancelada',
+             outcome = 'Suspensa automaticamente: pendência aberta',
+             updated_at = NOW()
+         WHERE customer_id = $1
+           AND id <> $2
+           AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')
+           AND (task_category = 'reconecta' OR task_type IN ('regua_30d', 'regua_60d', 'regua_120d', 'regua_180d'))`,
+        [task.customer_id, task.id]
+      ).catch(() => {});
+    } else if (result_type === 'recusou_contato' || normResult.includes('recusou_contato')) {
+      await crmPool.query(
+        `UPDATE crm_customers SET contact_preference = 'nao_contatar', allow_marketing_campaigns = false, updated_at = NOW() WHERE id = $1`,
+        [task.customer_id]
+      ).catch(() => {});
+      await crmPool.query(
+        `UPDATE crm_tasks SET status = 'cancelada', outcome = 'Cancelada: cliente recusou contato', updated_at = NOW()
+         WHERE customer_id = $1 AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada') AND id <> $2`,
+        [task.customer_id, task.id]
+      ).catch(() => {});
+    }
+  }
+
+  if (status === 'concluida' && task.task_category === 'reconecta') {
+    await advanceReconectaAfterTask(task, result_type || outcome || '').catch(() => {});
+  }
+
+  // Se concluir tarefa de instalação/montagem direto pela Central de Tarefas, sincroniza o chamado do setor e libera pós-instalação (+1d)
+  if (status === 'concluida' && (task.task_type === 'instalacao_montagem' || task.sector_ticket_id)) {
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    if (task.sector_ticket_id) {
+      await crmPool.query(
+        `UPDATE crm_sector_tickets SET status = 'concluido', completed_at = NOW(), updated_at = NOW() WHERE id = $1`,
+        [task.sector_ticket_id]
+      ).catch(() => {});
+    }
+    if (task.order_id) {
+      await crmPool.query(
+        `UPDATE crm_orders
+         SET installation_date = COALESCE(installation_date, $2::date),
+             delivery_date = COALESCE(delivery_date, $2::date),
+             installation_status = 'concluida',
+             updated_at = NOW()
+         WHERE id = $1`,
+        [task.order_id, todayYmd]
+      ).catch(() => {});
+      await generateReguaTasks().catch(() => {});
+    }
+  }
+
+  if (status === 'concluida' || outcome || assigned_to) {
+    recordAuditLog({
+      actor: { name: actorName },
+      action: assigned_to ? 'task_reassigned' : status === 'concluida' ? 'task_completed' : 'task_updated',
+      targetId: task.id,
+      targetName: task.title,
+      details: { status: task.status, assigned_to: task.assigned_to, assigned_name: task.assigned_name, outcome },
+    });
+    const summaryText = assigned_to
+      ? `Tarefa atribuída para ${assigned_name || assigned_to} por ${actorName}`
+      : `${task.title} — ${status === 'concluida' ? 'Concluída' : 'Atualizada'}${outcome ? `: ${outcome}` : ''}`;
+    await crmPool.query(
+      `INSERT INTO crm_interactions (id, customer_id, task_id, order_id, author_name, channel, summary, occurred_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
       [
         `int_${crypto.randomBytes(6).toString('hex')}`,
-        task.customer_id,
+        task.customer_id || null,
         task.id,
         task.order_id || null,
         actorName,
         task.channel || 'whatsapp',
-        `${task.title} — ${status === 'concluida' ? 'Concluída' : 'Atualizada'}${outcome ? `: ${outcome}` : ''}`,
+        summaryText,
       ]
     ).catch(() => {});
   }
   return task;
 }
 
+async function listCustomerOpenIssues(customerId) {
+  if (!crmPool || !customerId) return [];
+  const res = await crmPool.query(
+    `SELECT id, customer_id, task_id, order_id, author_name, summary, issue_status, resolution, occurred_at
+     FROM crm_interactions
+     WHERE customer_id = $1 AND is_issue IS TRUE AND COALESCE(issue_status, 'aberta') <> 'resolvida'
+     ORDER BY occurred_at DESC`,
+    [customerId]
+  );
+  return res.rows;
+}
+
+async function resolveCustomerIssue(issueId, { resolution = '' } = {}, actorName = 'Equipe CRM') {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  if (!String(resolution || '').trim()) throw new Error('Descreva como a pendência foi resolvida.');
+  const res = await crmPool.query(
+    `UPDATE crm_interactions
+     SET issue_status = 'resolvida', resolution = $2
+     WHERE id = $1 AND is_issue IS TRUE
+     RETURNING *`,
+    [issueId, String(resolution).trim()]
+  );
+  if (res.rows.length === 0) throw new Error('Pendência não encontrada.');
+  const issue = res.rows[0];
+
+  await crmPool.query(
+    `UPDATE crm_tasks
+     SET status = 'concluida', outcome = $2, completed_at = NOW(), updated_at = NOW()
+     WHERE dedup_key = $1 AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')`,
+    [`pendencia_p0:${issueId}`, `Resolvida por ${actorName}: ${resolution}`]
+  ).catch(() => {});
+
+  const followTask = await schedulePostIssueReturn(issue.customer_id, issue.summary).catch(() => null);
+  return { issue, followUpTask: followTask };
+}
+
+async function updateOrderLifecycle(orderId, { delivery_date, installation_date, needs_installation, status, return_amount } = {}, actorName = 'Equipe CRM') {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  const fields = [];
+  const params = [];
+  if (delivery_date !== undefined) {
+    params.push(delivery_date || null);
+    fields.push(`delivery_date = $${params.length}`);
+  }
+  if (installation_date !== undefined) {
+    params.push(installation_date || null);
+    fields.push(`installation_date = $${params.length}`);
+    if (installation_date) {
+      fields.push(`needs_installation = true`);
+      fields.push(`installation_status = 'concluida'`);
+    }
+  }
+  if (needs_installation !== undefined && !installation_date) {
+    params.push(Boolean(needs_installation));
+    fields.push(`needs_installation = $${params.length}`);
+    fields.push(`installation_status = CASE WHEN $${params.length}::boolean THEN 'aguardando_instalacao' ELSE 'nao_aplicavel' END`);
+  }
+  if (status) {
+    params.push(status);
+    fields.push(`status = $${params.length}`);
+  }
+  if (return_amount !== undefined) {
+    params.push(Number(return_amount || 0));
+    fields.push(`return_amount = $${params.length}`);
+    fields.push(`net_amount = GREATEST(0, COALESCE(gross_amount, net_amount, 0) - COALESCE(discount_amount, 0) - $${params.length})`);
+  }
+  if (fields.length === 0) throw new Error('Nenhum campo de ciclo do pedido informado.');
+  params.push(orderId);
+  const res = await crmPool.query(
+    `UPDATE crm_orders SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${params.length} RETURNING *`,
+    params
+  );
+  if (res.rows.length === 0) throw new Error('Pedido não encontrado.');
+  const order = res.rows[0];
+
+  recordAuditLog({
+    actor: { name: actorName },
+    action: 'order_lifecycle_updated',
+    targetId: order.id,
+    targetName: `Pedido ${order.external_id || order.id}`,
+    details: { delivery_date: order.delivery_date, installation_date: order.installation_date, needs_installation: order.needs_installation, status: order.status },
+  });
+
+  if (order.status === 'cancelado' || order.status === 'devolvido') {
+    await crmPool.query(
+      `UPDATE crm_sector_tickets SET status = 'cancelado', updated_at = NOW() WHERE order_id = $1 AND status NOT IN ('concluido', 'cancelado')`,
+      [order.id]
+    ).catch(() => {});
+  } else if (order.installation_date) {
+    await crmPool.query(
+      `UPDATE crm_sector_tickets SET status = 'concluido', completed_at = COALESCE(completed_at, NOW()), updated_at = NOW() WHERE order_id = $1 AND status <> 'concluido'`,
+      [order.id]
+    ).catch(() => {});
+    await crmPool.query(
+      `UPDATE crm_tasks SET status = 'concluida', outcome = 'Instalação registrada no pedido', completed_at = COALESCE(completed_at, NOW()), updated_at = NOW()
+       WHERE order_id = $1 AND task_type = 'instalacao_montagem' AND status <> 'concluida'`,
+      [order.id]
+    ).catch(() => {});
+  } else if (needs_installation === true) {
+    await ensureOrderInstallationTicket(order.id, { actorName }).catch(() => {});
+  }
+
+  await generateReguaTasks().catch(() => {});
+  try {
+    const crmIntelligenceService = require('./crmIntelligenceService');
+    await crmIntelligenceService.recalculateIntelligence();
+  } catch (_) {}
+
+  return order;
+}
+
+async function getTaskHistory(taskId) {
+  if (!crmPool || !taskId) return [];
+  const res = await crmPool.query(
+    `SELECT id, author_name, channel, summary, occurred_at AS created_at
+     FROM crm_interactions
+     WHERE task_id = $1
+     ORDER BY occurred_at DESC
+     LIMIT 30`,
+    [taskId]
+  );
+  return res.rows;
+}
+
+const PLANO_DIRETOR_FUNNELS = [
+  {
+    id: 'fun_comercial_dist',
+    name: 'Comercial Distribuidora',
+    slug: 'comercial_dist',
+    description: 'Funil fixo do Plano Diretor: Sigma Tools, Químicos SGT e Ferramentas',
+    color: '#f59e0b',
+    funnel_type: 'fixed_system',
+    stages: [
+      { id: 'stg_dist_1', title: 'Novo Lead / Handoff', color: '#64748b', order: 0, is_won: false, is_lost: false },
+      { id: 'stg_dist_2', title: 'Orçamento Enviado', color: '#0ea5e9', order: 1, is_won: false, is_lost: false },
+      { id: 'stg_dist_3', title: 'Negociação', color: '#f59e0b', order: 2, is_won: false, is_lost: false },
+      { id: 'stg_dist_4', title: 'Venda Fechada', color: '#10b981', order: 3, is_won: true, is_lost: false },
+      { id: 'stg_dist_5', title: 'Perdido', color: '#ef4444', order: 4, is_won: false, is_lost: true },
+    ],
+  },
+  {
+    id: 'fun_comercial_rep',
+    name: 'Comercial Representação',
+    slug: 'comercial_rep',
+    description: 'Funil fixo do Plano Diretor: Equipamentos, Scanners, Elevadores e Máquinas',
+    color: '#0ea5e9',
+    funnel_type: 'fixed_system',
+    stages: [
+      { id: 'stg_rep_1', title: 'Novo Lead / Handoff', color: '#64748b', order: 0, is_won: false, is_lost: false },
+      { id: 'stg_rep_2', title: 'Diagnóstico Técnico', color: '#8b5cf6', order: 1, is_won: false, is_lost: false },
+      { id: 'stg_rep_3', title: 'Proposta Enviada', color: '#f59e0b', order: 2, is_won: false, is_lost: false },
+      { id: 'stg_rep_4', title: 'Venda Fechada', color: '#10b981', order: 3, is_won: true, is_lost: false },
+      { id: 'stg_rep_5', title: 'Perdido', color: '#ef4444', order: 4, is_won: false, is_lost: true },
+    ],
+  },
+  {
+    id: 'fun_assistencia',
+    name: 'Assistência Técnica',
+    slug: 'assistencia',
+    description: 'Funil fixo do Plano Diretor: Chamados, Manutenção Preventiva e Garantia',
+    color: '#10b981',
+    funnel_type: 'fixed_system',
+    stages: [
+      { id: 'stg_ass_1', title: 'Chamado Aberto', color: '#64748b', order: 0, is_won: false, is_lost: false },
+      { id: 'stg_ass_2', title: 'Visita Agendada', color: '#0ea5e9', order: 1, is_won: false, is_lost: false },
+      { id: 'stg_ass_3', title: 'Em Execução', color: '#f59e0b', order: 2, is_won: false, is_lost: false },
+      { id: 'stg_ass_4', title: 'Concluído', color: '#10b981', order: 3, is_won: true, is_lost: false },
+      { id: 'stg_ass_5', title: 'Cancelado', color: '#ef4444', order: 4, is_won: false, is_lost: true },
+    ],
+  },
+];
+
+async function ensurePlanoDiretorFunnels() {
+  if (!crmPool) return;
+  for (const f of PLANO_DIRETOR_FUNNELS) {
+    await crmPool.query(
+      `INSERT INTO crm_funnels (id, name, slug, description, color, funnel_type)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (id) DO NOTHING`,
+      [f.id, f.name, f.slug, f.description, f.color, f.funnel_type]
+    ).catch(() => {});
+    for (const st of f.stages) {
+      await crmPool.query(
+        `INSERT INTO crm_stages (id, funnel_id, title, color, "order", is_won, is_lost)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (id) DO NOTHING`,
+        [st.id, f.id, st.title, st.color, st.order, st.is_won, st.is_lost]
+      ).catch(() => {});
+    }
+  }
+}
+
 async function createHandoffOpportunity({ customer_id, task_id, funnel_slug = 'comercial_dist', desired_product, estimated_value = null, priority = 'P1', next_action = '', created_by = 'Nathália' }) {
   if (!crmPool) throw new Error('Banco CRM indisponível');
   if (!customer_id || !desired_product) throw new Error('customer_id e desired_product são obrigatórios');
 
+  await ensurePlanoDiretorFunnels();
   const id = `opp_${crypto.randomBytes(6).toString('hex')}`;
   const res = await crmPool.query(
     `INSERT INTO crm_opportunities (
@@ -469,10 +1875,49 @@ async function createHandoffOpportunity({ customer_id, task_id, funnel_slug = 'c
     [id, customer_id, funnel_slug, desired_product, estimated_value, priority, next_action, created_by]
   );
 
+  // Cria também o card real na 1ª coluna do funil fixo em crm_leads
+  const targetFunnel = PLANO_DIRETOR_FUNNELS.find((f) => f.slug === funnel_slug) || PLANO_DIRETOR_FUNNELS[0];
+  const custRes = await crmPool.query('SELECT name, phone FROM crm_customers WHERE id = $1', [customer_id]).catch(() => ({ rows: [] }));
+  const cust = custRes.rows[0] || {};
+  const leadId = `lead_hnd_${crypto.randomBytes(5).toString('hex')}`;
+  await crmPool.query(
+    `INSERT INTO crm_leads (id, funnel_id, stage_id, title, customer_name, customer_phone, estimated_value, notes, origin, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'handoff_pos_venda',NOW(),NOW())`,
+    [
+      leadId,
+      targetFunnel.id,
+      targetFunnel.stages[0].id,
+      `${cust.name || 'Cliente'} — ${desired_product}`,
+      cust.name || 'Cliente',
+      cust.phone || '',
+      estimated_value || 0,
+      `Handoff de ${created_by}: ${next_action || desired_product}`,
+    ]
+  ).catch(() => {});
+
   if (task_id) {
-    await updateTask(task_id, { status: 'concluida', outcome: `Handoff criado para ${funnel_slug}: ${desired_product}` }, created_by).catch(() => {});
+    await updateTask(task_id, { status: 'concluida', outcome: `Enviado para ${targetFunnel.name}: ${desired_product}` }, created_by).catch(() => {});
   }
-  return res.rows[0];
+  const created = res.rows[0];
+  await crmPool.query(
+    `INSERT INTO crm_interactions (id, customer_id, task_id, author_name, channel, summary, occurred_at)
+     VALUES ($1, $2, $3, $4, 'interno', $5, NOW())`,
+    [
+      `int_${crypto.randomBytes(6).toString('hex')}`,
+      created.customer_id || null,
+      created.id,
+      created_by,
+      `Tarefa criada por ${created_by} e atribuída para ${created.assigned_name || created.assigned_to}`,
+    ]
+  ).catch(() => {});
+  recordAuditLog({
+    actor: { name: created_by },
+    action: 'task_created',
+    targetId: created.id,
+    targetName: created.title,
+    details: { assigned_to: created.assigned_to, assigned_name: created.assigned_name, priority: created.priority, due_date: created.due_date },
+  });
+  return created;
 }
 
 async function listOpportunities({ funnelSlug = 'all', status = 'aberta' } = {}) {
@@ -499,14 +1944,315 @@ async function listOpportunities({ funnelSlug = 'all', status = 'aberta' } = {})
   return res.rows;
 }
 
+function tokenizeForSimilarity(text) {
+  return new Set(
+    String(text || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !['aqui', 'tudo', 'como', 'para', 'voce', 'esta', 'mais', 'muito', 'esse', 'essa', 'pela', 'pelo'].includes(w))
+  );
+}
+
+async function autoCompleteTasksFromOutgoingMessages(customerId, outgoingMessages = [], actorName = 'Kommo Auto-Check') {
+  if (!crmPool || !customerId || !Array.isArray(outgoingMessages) || outgoingMessages.length === 0) return 0;
+
+  const pendingRes = await crmPool.query(
+    `SELECT t.id, t.title, t.created_at, t.customer_id, t.order_id, t.channel, tpl.body AS template_body
+     FROM crm_tasks t
+     LEFT JOIN crm_message_templates tpl ON tpl.id = t.template_id
+     WHERE t.customer_id = $1 AND t.status = 'pendente'`,
+    [customerId]
+  );
+  if (pendingRes.rows.length === 0) return 0;
+
+  let completedCount = 0;
+  for (const task of pendingRes.rows) {
+    const taskCreatedSec = Math.floor(new Date(task.created_at).getTime() / 1000);
+    const tplTokens = tokenizeForSimilarity(task.template_body || task.title);
+    if (tplTokens.size === 0) continue;
+
+    const matchedMsg = outgoingMessages.find((m) => {
+      const msgTs = Number(m.created_at || 0);
+      if (msgTs > 0 && msgTs < taskCreatedSec - 300) return false; // apenas mensagens após criação da tarefa
+      const msgTokens = tokenizeForSimilarity(m.text || '');
+      if (msgTokens.size === 0) return false;
+      let shared = 0;
+      for (const w of tplTokens) {
+        if (msgTokens.has(w)) shared++;
+      }
+      const ratio = shared / Math.min(tplTokens.size, 12);
+      return shared >= 4 || ratio >= 0.35;
+    });
+
+    if (matchedMsg) {
+      await updateTask(
+        task.id,
+        {
+          status: 'concluida',
+          outcome: `Concluída automaticamente via Kommo (mensagem compatível enviada em ${new Date((matchedMsg.created_at || Date.now() / 1000) * 1000).toLocaleString('pt-BR')})`,
+        },
+        actorName
+      );
+      completedCount++;
+    }
+  }
+  return completedCount;
+}
+
+let dailyOpsSchedulerStarted = false;
+function startDailyOperationsScheduler() {
+  if (dailyOpsSchedulerStarted || !crmPool) return;
+  dailyOpsSchedulerStarted = true;
+  const runCycle = async () => {
+    try {
+      await ensurePlanoDiretorFunnels();
+      await seedDefaultTemplates();
+      const [reg, rec] = await Promise.all([generateReguaTasks(), generateReconectaTasks()]);
+      console.log(`[CRM Operations] Scheduler diário executado: régua=${reg.created}, reconecta=${rec.created}`);
+    } catch (err) {
+      console.error('[CRM Operations] Erro no scheduler diário:', err.message);
+    }
+  };
+  setTimeout(runCycle, 15000);
+  const timer = setInterval(runCycle, 24 * 60 * 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
+async function callOmieApi(endpoint, call, param) {
+  if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) return null;
+  const res = await fetch(`https://app.omie.com.br/api/v1/${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      call,
+      app_key: process.env.OMIE_APP_KEY,
+      app_secret: process.env.OMIE_APP_SECRET,
+      param: [param],
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function getOrFetchOrderItemsFromOmie(orderId) {
+  if (!crmPool || !orderId) return { items: [], source: 'none' };
+
+  const existing = await crmPool.query(
+    `SELECT id, product_name, sku, quantity, unit_price, total_price
+     FROM crm_order_items
+     WHERE order_id = $1
+     ORDER BY created_at ASC`,
+    [orderId]
+  );
+  if (existing.rows.length > 0) {
+    return { items: existing.rows, source: 'db' };
+  }
+
+  const ordRes = await crmPool.query(
+    `SELECT o.*, c.cnpj, c.cpf, c.name AS customer_name
+     FROM crm_orders o
+     JOIN crm_customers c ON c.id = o.customer_id
+     WHERE o.id = $1`,
+    [orderId]
+  );
+  const ord = ordRes.rows[0];
+  if (!ord) return { items: [], source: 'not_found' };
+
+  const cleanDoc = String(ord.cnpj || ord.cpf || '').replace(/\D/g, '');
+  if (!cleanDoc) return { items: [], source: 'no_doc' };
+
+  // 1. Localiza cliente no Omie pelo CPF/CNPJ
+  const cliData = await callOmieApi('geral/clientes/', 'ListarClientes', {
+    pagina: 1,
+    registros_por_pagina: 5,
+    clientesFiltro: { cnpj_cpf: cleanDoc },
+  });
+  const omieClient = cliData?.clientes_cadastro?.[0];
+  if (!omieClient?.codigo_cliente_omie) {
+    return { items: [], source: 'omie_client_not_found' };
+  }
+
+  // 2. Busca pedidos do cliente no Omie
+  const pedData = await callOmieApi('produtos/pedido/', 'ListarPedidos', {
+    pagina: 1,
+    registros_por_pagina: 50,
+    filtrar_por_cliente: omieClient.codigo_cliente_omie,
+  });
+  const pedidos = pedData?.pedido_venda_produto || [];
+  if (pedidos.length === 0) {
+    return { items: [], source: 'omie_no_orders' };
+  }
+
+  const targetVal = Number(ord.net_amount || 0);
+  const targetDateMs = new Date(ord.order_date).getTime();
+
+  // Encontra o pedido mais compatível (mesmo valor aproximado ou mesma data)
+  let best = null;
+  let bestScore = -1;
+  for (const p of pedidos) {
+    const pVal = Number(p.total_pedido?.valor_total_pedido || 0);
+    const dStr = p.cabecalho?.data_previsao || p.infoCadastro?.dInc || '';
+    const [dd, mm, yyyy] = dStr.split('/');
+    const pDateMs = yyyy ? new Date(`${yyyy}-${mm}-${dd}`).getTime() : 0;
+    const valDiff = Math.abs(pVal - targetVal);
+    const dayDiff = pDateMs ? Math.abs(pDateMs - targetDateMs) / 86400000 : 999;
+
+    let score = 0;
+    if (valDiff <= 1) score += 100;
+    else if (valDiff <= 25) score += 60;
+    if (dayDiff <= 3) score += 50;
+    else if (dayDiff <= 15) score += 20;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+
+  if (!best || bestScore < 50 || !Array.isArray(best.det) || best.det.length === 0) {
+    return { items: [], source: 'omie_no_match' };
+  }
+
+  const savedItems = [];
+  for (const d of best.det) {
+    const prod = d.produto || {};
+    const itemId = `oi_${crypto.randomBytes(6).toString('hex')}`;
+    const productName = prod.descricao || 'Produto Omie';
+    const sku = prod.codigo || null;
+    const qty = Number(prod.quantidade || 1);
+    const unitPrice = Number(prod.valor_unitario || 0);
+    const totalPrice = Number(prod.valor_total || qty * unitPrice);
+    await crmPool.query(
+      `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [itemId, orderId, productName, sku, qty, unitPrice, totalPrice]
+    ).catch(() => {});
+    savedItems.push({ id: itemId, product_name: productName, sku, quantity: qty, unit_price: unitPrice, total_price: totalPrice });
+  }
+
+  return {
+    items: savedItems,
+    source: 'omie_synced',
+    omieOrderNumber: best.cabecalho?.numero_pedido || null,
+  };
+}
+
+async function linkOrderToOmieByNumber(orderId, omieRef) {
+  if (!crmPool || !orderId || !omieRef) throw new Error('Informe o número ou código do pedido no Omie.');
+  const cleanRef = String(omieRef).trim();
+  const isLongCode = cleanRef.length >= 8 && /^\d+$/.test(cleanRef);
+  const param = isLongCode ? { codigo_pedido: Number(cleanRef) } : { numero_pedido: cleanRef };
+
+  const res = await callOmieApi('produtos/pedido/', 'ConsultarPedido', param);
+  const p = res?.pedido_venda_produto;
+  if (!p || !Array.isArray(p.det) || p.det.length === 0) {
+    throw new Error(`Pedido "${cleanRef}" não encontrado no Omie ou sem itens.`);
+  }
+
+  const omieNum = String(p.cabecalho?.numero_pedido || cleanRef);
+  await crmPool.query('UPDATE crm_orders SET external_id = $1, updated_at = NOW() WHERE id = $2', [omieNum, orderId]);
+  await crmPool.query('DELETE FROM crm_order_items WHERE order_id = $1', [orderId]);
+
+  const savedItems = [];
+  for (const d of p.det) {
+    const prod = d.produto || {};
+    const itemId = `oi_${crypto.randomBytes(6).toString('hex')}`;
+    const productName = prod.descricao || 'Produto Omie';
+    const sku = prod.codigo || null;
+    const qty = Number(prod.quantidade || 1);
+    const unitPrice = Number(prod.valor_unitario || 0);
+    const totalPrice = Number(prod.valor_total || qty * unitPrice);
+    await crmPool.query(
+      `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [itemId, orderId, productName, sku, qty, unitPrice, totalPrice]
+    ).catch(() => {});
+    savedItems.push({ id: itemId, product_name: productName, sku, quantity: qty, unit_price: unitPrice, total_price: totalPrice });
+  }
+  return { items: savedItems, omieOrderNumber: omieNum, source: 'omie_linked' };
+}
+
+async function getCrossSellRecommendations(customerId) {
+  if (!crmPool || !customerId) return [];
+  const res = await crmPool.query(
+    'SELECT id, name, category, equipments, commercial_origin, abc_class FROM crm_customers WHERE id = $1',
+    [customerId]
+  );
+  const cust = res.rows[0];
+  if (!cust) return [];
+
+  const eqList = Array.isArray(cust.equipments) ? cust.equipments : [];
+  const eqText = eqList
+    .map((e) => (typeof e === 'string' ? e : `${e?.type || ''} ${e?.model || ''}`))
+    .join(' ')
+    .toLowerCase();
+
+  const suggestions = [];
+  const has = (kw) => eqText.includes(kw);
+
+  if (has('elevador') && !has('alinhamento') && !has('alinhador')) {
+    suggestions.push({ product: 'Alinhador 3D / Rampa de Alinhamento (Mahovi)', reason: 'Oficina já possui elevador e pode expandir ticket médio com geometria.' });
+  }
+  if (has('scanner') && !has('atf') && !has('troca de fluido')) {
+    suggestions.push({ product: 'Máquina de Troca de Fluido de Câmbio (ATF)', reason: 'Oficina focada em diagnóstico eletrônico — alta sinergia com serviço de câmbio automático.' });
+  }
+  if (has('scanner') && !has('arrefecimento')) {
+    suggestions.push({ product: 'Máquina de Troca de Líquido de Arrefecimento', reason: 'Serviço recorrente de alta margem para clientes que já usam scanner.' });
+  }
+  if (!has('scanner') && (has('elevador') || String(cust.category || '').toLowerCase().includes('mec'))) {
+    suggestions.push({ product: 'Scanner Automotivo EAATA 90 / Thinkcar', reason: 'Equipamento essencial de entrada para diagnóstico completo na oficina.' });
+  }
+  if (!has('recuperadora') && !has('ar condicionado')) {
+    suggestions.push({ product: 'Recuperadora de Gás Ar-Condicionado', reason: 'Nova linha de receita recorrente sazonal com retorno rápido.' });
+  }
+  if (cust.commercial_origin !== 'distribuicao' && cust.commercial_origin !== 'ambos') {
+    suggestions.push({ product: 'Linha Sigma Tools & Químicos SGT Chemicals', reason: 'Cliente ainda não compra distribuição — excelente porta de entrada para recompra mensal.' });
+  }
+  if (suggestions.length === 0) {
+    suggestions.push({ product: 'Revisão de Parque + Reposição Sigma Tools / Insumos', reason: 'Oficina já bem equipada — focar em insumos recorrentes e atualização tecnológica.' });
+  }
+  return suggestions.slice(0, 4);
+}
+
 module.exports = {
+  DEFAULT_TEMPLATES,
+  REGUA_MILESTONES,
+  findMissingTemplateVars,
+  renderTemplateBody,
+  getTaskOperationalGuidance,
+  resolveCommercialOwner,
+  resolveSectorAssignee,
+  ensureOrderInstallationTicket,
+  listSectorTickets,
+  assignSectorTicket,
+  completeSectorTicket,
+  processAwaitingResponseTimeouts,
+  selectReconectaTemplateCode,
+  advanceReconectaAfterTask,
+  schedulePostIssueReturn,
+  listCustomerOpenIssues,
+  resolveCustomerIssue,
+  updateOrderLifecycle,
   seedDefaultTemplates,
   listTemplates,
+  updateTemplateVersion,
   generateReguaTasks,
   generateReconectaTasks,
+  startDailyOperationsScheduler,
+  createTask,
   listTasks,
   getTaskSummary,
+  getDashboardOverview,
   updateTask,
+  getTaskHistory,
+  autoCompleteTasksFromOutgoingMessages,
+  getOrFetchOrderItemsFromOmie,
+  linkOrderToOmieByNumber,
+  getCrossSellRecommendations,
   createHandoffOpportunity,
   listOpportunities,
 };
