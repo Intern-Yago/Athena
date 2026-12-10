@@ -103,6 +103,7 @@ router.post('/jobs/daily', async (req, res) => {
       : { skipped: 'desligado' };
     const google = await googleCalendar.syncAll().catch((e) => ({ error: e.message }));
     const avisos = await require('./crmNotificationService').generateDueNotificationsForAll().catch((e) => ({ error: e.message }));
+    const vendaCruzadaIa = await require('./crmCrossSellAiService').generateSuggestions({ auto: true }).catch((e) => ({ error: e.message }));
     res.json({
       success: true,
       elapsedMs: Date.now() - started,
@@ -113,6 +114,7 @@ router.post('/jobs/daily', async (req, res) => {
       crm2,
       google,
       avisos,
+      vendaCruzadaIa: { created: vendaCruzadaIa.created, skipped: vendaCruzadaIa.skipped, error: vendaCruzadaIa.error },
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1906,6 +1908,34 @@ router.delete('/settings/:key', async (req, res) => {
 });
 
 // ── Venda cruzada pelo parque de equipamentos ──
+// Sugestões da IA: gerar (botão), aceitar (com edição opcional) e recusar. Só admin/gestor.
+router.post('/cross-sell/suggestions/generate', async (req, res) => {
+  try {
+    if (!isManagerUser(req.crmUser)) return res.status(403).json({ success: false, error: 'Só admin ou gestor pedem sugestões.' });
+    const r = await require('./crmCrossSellAiService').generateSuggestions({ actor: req.crmUser?.name || req.crmUser?.email });
+    res.json({ success: true, data: { ...r, settings: await require('./crmSettingsService').getSettings() } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: `Não foi possível gerar sugestões agora: ${err.message}` });
+  }
+});
+router.post('/cross-sell/suggestions/:id/accept', async (req, res) => {
+  try {
+    if (!isManagerUser(req.crmUser)) return res.status(403).json({ success: false, error: 'Só admin ou gestor decidem sugestões.' });
+    const data = await require('./crmCrossSellAiService').acceptSuggestion(req.params.id, req.body?.rule || null, req.crmUser?.name || req.crmUser?.email);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+router.delete('/cross-sell/suggestions/:id', async (req, res) => {
+  try {
+    if (!isManagerUser(req.crmUser)) return res.status(403).json({ success: false, error: 'Só admin ou gestor decidem sugestões.' });
+    const data = await require('./crmCrossSellAiService').rejectSuggestion(req.params.id, req.crmUser?.name || req.crmUser?.email);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
 router.get('/cross-sell', async (req, res) => {
   try {
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 8));

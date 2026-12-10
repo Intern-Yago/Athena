@@ -36,7 +36,16 @@ const DEFAULTS = {
   notify_due_today: true,
   notify_overdue: true,
   notify_transfer: true,
+  // Sugestões automáticas de venda cruzada (IA): de vez em quando a IA propõe regras; o gestor aceita ou recusa
+  cross_sell_ai_auto: true,
+  cross_sell_ai_interval_days: 7,
+  cross_sell_suggestions: [],
+  cross_sell_rejected: [],
+  cross_sell_ai_last_run: '',
 };
+
+// Mantidas pelo próprio CRM (aceitar/recusar sugestões); o PUT do painel não as altera
+const INTERNAL_KEYS = new Set(['cross_sell_suggestions', 'cross_sell_rejected', 'cross_sell_ai_last_run']);
 
 let cache = null;
 let cacheTs = 0;
@@ -76,7 +85,10 @@ function validate(key, value) {
     case 'notify_due_today':
     case 'notify_overdue':
     case 'notify_transfer':
+    case 'cross_sell_ai_auto':
       return Boolean(value);
+    case 'cross_sell_ai_interval_days':
+      return clampInt(value, 1, 90);
     case 'cross_sell_rules': {
       if (!Array.isArray(value)) throw new Error('Regras de venda cruzada inválidas.');
       return value.slice(0, 40).map((r) => ({
@@ -97,7 +109,7 @@ async function updateSettings(patch = {}, actor = 'Equipe CRM') {
   if (!crmPool) throw new Error('Banco CRM indisponível');
   const changed = {};
   for (const [key, raw] of Object.entries(patch || {})) {
-    if (!(key in DEFAULTS)) continue;
+    if (!(key in DEFAULTS) || INTERNAL_KEYS.has(key)) continue;
     const value = validate(key, raw);
     await crmPool.query(
       `INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES ($1, $2::jsonb, $3, NOW())
@@ -121,4 +133,14 @@ async function resetSetting(key, actor = 'Equipe CRM') {
   return getSettings();
 }
 
-module.exports = { getSettings, updateSettings, resetSetting, DEFAULTS, _clearCache: () => { cache = null; } };
+async function writeInternal(key, value, actor = 'Sistema CRM') {
+  if (!crmPool || !INTERNAL_KEYS.has(key)) throw new Error(`Configuração interna desconhecida: ${key}`);
+  await crmPool.query(
+    `INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES ($1, $2::jsonb, $3, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+    [key, JSON.stringify(value), actor]
+  );
+  cache = null;
+}
+
+module.exports = { writeInternal, getSettings, updateSettings, resetSetting, DEFAULTS, _clearCache: () => { cache = null; } };

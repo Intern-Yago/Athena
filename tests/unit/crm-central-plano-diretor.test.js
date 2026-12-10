@@ -272,3 +272,49 @@ test('indicadores: execução operacional e filtro por responsável; alertas lev
   assert.equal(own.demand.open, 0);
   assert.deepEqual(ind.alerts.find((a) => a.key === 'tarefas_vencidas').preset, { dueFilter: 'atrasadas' });
 });
+
+test('IA sugere regras de venda cruzada; só entram quando aceitas; recusadas não voltam', async () => {
+  const ai = require(path.join(CRM, 'crmCrossSellAiService'));
+  const st = require(path.join(CRM, 'crmSettingsService'));
+  await db.query(`INSERT INTO crm_equipments (id, name) VALUES ('eq_1','Balanceadora Pneus 26'), ('eq_2','Desmontadora Automática'), ('eq_3','Calibrador de Pneus Digital')`);
+  let calls = 0;
+  ai._setAiCaller(async ({ userPrompt }) => {
+    calls += 1;
+    assert.doesNotMatch(userPrompt, /R\$|preço/i, 'nada de preço para a IA');
+    return JSON.stringify({ sugestoes: [
+      { base: 'Desmontadora', palavras: ['desmontadora'], ofertas: [{ nome: 'Calibrador de pneus', palavras: ['calibrador'] }], motivo: 'Quem desmonta pneu calibra depois.' },
+      { base: 'Desmontadora', palavras: ['desmontadora'], ofertas: [{ nome: 'Produto inventado', palavras: ['teletransportador'] }], motivo: 'x' },
+    ] });
+  });
+  st._clearCache();
+  const r = await ai.generateSuggestions({ actor: 'Gestora' });
+  assert.equal(r.created, 1, 'produto que a Athena não vende é descartado');
+  let s = await st.getSettings();
+  assert.equal(s.cross_sell_suggestions.length, 1);
+  assert.ok(!s.cross_sell_rules.some((x) => x.base === 'Desmontadora'), 'sugestão não vira regra sozinha');
+
+  // aceitar com edição
+  s = await ai.acceptSuggestion(s.cross_sell_suggestions[0].id, {
+    base: 'Desmontadora de pneus', palavras: ['desmontadora'], ofertas: [{ nome: 'Calibrador digital', palavras: ['calibrador'] }],
+  }, 'Gestora');
+  assert.ok(s.cross_sell_rules.some((x) => x.base === 'Desmontadora de pneus' && x.ofertas[0].nome === 'Calibrador digital'));
+  assert.equal(s.cross_sell_suggestions.length, 0);
+  assert.ok(s.cross_sell_rules.some((x) => x.base === 'Elevador'), 'regras do Plano continuam');
+
+  // recusar: não volta
+  ai._setAiCaller(async () => JSON.stringify({ sugestoes: [
+    { base: 'Balanceadora', palavras: ['balanceadora'], ofertas: [{ nome: 'Desmontadora', palavras: ['desmontadora'] }], motivo: 'y' },
+  ] }));
+  await ai.generateSuggestions({});
+  s = await st.getSettings();
+  s = await ai.rejectSuggestion(s.cross_sell_suggestions[0].id, 'Gestora');
+  assert.equal((await ai.generateSuggestions({})).created, 0, 'recusada não é sugerida de novo');
+
+  // rodada automática respeita o intervalo e o liga/desliga
+  assert.equal((await ai.generateSuggestions({ auto: true })).skipped, 'intervalo');
+  await st.updateSettings({ cross_sell_ai_auto: false });
+  assert.equal((await ai.generateSuggestions({ auto: true })).skipped, 'desligado');
+  await st.updateSettings({ cross_sell_suggestions: [{ id: 'x' }] });
+  assert.equal((await st.getSettings()).cross_sell_suggestions.length, 0, 'painel não escreve as sugestões direto');
+  assert.ok(calls >= 1);
+});
