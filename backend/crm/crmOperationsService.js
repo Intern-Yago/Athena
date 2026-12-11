@@ -1273,6 +1273,7 @@ async function listTasks({ status = 'fila_ativa', priority = 'all', category = '
   // Vencimento (Plano Diretor 08: hoje, atrasadas, futuras)
   if (due === 'hoje') where += ` AND t.due_date = ${TODAY_BR_SQL}`;
   else if (due === 'atrasadas') where += ` AND t.due_date < ${TODAY_BR_SQL}`;
+  else if (due === 'ate_hoje') where += ` AND t.due_date <= ${TODAY_BR_SQL}`;
   else if (due === 'futuras') where += ` AND t.due_date > ${TODAY_BR_SQL}`;
   else if (due === 'semana') where += ` AND t.due_date BETWEEN ${TODAY_BR_SQL} AND ${TODAY_BR_SQL} + 7`;
   if (campaign && campaign !== 'all') {
@@ -1905,6 +1906,8 @@ async function updateTask(id, { status, outcome, result_type, script_sent, next_
       ]
     ).catch(() => {});
   }
+  // Funis Pós-vendas e Reconecta acompanham o resultado da tarefa
+  require('./crmPlanoDiretorBoards').syncCustomerSoon(task.customer_id);
   return task;
 }
 
@@ -1941,6 +1944,7 @@ async function resolveCustomerIssue(issueId, { resolution = '' } = {}, actorName
   ).catch(() => {});
 
   const followTask = await schedulePostIssueReturn(issue.customer_id, issue.summary).catch(() => null);
+  require('./crmPlanoDiretorBoards').syncCustomerSoon(issue.customer_id);
   return { issue, followUpTask: followTask };
 }
 
@@ -2016,6 +2020,7 @@ async function updateOrderLifecycle(orderId, { delivery_date, installation_date,
     await crmIntelligenceService.recalculateIntelligence();
   } catch (_) {}
 
+  require('./crmPlanoDiretorBoards').syncCustomerSoon(order?.customer_id);
   return order;
 }
 
@@ -2098,6 +2103,8 @@ async function ensurePlanoDiretorFunnels() {
       ).catch(() => {});
     }
   }
+  // Pós-vendas e Reconecta (Plano Diretor 05) e a etapa Qualificação nos funis comerciais
+  await require('./crmPlanoDiretorBoards').ensureBoardFunnels({ force: true }).catch((e) => console.warn('[Funis Plano Diretor]', e.message));
 }
 
 /**
@@ -2199,6 +2206,7 @@ async function createHandoffOpportunity({
     details: { funnel: targetFunnel.slug, assigned_to: owner.email, quantity: qty, expected_date: desiredDate, estimated_value: value, origin: originTag },
   });
   dashboardOverviewCache.clear();
+  require('./crmPlanoDiretorBoards').syncCustomerSoon(customer_id);
   return { ...created, lead_id: leadId, funnel_id: targetFunnel.id };
 }
 
@@ -2316,7 +2324,8 @@ function startDailyOperationsScheduler() {
       await seedDefaultTemplates();
       const [reg, rec] = await Promise.all([generateReguaTasks(), generateReconectaTasks()]);
       const ntf = await crmNotifications.generateDueNotificationsForAll().catch(() => ({ created: 0 }));
-      console.log(`[CRM Operations] Scheduler diário executado: régua=${reg.created}, reconecta=${rec.created}, avisos=${ntf.created}`);
+      const brd = await require('./crmPlanoDiretorBoards').syncPlanoDiretorBoards().catch((e) => ({ created: 0, moved: 0, error: e.message }));
+      console.log(`[CRM Operations] Scheduler diário executado: régua=${reg.created}, reconecta=${rec.created}, avisos=${ntf.created}, funis pós-vendas/reconecta: ${brd.created} novos, ${brd.moved} movidos`);
     } catch (err) {
       console.error('[CRM Operations] Erro no scheduler diário:', err.message);
     }
@@ -2519,5 +2528,6 @@ module.exports = {
   getOrFetchOrderItemsFromOmie,
   linkOrderToOmieByNumber,
   createHandoffOpportunity,
+  ensurePlanoDiretorFunnels,
   listOpportunities,
 };

@@ -93,7 +93,7 @@ router.post('/jobs/daily', async (req, res) => {
     }
     const started = Date.now();
     const omie = await crmOmieSyncService.syncIncrementalOmieOrders({ maxPages: 2 }).catch((e) => ({ error: e.message }));
-    const intel = await crmIntelligenceService.recalculateIntelligence().catch((e) => ({ error: e.message }));
+    const intel = await crmIntelligenceService.recalculateAllCustomerMetrics().catch((e) => ({ error: e.message }));
     // Com o CRM 2.0 ligado, régua e Reconecta passam a ser do 2.0 (evita contato duplicado com o cliente)
     const crm2On = process.env.CRM2_ENABLED === '1';
     const regua = crm2On ? { skipped: 'crm2' } : await crmOperationsService.generateReguaTasks().catch((e) => ({ error: e.message }));
@@ -101,6 +101,10 @@ router.post('/jobs/daily', async (req, res) => {
     const crm2 = crm2On && crm2Mod?.runDailyJob
       ? await crm2Mod.runDailyJob(getCrm2Db()).catch((e) => ({ error: e.message }))
       : { skipped: 'desligado' };
+    // Funis Pós-vendas e Reconecta (Plano Diretor 05): cria os funis e move os cards depois da régua e da Reconecta
+    const funis = await crmOperationsService.ensurePlanoDiretorFunnels()
+      .then(() => require('./crmPlanoDiretorBoards').syncPlanoDiretorBoards())
+      .catch((e) => ({ error: e.message }));
     const google = await googleCalendar.syncAll().catch((e) => ({ error: e.message }));
     const avisos = await require('./crmNotificationService').generateDueNotificationsForAll().catch((e) => ({ error: e.message }));
     const vendaCruzadaIa = await require('./crmCrossSellAiService').generateSuggestions({ auto: true }).catch((e) => ({ error: e.message }));
@@ -112,6 +116,7 @@ router.post('/jobs/daily', async (req, res) => {
       regua,
       reconecta,
       crm2,
+      funis,
       google,
       avisos,
       vendaCruzadaIa: { created: vendaCruzadaIa.created, skipped: vendaCruzadaIa.skipped, error: vendaCruzadaIa.error },
@@ -1370,6 +1375,25 @@ router.get('/dashboard/overview', async (req, res) => {
       isAdmin,
       userEmail: req.crmUser?.email || '',
       filters: { from, to, modality, supplier, owner },
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Painel comercial da página inicial: inteligência, alertas, minha rotina e funil do mês
+router.get('/dashboard/commercial', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    const isAdmin = role === 'admin' || role === 'gestor';
+    const data = await require('./crmCommercialPanelService').getCommercialPanel({
+      isAdmin,
+      userEmail: req.crmUser?.email || '',
+      userId: req.crmUser?.id || '',
+      owner: req.query?.owner || '',
+      ym: req.query?.month || '',
+      funnel: String(req.query?.funnel || 'comercial').slice(0, 64),
     });
     res.json({ success: true, data });
   } catch (err) {

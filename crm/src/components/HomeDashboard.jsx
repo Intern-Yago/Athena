@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import CommercialPanel from './CommercialPanel';
 import {
   Layers, MapPin, Users, CheckCircle2,
   Calendar, Crown, Bot
@@ -215,6 +216,16 @@ export default function HomeDashboard({
             </p>
           </section>
         )}
+
+        {/* Painel comercial: inteligência, alertas, minha rotina e funil do mês */}
+        <CommercialPanel
+          owner={owner}
+          isAdmin={isAdmin}
+          team={team}
+          onOpenTasks={openTasksWithFilter}
+          onOpenCustomers={openCustomersWithFilter}
+          onNavigate={onNavigate}
+        />
 
         {/* Faixa Financeira Contínua (Admin) */}
         {isAdmin && overview?.financials && (

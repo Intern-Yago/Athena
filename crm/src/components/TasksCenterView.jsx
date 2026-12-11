@@ -32,7 +32,9 @@ export default function TasksCenterView() {
   const [summary, setSummary] = useState({ pendentes: 0, aguardandoResposta: 0, filaAtiva: 0, atrasadas: 0, p0Abertas: 0, concluidasHoje: 0, concluidasTotal: 0 });
   const [tasks, setTasks] = useState([]);
   const [teamUsers, setTeamUsers] = useState([]);
-  const [assignedFilter, setAssignedFilter] = useState('all');
+  const [assignedFilter, setAssignedFilter] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('athena_crm_tasks_preset') || '{}').assignedTo || 'all'; } catch (_) { return 'all'; }
+  });
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskForm, setNewTaskForm] = useState({ title: '', description: '', assigned_to: 'admathenas2026@gmail.com', priority: 'P1', due_date: new Date().toISOString().slice(0, 10) });
   const [scripts, setScripts] = useState([]);
@@ -43,23 +45,16 @@ export default function TasksCenterView() {
   const [runningJob, setRunningJob] = useState(null);
   const [banner, setBanner] = useState(null);
 
-  const [statusFilter, setStatusFilter] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem('athena_crm_tasks_preset');
-      if (raw) {
-        const parsed = JSON.parse(raw).statusFilter;
-        return parsed === 'pendente' ? 'fila_ativa' : (parsed || 'fila_ativa');
-      }
-    } catch (_) {}
-    return 'fila_ativa';
+  // Filtro vindo da página inicial (indicadores, alertas e Minha rotina): lido uma vez e descartado
+  const [tasksPreset] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('athena_crm_tasks_preset') || '{}') || {}; } catch (_) { return {}; }
   });
-  const [dueFilter, setDueFilter] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem('athena_crm_tasks_preset');
-      if (raw) return JSON.parse(raw).dueFilter || 'all';
-    } catch (_) {}
-    return 'all';
-  });
+  // Descarta depois de montar (no modo de desenvolvimento o React chama o inicializador duas vezes)
+  useEffect(() => { sessionStorage.removeItem('athena_crm_tasks_preset'); }, []);
+  const [statusFilter, setStatusFilter] = useState(() => (
+    tasksPreset.statusFilter === 'pendente' ? 'fila_ativa' : (tasksPreset.statusFilter || 'fila_ativa')
+  ));
+  const [dueFilter, setDueFilter] = useState(tasksPreset.dueFilter || 'all');
   const [campaignFilter, setCampaignFilter] = useState('all');
   const [searchText, setSearchText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -67,21 +62,12 @@ export default function TasksCenterView() {
     const t = setTimeout(() => setSearchQuery(searchText.trim()), 350);
     return () => clearTimeout(t);
   }, [searchText]);
-  const [priorityFilter, setPriorityFilter] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem('athena_crm_tasks_preset');
-      if (raw) {
-        sessionStorage.removeItem('athena_crm_tasks_preset');
-        return JSON.parse(raw).priorityFilter || 'all';
-      }
-    } catch (_) {}
-    return 'all';
-  });
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState(tasksPreset.priorityFilter || 'all');
+  const [categoryFilter, setCategoryFilter] = useState(tasksPreset.categoryFilter || 'all');
   const [scriptCategoryTab, setScriptCategoryTab] = useState('all');
 
   // Split View state
-  const [selectedTaskId, setSelectedTaskId] = useState(null);
+  const [selectedTaskId, setSelectedTaskId] = useState(tasksPreset.taskId || null);
   const [editableScript, setEditableScript] = useState('');
   const [customerOrders, setCustomerOrders] = useState(null);
   const [taskHistory, setTaskHistory] = useState([]);
@@ -648,6 +634,7 @@ export default function TasksCenterView() {
             >
               <option value="all">Qualquer vencimento</option>
               <option value="atrasadas">Atrasadas</option>
+              <option value="ate_hoje">Até hoje (atrasadas e de hoje)</option>
               <option value="hoje">Vencem hoje</option>
               <option value="semana">Próximos 7 dias</option>
               <option value="futuras">Futuras</option>
