@@ -1144,6 +1144,13 @@ async function generateReconectaTasks({ dailyCap, gestoraCap } = {}) {
           SELECT 1 FROM crm_tasks t
           WHERE t.customer_id = c.id AND t.task_category = 'reconecta' AND t.dedup_key = 'reconecta:' || c.id || ':' || $1
         )
+        -- Plano Diretor 03/10: sem dupla atribuição. Quem comprou no último ano (fora do histórico importado)
+        -- está na régua oficial de pós-vendas, que vai até Venda + 365 dias; a Reconecta é para os demais.
+        AND NOT EXISTS (
+          SELECT 1 FROM crm_orders ro
+          WHERE ro.customer_id = c.id AND ro.status IN ('valido', 'confirmado', 'devolvido_parcial')
+            AND ro.import_batch_id IS NULL AND ro.order_date >= CURRENT_DATE - 365
+        )
       ORDER BY c.priority_band ASC, c.rfv_v_total DESC NULLS LAST
       LIMIT $2
     `, [ym, remainingSlots, q.strategic]);

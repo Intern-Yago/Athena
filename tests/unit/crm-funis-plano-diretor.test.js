@@ -33,7 +33,8 @@ const stageOf = async (leadId) => (await db.query('SELECT stage_id FROM crm_lead
 test('regras puras: etapa do pós-vendas, da Reconecta e movimento só para a frente', () => {
   assert.equal(boards.computePostSaleStage({ age_days: 0 }), 'nova');
   assert.equal(boards.computePostSaleStage({ age_days: 1, done_24h: true }), 'entrega');
-  assert.equal(boards.computePostSaleStage({ age_days: 120 }), 'relacionamento', 'pedido antigo sem entrega registrada não fica parado');
+  assert.equal(boards.computePostSaleStage({ age_days: 120 }), 'entrega', 'sem data de entrega não se presume entrega (Plano 06)');
+  assert.equal(boards.computePostSaleStage({ age_days: 120, delivery_confirmed: true }), 'relacionamento', 'entrega confirmada pela tarefa segue o fluxo');
   assert.equal(boards.computePostSaleStage({ age_days: 5, delivery_date: '2026-12-01' }), 'acompanhamento');
   assert.equal(boards.computePostSaleStage({ age_days: 20, delivery_date: 'x', satisfied: true }), 'satisfeito');
   assert.equal(boards.computePostSaleStage({ age_days: 40, delivery_date: 'x', satisfied: true }), 'relacionamento');

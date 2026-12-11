@@ -92,7 +92,7 @@ router.post('/jobs/daily', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Token de job diário inválido ou não configurado.' });
     }
     const started = Date.now();
-    const omie = await crmOmieSyncService.syncIncrementalOmieOrders({ maxPages: 2 }).catch((e) => ({ error: e.message }));
+    const omie = await crmOmieSyncService.syncIncrementalOmieOrders().catch((e) => ({ error: e.message }));
     const intel = await crmIntelligenceService.recalculateAllCustomerMetrics().catch((e) => ({ error: e.message }));
     // Com o CRM 2.0 ligado, régua e Reconecta passam a ser do 2.0 (evita contato duplicado com o cliente)
     const crm2On = process.env.CRM2_ENABLED === '1';
@@ -1706,7 +1706,7 @@ router.get('/customers/:id/talks', async (req, res) => {
 
 router.post('/orders/sync-omie', async (req, res) => {
   try {
-    const data = await crmOmieSyncService.syncIncrementalOmieOrders({ maxPages: Number(req.body?.maxPages) || 2 });
+    const data = await crmOmieSyncService.syncIncrementalOmieOrders(req.body?.sinceDate ? { sinceDate: String(req.body.sinceDate).slice(0, 10) } : {});
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

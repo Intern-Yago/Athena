@@ -37,123 +37,231 @@ function avisarCrm2(reason) {
   try { require('./v2/legacySync').scheduleLegacySync(() => crmPool, reason); } catch (_) { /* ponte opcional */ }
 }
 
-async function runIncrementalOmieOrders({ maxPages = 3 } = {}) {
+// Chamada estrita ao Omie para a sincronização: tenta de novo em falha de rede, 5xx e limite de consumo,
+// e lança erro quando o Omie recusa (antes, uma falha virava "nenhum pedido" e passava como sucesso).
+async function callOmieStrict(endpoint, call, param, { tries = 3, fetchImpl = fetch } = {}) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    try {
+      const res = await fetchImpl(`https://app.omie.com.br/api/v1/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ call, app_key: process.env.OMIE_APP_KEY, app_secret: process.env.OMIE_APP_SECRET, param: [param] }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const body = await res.json().catch(() => null);
+      const fault = String(body?.faultstring || '');
+      // "Não existem registros" é resposta normal de página vazia
+      if (/n[ãa]o existem registros/i.test(fault)) return { pedido_venda_produto: [], total_de_paginas: 0 };
+      if (res.ok && !fault) return body;
+      lastErr = new Error(`Omie ${call}: ${fault || `HTTP ${res.status}`}`);
+      const retriable = (!fault && (res.status >= 500 || res.status === 429)) || /consumo|bloquead|tente novamente|timeout|indispon/i.test(fault);
+      if (!retriable) break;
+    } catch (e) {
+      lastErr = e;
+    }
+    if (attempt < tries) await new Promise((r) => setTimeout(r, 2000 * attempt));
+  }
+  throw lastErr || new Error(`Omie ${call}: falha sem detalhe`);
+}
+
+const brDate = (d) => {
+  const x = new Date(d);
+  return `${String(x.getUTCDate()).padStart(2, '0')}/${String(x.getUTCMonth() + 1).padStart(2, '0')}/${x.getUTCFullYear()}`;
+};
+
+// Ponto de controle persistente (sobrevive a reinício do servidor)
+const STATE_KEY = '_omie_sync_state';
+async function readSyncState() {
+  const r = await crmPool.query('SELECT value FROM crm_settings WHERE key = $1', [STATE_KEY]).catch(() => ({ rows: [] }));
+  return r.rows[0]?.value || {};
+}
+async function writeSyncState(patch) {
+  const cur = await readSyncState();
+  const next = { ...cur, ...patch };
+  await crmPool.query(
+    `INSERT INTO crm_settings (key, value, updated_by, updated_at) VALUES ($1, $2::jsonb, 'sincronizacao_omie', NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [STATE_KEY, JSON.stringify(next)]
+  ).catch(() => {});
+  return next;
+}
+
+let omieSchemaReady = false;
+async function ensureOmieSyncSchema() {
+  if (omieSchemaReady) return;
+  await crmPool.query('ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS omie_client_id BIGINT');
+  omieSchemaReady = true;
+}
+
+const isYes = (v) => String(v || '').toUpperCase() === 'S';
+
+// Pedido do Omie que já veio da planilha: mesmo número de pedido Omie, ou mesmo cliente e valor
+// com data a até 45 dias (a planilha pode ter usado a data de inclusão e o Omie a de faturamento). Não duplica.
+async function findImportedTwin(customerId, orderDate, amount, numero) {
+  const r = await crmPool.query(
+    `SELECT id FROM crm_orders
+      WHERE customer_id = $1 AND COALESCE(dedup_key, '') NOT LIKE 'omie:%'
+        AND (
+          (origin = 'distribuicao' AND external_id IN ($4::text, 'omie#' || $4::text))
+          OR ($3::numeric > 0 AND ABS(order_date - $2::date) <= 45 AND ABS(net_amount - $3::numeric) <= GREATEST(1, $3::numeric * 0.01))
+        )
+      LIMIT 1`,
+    [customerId, orderDate, amount, numero]
+  );
+  return r.rows[0]?.id || null;
+}
+
+async function resolveOmieCustomer(omieClientId, omie, cache) {
+  if (!omieClientId) return null;
+  if (cache.has(omieClientId)) return cache.get(omieClientId);
+  const byOmie = await crmPool.query('SELECT id FROM crm_customers WHERE omie_client_id = $1 LIMIT 1', [omieClientId]);
+  if (byOmie.rows[0]) { cache.set(omieClientId, byOmie.rows[0].id); return byOmie.rows[0].id; }
+
+  const cli = await omie('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: omieClientId });
+  const cleanDoc = String(cli?.cnpj_cpf || '').replace(/\D/g, '');
+  let customerId = null;
+  if (cleanDoc) {
+    const cRes = await crmPool.query(
+      `SELECT id FROM crm_customers
+        WHERE REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1 OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
+        LIMIT 1`, [cleanDoc]);
+    customerId = cRes.rows[0]?.id || null;
+  }
+  if (customerId) {
+    await crmPool.query('UPDATE crm_customers SET omie_client_id = COALESCE(omie_client_id, $2) WHERE id = $1', [customerId, omieClientId]);
+  } else {
+    // Cliente novo (inclusive sem CPF/CNPJ no Omie: o pedido não é descartado; o cadastro fica para revisão)
+    customerId = `cust_omie_${crypto.randomBytes(5).toString('hex')}`;
+    const isCnpj = cleanDoc.length > 11;
+    await crmPool.query(
+      `INSERT INTO crm_customers (id, name, fantasy_name, cnpj, cpf, phone, city, state, relationship_type, commercial_origin,
+                                  acquisition_origin, omie_client_id, document_pending_review, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'comprador','distribuicao','em_analise',$9,$10,NOW(),NOW())`,
+      [
+        customerId,
+        cli?.razao_social || cli?.nome_fantasia || `Cliente Omie ${omieClientId}`,
+        cli?.nome_fantasia || null,
+        cleanDoc && isCnpj ? cleanDoc : null,
+        cleanDoc && !isCnpj ? cleanDoc : null,
+        cli?.telefone1_numero ? `(${cli.telefone1_ddd || ''}) ${cli.telefone1_numero}` : null,
+        cli?.cidade || null,
+        cli?.estado || null,
+        omieClientId,
+        !cleanDoc,
+      ]
+    );
+  }
+  cache.set(omieClientId, customerId);
+  return customerId;
+}
+
+// Sincronização incremental com ponto de controle: pedidos faturados desde a última sincronização boa
+// (menos 90 dias: o filtro do Omie usa a data de inclusão, e o faturamento pode vir semanas depois), todas as páginas, cancelamentos e devoluções refletidos.
+// Primeira execução (sem ponto de controle): desde 01/01/2026, para o CRM ter o histórico completo do Omie.
+async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie = callOmieStrict } = {}) {
   if (!crmPool) return { imported: 0, skipped: 0, errors: 0 };
   if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) {
     return { imported: 0, skipped: 0, errors: 0, reason: 'omie_env_missing' };
   }
+  await ensureOmieSyncSchema();
+  const state = await readSyncState();
+  const startedAt = new Date();
+  const from = sinceDate
+    ? new Date(sinceDate)
+    : state.checkpoint ? new Date(new Date(state.checkpoint).getTime() - 90 * 86400000) : new Date('2026-01-01T00:00:00Z');
 
-  let imported = 0;
-  let skipped = 0;
-  let errors = 0;
+  let imported = 0, skipped = 0, errors = 0, cancelled = 0, twins = 0, pages = 0;
+  const errorSamples = [];
+  const clientCache = new Map();
 
   for (let page = 1; page <= maxPages; page++) {
-    const data = await callOmie('produtos/pedido/', 'ListarPedidos', {
+    const data = await omie('produtos/pedido/', 'ListarPedidos', {
       pagina: page,
       registros_por_pagina: 50,
       apenas_importado_api: 'N',
-      filtrar_por_etapa: '60', // Faturado
+      etapa: '60', // Faturado (o nome antigo, filtrar_por_etapa, era recusado pelo Omie)
+      filtrar_por_data_de: brDate(from),
+      filtrar_por_data_ate: brDate(new Date(startedAt.getTime() + 86400000)),
     });
+    pages++;
     const pedidos = data?.pedido_venda_produto || [];
-    if (pedidos.length === 0) break;
-
     for (const p of pedidos) {
+      const codigoPedido = p.cabecalho?.codigo_pedido || p.cabecalho?.numero_pedido;
       try {
-        const codigoPedido = p.cabecalho?.codigo_pedido || p.cabecalho?.numero_pedido;
         if (!codigoPedido) continue;
         const dedupKey = `omie:${codigoPedido}`;
+        const numero = String(p.cabecalho?.numero_pedido || codigoPedido);
+        const info = p.infoCadastro || {};
+        const cancelledNow = isYes(info.cancelado);
+        const returnedNow = isYes(info.devolvido);
 
-        const exists = await crmPool.query('SELECT id FROM crm_orders WHERE dedup_key = $1', [dedupKey]);
-        if (exists.rows.length > 0) {
-          skipped++;
+        const exists = await crmPool.query('SELECT id, status FROM crm_orders WHERE dedup_key = $1', [dedupKey]);
+        if (exists.rows[0]) {
+          const next = cancelledNow ? 'cancelado' : returnedNow ? 'devolvido' : null;
+          if (next && exists.rows[0].status !== next) {
+            await crmPool.query(`UPDATE crm_orders SET status = $2, updated_at = NOW(), notes = COALESCE(notes,'') || $3 WHERE id = $1`,
+              [exists.rows[0].id, next, ` [${next} no Omie, visto pela sincronização]`]);
+            cancelled++;
+          } else skipped++;
           continue;
         }
+        if (cancelledNow) { skipped++; continue; }
 
-        const omieClientId = p.cabecalho?.codigo_cliente;
-        let customerId = null;
-        if (omieClientId) {
-          const cli = await callOmie('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: omieClientId });
-          const cleanDoc = String(cli?.cnpj_cpf || '').replace(/\D/g, '');
-          if (cleanDoc) {
-            const cRes = await crmPool.query(
-              `SELECT id FROM crm_customers
-               WHERE REGEXP_REPLACE(COALESCE(cnpj,''), '\\D', '', 'g') = $1
-                  OR REGEXP_REPLACE(COALESCE(cpf,''), '\\D', '', 'g') = $1
-               LIMIT 1`,
-              [cleanDoc]
-            );
-            if (cRes.rows[0]) {
-              customerId = cRes.rows[0].id;
-            } else {
-              customerId = `cust_omie_${crypto.randomBytes(5).toString('hex')}`;
-              const isCnpj = cleanDoc.length > 11;
-              await crmPool.query(
-                `INSERT INTO crm_customers (id, name, fantasy_name, cnpj, cpf, phone, city, state, relationship_type, commercial_origin, acquisition_origin, created_at, updated_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'comprador','distribuicao','em_analise',NOW(),NOW())`,
-                [
-                  customerId,
-                  cli.razao_social || cli.nome_fantasia || `Cliente Omie ${omieClientId}`,
-                  cli.nome_fantasia || null,
-                  isCnpj ? cleanDoc : null,
-                  !isCnpj ? cleanDoc : null,
-                  cli.telefone1_numero ? `(${cli.telefone1_ddd || ''}) ${cli.telefone1_numero}` : null,
-                  cli.cidade || null,
-                  cli.estado || null,
-                ]
-              );
-            }
-          }
-        }
-        if (!customerId) {
-          skipped++;
-          continue;
-        }
+        const customerId = await resolveOmieCustomer(p.cabecalho?.codigo_cliente, omie, clientCache);
+        if (!customerId) { skipped++; continue; }
 
-        const orderId = `ord_omie_${crypto.randomBytes(6).toString('hex')}`;
-        const orderDate = parseBrDate(p.infoCadastro?.dInc || p.cabecalho?.data_previsao);
+        const orderDate = parseBrDate(info.dFat || info.dInc || p.cabecalho?.data_previsao);
         const netAmount = Number(p.total_pedido?.valor_total_pedido || 0);
         const discount = Number(p.total_pedido?.valor_descontos || 0);
 
-        await crmPool.query(
+        if (await findImportedTwin(customerId, orderDate, netAmount, numero)) { twins++; continue; }
+
+        const orderId = `ord_omie_${crypto.randomBytes(6).toString('hex')}`;
+        const ins = await crmPool.query(
           `INSERT INTO crm_orders (
              id, customer_id, origin, supplier, external_id, dedup_key,
              order_date, status, gross_amount, discount_amount, net_amount, notes
-           ) VALUES ($1,$2,'distribuicao','Athena',$3,$4,$5,'valido',$6,$7,$8,'Sincronizado automaticamente do Omie')
+           ) VALUES ($1,$2,'distribuicao','Athena',$3,$4,$5,$6,$7,$8,$9,'Sincronizado automaticamente do Omie')
            ON CONFLICT (dedup_key) DO NOTHING`,
-          [orderId, customerId, String(p.cabecalho?.numero_pedido || codigoPedido), dedupKey, orderDate, netAmount + discount, discount, netAmount]
+          [orderId, customerId, numero, dedupKey, orderDate, returnedNow ? 'devolvido' : 'valido', netAmount + discount, discount, netAmount]
         );
+        if (ins.rowCount === 0) { skipped++; continue; }
 
         for (const d of (p.det || [])) {
           const prod = d.produto || {};
           await crmPool.query(
             `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
              VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-            [
-              `oi_${crypto.randomBytes(6).toString('hex')}`,
-              orderId,
-              prod.descricao || 'Produto Omie',
-              prod.codigo || null,
-              Number(prod.quantidade || 1),
-              Number(prod.valor_unitario || 0),
-              Number(prod.valor_total || 0),
-            ]
+            [`oi_${crypto.randomBytes(6).toString('hex')}`, orderId, prod.descricao || 'Produto Omie', prod.codigo || null,
+              Number(prod.quantidade || 1), Number(prod.valor_unitario || 0), Number(prod.valor_total || 0)]
           ).catch(() => {});
         }
         imported++;
-      } catch (_) {
+      } catch (e) {
         errors++;
+        if (errorSamples.length < 5) errorSamples.push(`pedido ${codigoPedido || '?'}: ${e.message}`);
       }
     }
-    if (pedidos.length < 50) break;
+    const totalPages = Number(data?.total_de_paginas || 0);
+    if (pedidos.length === 0 || (totalPages && page >= totalPages) || (!totalPages && pedidos.length < 50)) break;
   }
 
-  if (imported > 0) {
+  if (imported > 0 || cancelled > 0) {
     await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
     if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
     avisarCrm2('omie incremental');
   }
 
-  return { imported, skipped, errors };
+  const result = { imported, skipped, errors, cancelled, alreadyFromSpreadsheet: twins, pages, from: from.toISOString().slice(0, 10) };
+  // Só avança o ponto de controle quando nenhum pedido falhou: o que falhou é tentado de novo na próxima rodada
+  await writeSyncState({
+    last_run_at: startedAt.toISOString(),
+    last_result: result,
+    ...(errors === 0 ? { checkpoint: startedAt.toISOString(), last_ok_at: startedAt.toISOString(), last_error: null }
+      : { last_error: errorSamples.join(' | '), last_error_at: startedAt.toISOString() }),
+  });
+  return result;
 }
 
 async function createManualOrder({
@@ -448,47 +556,65 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
 }
 
 let omieSyncSchedulerStarted = false;
+const OMIE_SYNC_INTERVAL_MS = 30 * 60 * 1000;
 function startDailyOmieSyncScheduler() {
   if (omieSyncSchedulerStarted || !crmPool) return;
   omieSyncSchedulerStarted = true;
   const run = async () => {
     try {
-      const r = await syncIncrementalOmieOrders({ maxPages: 2 });
-      console.log(`[CRM Omie Sync] Incremental concluído: imported=${r.imported}, skipped=${r.skipped}, errors=${r.errors}`);
+      const r = await syncIncrementalOmieOrders();
+      if (r?.skippedBecauseRunning) return;
+      console.log(`[CRM Omie Sync] desde ${r.from}: novos=${r.imported}, cancelados/devolvidos=${r.cancelled}, já na planilha=${r.alreadyFromSpreadsheet}, sem mudança=${r.skipped}, erros=${r.errors}`);
     } catch (err) {
       console.error('[CRM Omie Sync] Erro:', err.message);
     }
   };
   setTimeout(run, 45000);
-  const timer = setInterval(run, 24 * 60 * 60 * 1000);
+  // A cada 30 minutos (o webhook do Omie cobre o tempo real; esta rodada garante que nada fique de fora)
+  const timer = setInterval(run, OMIE_SYNC_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
 }
 
 // Saúde da sincronização (alerta gerencial "falhas de sincronização", Plano Diretor seção 10)
 const omieSyncHealth = { last_run_at: null, last_ok_at: null, last_error: null, last_error_at: null, last_result: null };
+let omieSyncRunning = null;
 async function syncIncrementalOmieOrders(opts = {}) {
+  // Uma rodada por vez: o job diário, o botão e o agendador não se atropelam
+  if (omieSyncRunning) return { skippedBecauseRunning: true, imported: 0, skipped: 0, errors: 0 };
   omieSyncHealth.last_run_at = new Date().toISOString();
-  try {
-    const r = await runIncrementalOmieOrders(opts);
-    omieSyncHealth.last_result = r;
-    if (r && r.errors > 0) {
-      omieSyncHealth.last_error = `${r.errors} pedido(s) com erro na última sincronização`;
+  omieSyncRunning = (async () => {
+    try {
+      const r = await runIncrementalOmieOrders(opts);
+      omieSyncHealth.last_result = r;
+      if (r && r.errors > 0) {
+        omieSyncHealth.last_error = `${r.errors} pedido(s) com erro na última sincronização`;
+        omieSyncHealth.last_error_at = omieSyncHealth.last_run_at;
+      } else if (!r?.reason) {
+        omieSyncHealth.last_ok_at = omieSyncHealth.last_run_at;
+        omieSyncHealth.last_error = null;
+      } else {
+        omieSyncHealth.last_error = r.reason === 'omie_env_missing' ? 'Chaves do Omie não configuradas no servidor' : r.reason;
+        omieSyncHealth.last_error_at = omieSyncHealth.last_run_at;
+      }
+      return r;
+    } catch (err) {
+      omieSyncHealth.last_error = err.message;
       omieSyncHealth.last_error_at = omieSyncHealth.last_run_at;
-    } else if (!r?.reason) {
-      omieSyncHealth.last_ok_at = omieSyncHealth.last_run_at;
-      omieSyncHealth.last_error = null;
+      if (crmPool) await writeSyncState({ last_run_at: omieSyncHealth.last_run_at, last_error: err.message, last_error_at: omieSyncHealth.last_run_at }).catch(() => {});
+      throw err;
+    } finally {
+      omieSyncRunning = null;
     }
-    return r;
-  } catch (err) {
-    omieSyncHealth.last_error = err.message;
-    omieSyncHealth.last_error_at = omieSyncHealth.last_run_at;
-    throw err;
-  }
+  })();
+  return omieSyncRunning;
 }
 const getOmieSyncHealth = () => ({ ...omieSyncHealth });
 
 module.exports = {
   getOmieSyncHealth,
+  readSyncState,
+  runIncrementalOmieOrders,
+  callOmieStrict,
   syncIncrementalOmieOrders,
   createManualOrder,
   handleOmieSaleWebhook,

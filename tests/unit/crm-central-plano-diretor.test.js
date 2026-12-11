@@ -117,6 +117,18 @@ test('Reconecta: Curva A (estratégico) vai para a gestora, demais para a Nathal
   assert.equal(again.created, 0);
 });
 
+test('Reconecta: quem comprou no último ano está na régua oficial e não é abordado em dobro', async (t) => {
+  const dow = new Date().getDay();
+  if (dow === 0 || dow === 6) { t.skip('Reconecta só gera em dia útil'); return; }
+  await customer('cli_regua', 'Oficina na Régua', { abc: 'C', band: 'P3', value: 900, rdays: 150 });
+  await order('ord_regua', 'cli_regua', day(-150), 900); // venda do CRM (não importada), régua vai até 365 dias
+  await customer('cli_hist', 'Oficina Só Histórico', { abc: 'C', band: 'P3', value: 700, rdays: 150 });
+  await ops.generateReconectaTasks({ dailyCap: 10, gestoraCap: 0 });
+  const n = async (cid) => (await db.query("SELECT COUNT(*)::int n FROM crm_tasks WHERE customer_id = $1 AND task_category = 'reconecta'", [cid])).rows[0].n;
+  assert.equal(await n('cli_regua'), 0, 'régua oficial ativa: sem Reconecta');
+  assert.equal(await n('cli_hist'), 1, 'comprador histórico entra na Reconecta');
+});
+
 test('limites da Reconecta e responsável pelos estratégicos vêm do painel de configurações', async (t) => {
   const settings = require(path.join(CRM, 'crmSettingsService'));
   await settings.updateSettings({ reconecta_cap_gestora: 0, reconecta_cap_nathalia: 7 }, 'Teste');

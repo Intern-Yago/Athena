@@ -63,9 +63,9 @@ const stageById = (id) => BOARD_FUNNELS.flatMap((f) => f.stages).find((s) => s.i
 function computePostSaleStage(o = {}) {
   if (o.has_open_issue) return 'pendencia';
   const age = Number(o.age_days || 0);
-  // Sem data de entrega registrada: depois de 30 dias a régua já seguiu adiante, então o card também segue
-  if (!o.delivery_date && age > 30) return 'relacionamento';
-  if (!o.delivery_date) return (o.done_24h || age >= 3) ? 'entrega' : 'nova';
+  // Plano Diretor 06: sem data de entrega não se presume entrega. O card espera em "Aguardando entrega"
+  // até a data ser registrada ou a tarefa "Confirmar data real de entrega" ser concluída.
+  if (!o.delivery_date && !o.delivery_confirmed) return (o.done_24h || age >= 3) ? 'entrega' : 'nova';
   if (o.satisfied) return age >= 30 ? 'relacionamento' : 'satisfeito';
   if (age >= 45) return 'relacionamento';
   return 'acompanhamento';
@@ -186,6 +186,8 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
            EXISTS (SELECT 1 FROM crm_interactions i WHERE i.customer_id = o.customer_id AND i.is_issue IS TRUE
                     AND COALESCE(i.issue_status, 'aberta') NOT IN ('resolvida', 'resolvido')) AS has_open_issue,
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.order_id = o.id AND t.task_type = 'regua_24h' AND t.status = 'concluida') AS done_24h,
+           EXISTS (SELECT 1 FROM crm_tasks t WHERE t.order_id = o.id AND t.task_type IN ('confirmar_entrega', 'regua_entrega7')
+                    AND t.status = 'concluida' AND COALESCE(t.outcome, '') !~* 'n[ãa]o (foi )?entregue|sem entrega') AS delivery_confirmed,
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.order_id = o.id AND t.status = 'concluida'
                     AND (t.outcome ~* 'satisfeito' OR (t.task_type = 'regua_entrega15' AND COALESCE(t.outcome, '') !~* 'sem resposta|pend[eê]ncia'))) AS satisfied
       FROM crm_orders o JOIN crm_customers c ON c.id = o.customer_id
