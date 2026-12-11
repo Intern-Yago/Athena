@@ -53,6 +53,41 @@ export function AuthProvider({ children }) {
     setLoading(false);
   }, [token]);
 
+  // Sessão vence (12h) com o CRM aberto: sai na hora em vez de ficar recebendo 401.
+  useEffect(() => {
+    if (!token) return undefined;
+    const decoded = parseJwt(token);
+    if (!decoded?.exp) return undefined;
+    const ms = decoded.exp * 1000 - Date.now();
+    if (ms <= 0) return undefined;
+    const timer = setTimeout(() => {
+      localStorage.removeItem('athena_crm_token');
+      setToken('');
+      setUser(null);
+    }, Math.min(ms, 2147483000));
+    return () => clearTimeout(timer);
+  }, [token]);
+
+  // Qualquer 401 da API (token vencido ou invalidado no servidor) leva de volta ao login.
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.__athenaCrm401Patched) return;
+    window.__athenaCrm401Patched = true;
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await originalFetch(input, init);
+      try {
+        const url = typeof input === 'string' ? input : (input?.url || '');
+        const isApi = url.startsWith(API_BASE_URL) || url.startsWith('/api/');
+        if (res.status === 401 && isApi && !url.includes('/auth/') && localStorage.getItem('athena_crm_token')) {
+          localStorage.removeItem('athena_crm_token');
+          setToken('');
+          setUser(null);
+        }
+      } catch (_) { /* nunca quebra a requisição original */ }
+      return res;
+    };
+  }, []);
+
   const login = async (email, password) => {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
