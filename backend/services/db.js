@@ -11,6 +11,7 @@ let poolInstance = null;
 
 function getPool() {
   if (!poolInstance) {
+    require('../utils/testRunGuard').stripRemoteDatabaseUrlsInTests();
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) {
       console.warn('[DB WARNING] DATABASE_URL não configurada no ambiente.');

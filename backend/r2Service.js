@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./utils/testRunGuard').stripRemoteDatabaseUrlsInTests();
 const { S3Client, PutObjectCommand, HeadObjectCommand, ListObjectsV2Command, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const sharp = require('sharp');
 const crypto = require('crypto');

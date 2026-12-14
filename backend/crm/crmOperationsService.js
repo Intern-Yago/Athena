@@ -2323,7 +2323,7 @@ async function autoCompleteTasksFromOutgoingMessages(customerId, outgoingMessage
 
 let dailyOpsSchedulerStarted = false;
 function startDailyOperationsScheduler() {
-  if (dailyOpsSchedulerStarted || !crmPool) return;
+  if (dailyOpsSchedulerStarted || !crmPool || require('../utils/testRunGuard').isTestRun()) return;
   dailyOpsSchedulerStarted = true;
   const runCycle = async () => {
     try {

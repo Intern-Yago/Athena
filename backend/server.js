@@ -6,6 +6,8 @@ if (fs.existsSync(envLocalPath)) {
   require('dotenv').config({ path: envLocalPath });
 }
 require('dotenv').config();
+// Em teste, nunca conecta no banco de produção (ver utils/testRunGuard.js)
+require('./utils/testRunGuard').stripRemoteDatabaseUrlsInTests();
 const express = require('express');
 const cors = require('cors');
 const { Pool } = require('pg');

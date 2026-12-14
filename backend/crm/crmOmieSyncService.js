@@ -558,7 +558,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
 let omieSyncSchedulerStarted = false;
 const OMIE_SYNC_INTERVAL_MS = 30 * 60 * 1000;
 function startDailyOmieSyncScheduler() {
-  if (omieSyncSchedulerStarted || !crmPool) return;
+  if (omieSyncSchedulerStarted || !crmPool || require('../utils/testRunGuard').isTestRun()) return;
   omieSyncSchedulerStarted = true;
   const run = async () => {
     try {

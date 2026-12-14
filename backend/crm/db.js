@@ -5,6 +5,8 @@ const { Pool } = require('pg');
  * Uses dedicated CRM_DATABASE_URL if provided, or falls back to main DATABASE_URL / SUPABASE_DB_URL
  * so leads and custom stages are permanently preserved in PostgreSQL and never lost on server restarts.
  */
+// Em teste, nunca conecta no banco de produção (ver utils/testRunGuard.js)
+require('../utils/testRunGuard').stripRemoteDatabaseUrlsInTests();
 const crmDbUrl = process.env.DATABASE_URL || process.env.CRM_DATABASE_URL || process.env.SUPABASE_DB_URL || '';
 
 let crmPool = null;
