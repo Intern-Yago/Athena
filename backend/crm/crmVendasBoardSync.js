@@ -101,7 +101,7 @@ async function advanceCard(card, target, ranks, note, extra = {}) {
 }
 
 function orderProducts(p) {
-  return (p.det || []).map((d) => d.produto?.descricao).filter(Boolean).slice(0, 6).join(', ');
+  return (p.det || []).map((d) => String(d.produto?.descricao || '').replace(/^\s*c[óo]pia de\s+/i, '').trim()).filter(Boolean).slice(0, 6).join(', ');
 }
 
 /**

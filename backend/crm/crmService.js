@@ -733,10 +733,12 @@ async function transferLead(leadId, { targetFunnelId, targetStageId = '', mode =
   if (mode === 'move' && lead.source === 'plano_diretor_auto') {
     throw new Error('Este card é criado pela automação do Plano Diretor e voltaria para o funil dela. Use "Duplicar".');
   }
-  const funnels = (await crmPool.query('SELECT id, name FROM crm_funnels WHERE id = ANY($1)', [[lead.funnel_id, targetFunnelId]])).rows;
+  const funnels = (await crmPool.query('SELECT id, name, COALESCE(is_archived, false) AS is_archived FROM crm_funnels WHERE id = ANY($1)', [[lead.funnel_id, targetFunnelId]])).rows;
   const fromName = funnels.find((f) => f.id === lead.funnel_id)?.name || 'outro funil';
-  const toName = funnels.find((f) => f.id === targetFunnelId)?.name;
+  const target = funnels.find((f) => f.id === targetFunnelId);
+  const toName = target?.name;
   if (!toName) throw new Error('Funil de destino não encontrado.');
+  if (target.is_archived) throw new Error(`O funil "${toName}" está arquivado.`);
   const stages = (await crmPool.query('SELECT id FROM crm_stages WHERE funnel_id = $1 ORDER BY "order" ASC', [targetFunnelId])).rows;
   if (!stages.length) throw new Error(`O funil "${toName}" não tem etapas.`);
   const stageId = stages.some((s) => s.id === targetStageId) ? targetStageId : stages[0].id;

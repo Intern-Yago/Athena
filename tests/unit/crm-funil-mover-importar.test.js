@@ -63,9 +63,12 @@ test('card da automação do Plano Diretor só pode ser duplicado', async () => 
   assert.equal(r.lead.funnel_id, 'f_vendas');
 });
 
-test('funil de destino sem etapas é recusado', async () => {
+test('funil de destino sem etapas ou arquivado é recusado', async () => {
   const lead = await svc.createLead({ funnel_id: 'f_a', name: 'Sem Destino', phone: '61977778888' });
   await assert.rejects(svc.transferLead(lead.id, { targetFunnelId: 'f_vazio', mode: 'move' }), /não tem etapas/);
+  await db.query(`INSERT INTO crm_funnels (id, name, is_archived) VALUES ('f_arq', 'Arquivado', true)`);
+  await db.query(`INSERT INTO crm_stages (id, funnel_id, title, "order") VALUES ('s_arq', 'f_arq', 'Entrada', 0)`);
+  await assert.rejects(svc.transferLead(lead.id, { targetFunnelId: 'f_arq', mode: 'copy' }), /está arquivado/);
 });
 
 test('importar planilha: cria os cards, liga ao cliente da base, respeita a etapa e explica o que pulou', async () => {

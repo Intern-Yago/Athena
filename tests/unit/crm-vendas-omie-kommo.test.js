@@ -92,7 +92,7 @@ test('Omie: pedido que saiu das etapas abertas avança (faturado) ou vira perda 
 
 test('Omie: cliente que já tem card aberto no Vendas recebe o pedido no mesmo card', async () => {
   await db.query(`INSERT INTO crm_leads (id, funnel_id, stage_id, customer_id, name) VALUES ('manual_c3','fun_comercial_dist','stg_dist_1','c3','Oficina Três')`);
-  const r = await vendas.syncOmieToVendas({ omie: fakeOmie({ '00': [pedido(9003, '00', 103, 800, { produto: 'Scanner' })] }), resolveCustomer });
+  const r = await vendas.syncOmieToVendas({ omie: fakeOmie({ '00': [pedido(9003, '00', 103, 800, { produto: 'Cópia de Scanner' })] }), resolveCustomer });
   assert.equal(r.linked, 1);
   assert.equal(r.created, 0);
   const l = (await db.query(`SELECT * FROM crm_leads WHERE id = 'manual_c3'`)).rows[0];

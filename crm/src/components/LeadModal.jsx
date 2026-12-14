@@ -255,7 +255,7 @@ export default function LeadModal({
   // Mover / duplicar para outro funil
   const [transfer, setTransfer] = useState({ open: false, funnelId: '', stageId: '', busy: false, error: '' });
   useEffect(() => { setTransfer({ open: false, funnelId: '', stageId: '', busy: false, error: '' }); }, [lead, isOpen]);
-  const otherFunnels = (funnels || []).filter((f) => f.id !== (lead?.funnel_id || funnelId));
+  const otherFunnels = (funnels || []).filter((f) => !f.is_archived && f.id !== (lead?.funnel_id || funnelId));
   const transferStages = (funnels || []).find((f) => f.id === transfer.funnelId)?.stages || [];
   const doTransfer = async (mode) => {
     if (!lead || !transfer.funnelId) return;
