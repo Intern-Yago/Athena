@@ -67,7 +67,7 @@ function NewLeadsChart({ series = [], isDark }) {
   );
 }
 
-export default function CommercialPanel({ owner = '', isAdmin = false, team = [], onOpenTasks, onOpenCustomers, onNavigate }) {
+export default function CommercialPanel({ owner = '', periodFrom = '', periodTo = '', isAdmin = false, team = [], onOpenTasks, onOpenCustomers, onNavigate }) {
   const { isDark } = useTheme();
   const { API_BASE_URL, getAuthHeaders, user } = useAuth();
   const now = new Date();
@@ -85,6 +85,8 @@ export default function CommercialPanel({ owner = '', isAdmin = false, team = []
   useEffect(() => {
     const q = new URLSearchParams({ month: ym, funnel });
     if (isAdmin && owner) q.set('owner', owner);
+    if (periodFrom) q.set('from', periodFrom);
+    if (periodTo) q.set('to', periodTo);
     let alive = true;
     fetch(`${API_BASE_URL}/crm/dashboard/commercial?${q}`, { headers: getAuthHeaders() })
       .then((r) => r.json())
@@ -94,7 +96,7 @@ export default function CommercialPanel({ owner = '', isAdmin = false, team = []
       })
       .catch((e) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [API_BASE_URL, getAuthHeaders, ym, funnel, owner, isAdmin, reloadKey]);
+  }, [API_BASE_URL, getAuthHeaders, ym, funnel, owner, isAdmin, reloadKey, periodFrom, periodTo]);
 
   const completeTask = useCallback(async (task, resultType, label) => {
     setSaving(true);
@@ -172,7 +174,7 @@ export default function CommercialPanel({ owner = '', isAdmin = false, team = []
 
   return (
     <div className="space-y-6">
-      {/* 1. Inteligência comercial (histórico) */}
+      {/* 1. Inteligência comercial (segue o período escolhido no topo da página) */}
       {isAdmin && (
         <section className={`p-5 rounded-xl border space-y-5 ${surface}`} aria-labelledby="intel-title">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -181,7 +183,7 @@ export default function CommercialPanel({ owner = '', isAdmin = false, team = []
             </h2>
             {it && !it.empty && (
               <p className={`text-xs ${muted}`}>
-                Histórico completo, {it.totalOrders} pedidos de {fmtDate(it.firstOrderDate)} a {fmtDate(it.lastOrderDate)} (planilha de pós-venda + Omie). Não muda com os filtros de período.
+                {periodFrom || periodTo ? 'Período escolhido' : 'Histórico completo'}: {it.totalOrders} pedidos de {fmtDate(it.firstOrderDate)} a {fmtDate(it.lastOrderDate)} (planilha de pós-venda + Omie). "Sem comprar há mais de 90 dias" olha a última compra de cada cliente em todo o histórico.
               </p>
             )}
           </div>
@@ -191,10 +193,10 @@ export default function CommercialPanel({ owner = '', isAdmin = false, team = []
             <>
               <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
                 {[
-                  ['Volume histórico de vendas', BRL_SHORT(it.totalVolume), BRL(it.totalVolume), null],
-                  ['Ticket médio histórico', BRL(it.avgTicket), `${it.totalOrders} pedidos`, null],
+                  [periodFrom || periodTo ? 'Volume de vendas no período' : 'Volume histórico de vendas', BRL_SHORT(it.totalVolume), BRL(it.totalVolume), null],
+                  [periodFrom || periodTo ? 'Ticket médio no período' : 'Ticket médio histórico', BRL(it.avgTicket), `${it.totalOrders} pedidos`, null],
                   ['Compradores', it.buyers, 'clientes com pedido válido', { sortBy: 'rfv_v_desc' }],
-                  ['Taxa histórica de recompra', PCT(it.repurchaseRate), `${it.recurrentBuyers} compraram 2+ vezes`, null],
+                  [periodFrom || periodTo ? 'Recompra no período' : 'Taxa histórica de recompra', PCT(it.repurchaseRate), `${it.recurrentBuyers} compraram 2+ vezes`, null],
                   ['Sem comprar há mais de 90 dias', it.over90Days, 'clientes', { recencyFilter: '90+', sortBy: 'rfv_v_desc' }],
                   ['Clientes curva A', it.curveA, `${BRL_SHORT(it.curveAValue)} do volume`, { abcFilter: 'A', sortBy: 'rfv_v_desc' }],
                 ].map(([label, value, sub, preset]) => {
@@ -214,7 +216,7 @@ export default function CommercialPanel({ owner = '', isAdmin = false, team = []
                 })}
               </div>
               <div className="space-y-3">
-                <h3 className="text-sm font-semibold">Volume histórico por modalidade</h3>
+                <h3 className="text-sm font-semibold">{periodFrom || periodTo ? 'Volume por modalidade no período' : 'Volume histórico por modalidade'}</h3>
                 {[
                   ['Distribuição', it.byModality.distribuicao, 'bg-amber-500', 'distribuicao'],
                   ['Representação (EAATA e Mahovi)', it.byModality.representacao, 'bg-sky-500', 'representacao'],

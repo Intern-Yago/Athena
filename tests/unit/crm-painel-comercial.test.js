@@ -126,3 +126,25 @@ test('painel com dados: inteligência, alertas, rotina por usuário e funil do m
   assert.equal(nat.funnel.tasksToday, 1);
   assert.equal(nat.funnel.newLeads.series.length >= 28, true, 'um ponto por dia do mês');
 });
+
+test('inteligência segue o período escolhido; 90+ dias olha a última compra no histórico todo', async () => {
+  await db.query(`INSERT INTO crm_customers (id, name) VALUES ('per_a', 'Período A'), ('per_b', 'Período B')`);
+  await db.query(`INSERT INTO crm_orders (id, customer_id, origin, supplier, dedup_key, order_date, status, gross_amount, net_amount) VALUES
+    ('per_o1', 'per_a', 'distribuicao', 'Athena', 'per:1', '2024-03-10', 'valido', 1000, 1000),
+    ('per_o2', 'per_a', 'representacao', 'EAATA', 'per:2', '2024-03-20', 'valido', 3000, 3000),
+    ('per_o3', 'per_b', 'distribuicao', 'Athena', 'per:3', '2024-03-15', 'valido', 500, 500),
+    ('per_o4', 'per_b', 'distribuicao', 'Athena', $1, $2, 'valido', 700, 700)`, ['per:4', day(-5)]);
+  const it = (await panel.getCommercialPanel({ isAdmin: true, userEmail: 'g@x', from: '2024-03-01', to: '2024-03-31' })).intelligence;
+  assert.equal(it.totalOrders, 3, 'só os pedidos de março/2024');
+  assert.equal(it.totalVolume, 4500);
+  assert.equal(it.buyers, 2);
+  assert.equal(it.recurrentBuyers, 1, 'A comprou 2 vezes no período');
+  assert.equal(it.byModality.representacao.value, 3000);
+  assert.equal(it.over90Days, 1, 'B comprou há 5 dias: não está parado, mesmo sem compra recente dentro do período');
+  assert.equal(it.firstOrderDate, '2024-03-10');
+  assert.equal(it.lastOrderDate, '2024-03-20', 'último pedido do período, não do histórico');
+  const vazio = (await panel.getCommercialPanel({ isAdmin: true, userEmail: 'g@x', from: '2023-01-01', to: '2023-01-31' })).intelligence;
+  assert.match(vazio.empty, /período/);
+  const tudo = (await panel.getCommercialPanel({ isAdmin: true, userEmail: 'g@x' })).intelligence;
+  assert.ok(tudo.totalOrders >= 4, 'sem período = histórico completo');
+});

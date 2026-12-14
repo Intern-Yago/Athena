@@ -220,6 +220,8 @@ export default function HomeDashboard({
         {/* Painel comercial: inteligência, alertas, minha rotina e funil do mês */}
         <CommercialPanel
           owner={owner}
+          periodFrom={range.from}
+          periodTo={range.to}
           isAdmin={isAdmin}
           team={team}
           onOpenTasks={openTasksWithFilter}

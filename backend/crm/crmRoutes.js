@@ -1394,6 +1394,8 @@ router.get('/dashboard/commercial', async (req, res) => {
       owner: req.query?.owner || '',
       ym: req.query?.month || '',
       funnel: String(req.query?.funnel || 'comercial').slice(0, 64),
+      from: String(req.query?.from || '').slice(0, 10),
+      to: String(req.query?.to || '').slice(0, 10),
     });
     res.json({ success: true, data });
   } catch (err) {

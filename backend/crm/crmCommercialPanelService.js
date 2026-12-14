@@ -97,18 +97,34 @@ function monthRange(ym) {
   return { ym: from.slice(0, 7), from, to, days: last };
 }
 
-async function getIntelligence() {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Indicadores da inteligência comercial no período escolhido (sem período = histórico completo).
+ * Volume, pedidos, ticket, compradores, recompra, Curva A e modalidade contam só os pedidos do período.
+ * "Sem comprar há mais de 90 dias" olha a última compra do cliente em todo o histórico: quem comprou
+ * no período mas voltou a comprar depois não está parado.
+ */
+async function getIntelligence({ from = '', to = '' } = {}) {
+  const f = ISO_DATE.test(String(from)) ? from : null;
+  const t = ISO_DATE.test(String(to)) ? to : null;
   const { rows } = await crmPool.query(`
-    SELECT customer_id,
+    WITH last_any AS (
+      SELECT customer_id, MAX(order_date) AS last_at FROM crm_orders
+       WHERE ${VALID_ORDER} AND customer_id IS NOT NULL GROUP BY customer_id)
+    SELECT o.customer_id,
            COUNT(*)::int AS order_count,
-           SUM(net_amount)::numeric(14,2) AS total_value,
-           SUM(net_amount) FILTER (WHERE origin = 'distribuicao')::numeric(14,2) AS dist_value,
-           SUM(net_amount) FILTER (WHERE origin = 'representacao')::numeric(14,2) AS rep_value,
-           MIN(order_date) AS first_order_date, MAX(order_date) AS last_order_date
-      FROM crm_orders
-     WHERE ${VALID_ORDER} AND customer_id IS NOT NULL
-     GROUP BY customer_id`);
+           SUM(o.net_amount)::numeric(14,2) AS total_value,
+           SUM(o.net_amount) FILTER (WHERE o.origin = 'distribuicao')::numeric(14,2) AS dist_value,
+           SUM(o.net_amount) FILTER (WHERE o.origin = 'representacao')::numeric(14,2) AS rep_value,
+           MIN(o.order_date) AS first_order_date, MAX(o.order_date) AS period_last_date,
+           MAX(l.last_at) AS last_order_date
+      FROM crm_orders o JOIN last_any l ON l.customer_id = o.customer_id
+     WHERE o.${VALID_ORDER} AND o.customer_id IS NOT NULL
+       AND ($1::date IS NULL OR o.order_date >= $1::date) AND ($2::date IS NULL OR o.order_date <= $2::date)
+     GROUP BY o.customer_id`, [f, t]);
   if (rows.length === 0) {
+    if (f || t) return { empty: 'Nenhum pedido válido neste período.', periodFrom: f, periodTo: t };
     return { empty: 'Nenhum pedido válido no CRM. Os indicadores aparecem depois da importação da planilha de pós-venda ou da sincronização do Omie.' };
   }
   const data = computeIntelligence(rows.map((r) => ({
@@ -119,7 +135,12 @@ async function getIntelligence() {
     first_order_date: r.first_order_date ? new Date(r.first_order_date).toISOString().slice(0, 10) : null,
     last_order_date: r.last_order_date ? new Date(r.last_order_date).toISOString().slice(0, 10) : null,
   })));
-  return data;
+  // A data do último pedido exibida é a do período, não a do histórico
+  const lastInPeriod = rows.reduce((max, r) => {
+    const d = r.period_last_date ? new Date(r.period_last_date).toISOString().slice(0, 10) : null;
+    return d && (!max || d > max) ? d : max;
+  }, null);
+  return { ...data, lastOrderDate: lastInPeriod, periodFrom: f, periodTo: t };
 }
 
 async function getAlerts({ owner }) {
@@ -321,14 +342,14 @@ async function getFunnel({ owner, ownerId, ym, funnel = 'comercial' }) {
   };
 }
 
-async function getCommercialPanel({ isAdmin = false, userEmail = '', userId = '', owner = '', ym = '', funnel = 'comercial' } = {}) {
+async function getCommercialPanel({ isAdmin = false, userEmail = '', userId = '', owner = '', ym = '', funnel = 'comercial', from = '', to = '' } = {}) {
   if (!crmPool) return null;
   const me = String(userEmail || '').trim().toLowerCase();
   // Membro da equipe só vê o próprio recorte; admin e gestor podem filtrar por responsável
   const scopeOwner = isAdmin ? (String(owner || '').trim().toLowerCase() || null) : me || null;
   const routineEmail = isAdmin && scopeOwner ? scopeOwner : me;
   const [intelligence, alerts, routine, funnelData, todayTasks] = await Promise.all([
-    isAdmin ? getIntelligence() : Promise.resolve(null),
+    isAdmin ? getIntelligence({ from, to }) : Promise.resolve(null),
     getAlerts({ owner: scopeOwner }),
     getRoutine({ email: routineEmail }),
     getFunnel({ owner: scopeOwner, ownerId: scopeOwner === me ? String(userId || '').toLowerCase() : '', ym, funnel }),
