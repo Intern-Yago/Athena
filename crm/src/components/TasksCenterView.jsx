@@ -274,6 +274,7 @@ export default function TasksCenterView() {
       respondeu: 'Cliente respondeu',
       satisfeito: 'Cliente satisfeito',
       sem_resposta: 'Sem resposta',
+      sem_interesse: 'Sem interesse',
       pendencia: 'Pendência aberta',
       necessidade: 'Nova necessidade / oportunidade',
       recusou_contato: 'Recusou contato',
@@ -1888,6 +1889,7 @@ export default function TasksCenterView() {
               <option value="respondeu">Cliente respondeu (segue cadência / D30–D180 no Reconecta)</option>
               <option value="satisfeito">Cliente satisfeito (sem pendências)</option>
               <option value="sem_resposta">Sem resposta (agenda 2ª tentativa D+7 ou pausa 90d)</option>
+              <option value="sem_interesse">Sem interesse (card do funil Vendas vai para Perdido)</option>
               <option value="necessidade">Nova necessidade / interesse comercial (abre Handoff)</option>
               <option value="pendencia">Reclamação / Pendência aberta (cria P0 e suspende ofertas)</option>
               <option value="recusou_contato">Recusou contato (marca Não Contatar e cancela fila)</option>

@@ -598,6 +598,7 @@ async function syncIncrementalOmieOrders(opts = {}) {
           omie: await vendas.syncOmieToVendas({ omie, resolveCustomer: (id) => resolveOmieCustomer(id, omie, cache) })
             .catch((e) => ({ error: e.message })),
           kommo: await vendas.syncKommoToVendas().catch((e) => ({ error: e.message })),
+          parados: await vendas.processStalledVendasCards().catch((e) => ({ error: e.message })),
         };
       }
       omieSyncHealth.last_result = r;

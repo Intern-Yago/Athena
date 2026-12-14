@@ -1868,6 +1868,9 @@ async function updateTask(id, { status, outcome, result_type, script_sent, next_
   if (status === 'concluida' && task.task_category === 'reconecta') {
     await advanceReconectaAfterTask(task, result_type || outcome || '').catch(() => {});
   }
+  if (status === 'concluida' && task.task_category === 'vendas') {
+    await require('./crmVendasBoardSync').advanceVendasAfterTask(task, result_type || outcome || '').catch(() => {});
+  }
 
   // Próxima ação com data (Plano Diretor 08): vira tarefa do mesmo responsável, ligada ao mesmo cliente
   if (status === 'concluida' && follow_up_date && /^\d{4}-\d{2}-\d{2}$/.test(String(follow_up_date)) && task.customer_id) {

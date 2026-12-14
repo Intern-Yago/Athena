@@ -51,6 +51,8 @@ async function ensureSchema() {
   schemaReady = true;
 }
 
+// "dd/mm/aaaa" do Omie → data ISO (o card nasce na data do orçamento, para o prazo de card parado contar dali)
+const omieDate = (v) => { const m = String(v || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}T12:00:00-03:00` : null; };
 const brDate = (d) => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 const isYes = (v) => String(v || '').toUpperCase() === 'S';
 const money = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -168,12 +170,13 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
       const cust = (await crmPool.query(`SELECT name, phone, email, cnpj, cpf, address FROM crm_customers WHERE id = $1`, [customerId])).rows[0] || {};
       await crmPool.query(
         `INSERT INTO crm_leads (id, funnel_id, stage_id, customer_id, name, phone, email, document, address, estimated_value, negotiated_price,
-                                desired_product, notes, source, omie_order_code, closed_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,'omie',$13, CASE WHEN $14::boolean THEN NOW() END)
+                                desired_product, notes, source, omie_order_code, closed_at, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,'omie',$13, CASE WHEN $14::boolean THEN NOW() END, COALESCE($15::timestamptz, NOW()))
          ON CONFLICT (id) DO NOTHING`,
         [`lead_omie_${code}`, VENDAS_FUNNEL, target, customerId, cust.name || `Cliente Omie ${p.cabecalho?.codigo_cliente}`,
           cust.phone || '', cust.email || '', cust.cnpj || cust.cpf || '', cust.address || '', value, products || null,
-          appendNote('', `${what} nº ${numero} criado no Omie: ${money(value)}${products ? ` (${products})` : ''}.`), code, target === STAGE.fechada]);
+          appendNote('', `${what} nº ${numero} criado no Omie: ${money(value)}${products ? ` (${products})` : ''}.`), code, target === STAGE.fechada,
+          omieDate(p.infoCadastro?.dInc)]);
       r.created++;
     } catch (e) {
       r.errors++;
@@ -265,4 +268,134 @@ async function syncKommoToVendas({ now = new Date() } = {}) {
   return r;
 }
 
-module.exports = { syncOmieToVendas, syncKommoToVendas, vendasStageForOmie, kommoProducts, VENDAS_FUNNEL, STAGE };
+/* ------------------------------------------------------------------------------------------------
+ * Card parado no Vendas (Plano Diretor, seções 05 e 07, pedido do Yago em 14/12/2026):
+ *   "Kanban representa situação, não calendário"; "Cliente sem resposta: registrar tentativa e
+ *   próxima data"; "Se não houver resposta após duas tentativas, pausar e reavaliar em 90 dias";
+ *   "Venda perdida exige motivo".
+ *   - Card aberto há 7 dias sem movimento → tarefa "1ª tentativa" para o comercial (hoje).
+ *   - 1ª tentativa concluída "sem resposta" → tarefa "2ª tentativa" em 7 dias (mensagem D7).
+ *   - 2ª tentativa "sem resposta" → card vai para "Perdido" com o motivo e nasce a tarefa
+ *     "Reavaliar" em 90 dias.
+ *   - "Sem interesse" ou "recusou" em qualquer tentativa → "Perdido" com esse motivo.
+ *   - Respondeu → o card continua onde está e o relógio recomeça.
+ *   - Tarefa "aguardando resposta" há 7 dias conta como "sem resposta".
+ * ---------------------------------------------------------------------------------------------- */
+const STALL_DAYS = 7;
+const SECOND_TRY_DAYS = 7;
+const REEVALUATE_DAYS = 90;
+const ymd = (d) => new Date(d).toISOString().slice(0, 10);
+const addDays = (days, from = new Date()) => ymd(from.getTime() + days * 86400000);
+const newId = (p) => `${p}_${require('crypto').randomBytes(6).toString('hex')}`;
+
+async function commercialOwner() {
+  try { return await require('./crmOperationsService').resolveCommercialOwner(); } catch (_) { return { email: null, name: 'Comercial' }; }
+}
+
+/** Última movimentação real do card (conversa do Kommo, edição, mudança de etapa ou tarefa concluída). */
+const LAST_ACTIVITY_SQL = `GREATEST(
+    CASE WHEN l.kommo_talk_id IS NOT NULL AND k.last_msg_ts > 0 THEN to_timestamp(k.last_msg_ts) ELSE l.created_at END,
+    CASE WHEN l.updated_at > l.created_at + INTERVAL '1 minute' THEN l.updated_at END,
+    (SELECT MAX(tr.created_at) FROM crm_stage_transitions tr WHERE tr.lead_id = l.id),
+    (SELECT MAX(t.completed_at) FROM crm_tasks t WHERE t.task_category = 'vendas' AND t.dedup_key LIKE 'vendas_%:' || l.id || ':%')
+  )`;
+
+async function insertVendasTask({ lead, step, due, title, owner, priority = 'P2', templateId = null, nextAction = null }) {
+  const r = await crmPool.query(
+    `INSERT INTO crm_tasks (id, customer_id, task_type, task_category, campaign, channel, template_id, title, due_date,
+                            assigned_to, assigned_name, priority, status, next_action, dedup_key)
+     VALUES ($1,$2,$3,'vendas','Funil Vendas','whatsapp',(SELECT id FROM crm_message_templates WHERE id = $4),$5,$6,$7,$8,$9,'pendente',$10,$11)
+     ON CONFLICT (dedup_key) DO NOTHING`,
+    [newId('tsk'), lead.customer_id, `vendas_${step}`, templateId, title.slice(0, 200), due, owner.email, owner.name, priority, nextAction,
+      `vendas_${step}:${lead.id}:${due}`]);
+  return r.rowCount > 0;
+}
+
+async function processStalledVendasCards({ now = new Date() } = {}) {
+  if (!crmPool) return { skipped: 'sem banco' };
+  await ensureSchema();
+  const r = { firstTries: 0, timedOut: 0 };
+
+  // "Aguardando resposta" há 7 dias vira "sem resposta" e segue a régua
+  const waiting = (await crmPool.query(
+    `SELECT * FROM crm_tasks WHERE task_category = 'vendas' AND status = 'aguardando_resposta'
+        AND COALESCE(sent_at, updated_at) <= $1`, [new Date(now.getTime() - SECOND_TRY_DAYS * 86400000)])).rows;
+  for (const t of waiting) {
+    await crmPool.query(`UPDATE crm_tasks SET status = 'concluida', outcome = 'Sem resposta após 7 dias (avanço automático)', completed_at = NOW(), updated_at = NOW() WHERE id = $1`, [t.id]);
+    await advanceVendasAfterTask(t, 'sem_resposta', { now });
+    r.timedOut++;
+  }
+
+  const stalled = (await crmPool.query(
+    `SELECT l.*, ${LAST_ACTIVITY_SQL} AS last_activity
+       FROM crm_leads l
+       JOIN crm_stages s ON s.id = l.stage_id
+       LEFT JOIN crm_kommo_analyzed_talks k ON k.talk_id = l.kommo_talk_id
+      WHERE l.funnel_id = $1 AND NOT COALESCE(s.is_won, false) AND NOT COALESCE(s.is_lost, false)
+        AND COALESCE(l.status, 'active') <> 'archived' AND l.customer_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM crm_tasks t WHERE t.task_category = 'vendas' AND t.dedup_key LIKE 'vendas_%:' || l.id || ':%'
+                          AND t.status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada'))`, [VENDAS_FUNNEL])).rows
+    .filter((l) => l.last_activity && new Date(l.last_activity).getTime() <= now.getTime() - STALL_DAYS * 86400000);
+  if (!stalled.length) return r;
+  const owner = await commercialOwner();
+  for (const lead of stalled) {
+    const days = Math.floor((now.getTime() - new Date(lead.last_activity).getTime()) / 86400000);
+    if (await insertVendasTask({
+      lead, step: 't1', due: ymd(now), owner,
+      title: `Vendas parado há ${days} dias — 1ª tentativa — ${lead.name}`,
+      nextAction: `Retomar o contato${lead.desired_product ? ` sobre ${lead.desired_product}` : ''}. Ao concluir, marque "sem resposta", "sem interesse" ou registre o retorno.`,
+    })) r.firstTries++;
+  }
+  return r;
+}
+
+/** Chamado quando uma tarefa do funil Vendas é concluída (Central de Tarefas ou timeout). */
+async function advanceVendasAfterTask(task, outcomeText = '', { now = new Date() } = {}) {
+  if (!crmPool || task?.task_category !== 'vendas') return { action: 'ignorada' };
+  const m = String(task.dedup_key || '').match(/^vendas_(t1|t2|reavaliar):(.+):\d{4}-\d{2}-\d{2}$/);
+  if (!m) return { action: 'ignorada' };
+  const [, step, leadId] = m;
+  const lead = (await crmPool.query('SELECT * FROM crm_leads WHERE id = $1', [leadId])).rows[0];
+  if (!lead) return { action: 'card não existe' };
+  const ranks = await stageRank();
+  const norm = String(outcomeText || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const loseCard = async (reason) => {
+    await advanceCard(lead, STAGE.perdido, ranks, `Card encerrado: ${reason}.`, { lostReason: reason });
+    await crmPool.query(
+      `UPDATE crm_tasks SET status = 'cancelada', outcome = 'Cancelada: card do Vendas encerrado', updated_at = NOW()
+        WHERE task_category = 'vendas' AND dedup_key LIKE 'vendas_%:' || $1 || ':%' AND id <> $2
+          AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')`, [lead.id, task.id]);
+  };
+
+  if (/sem.?interesse|recusou|nao.?contatar|desist/.test(norm)) {
+    await loseCard(/recusou|nao.?contatar/.test(norm) ? 'Cliente recusou contato' : 'Cliente sem interesse');
+    return { action: 'perdido' };
+  }
+  if (!/sem.?resposta/.test(norm)) {
+    // respondeu: o card fica na etapa e o relógio de 7 dias recomeça a partir da conclusão da tarefa
+    await crmPool.query('UPDATE crm_leads SET notes = $2, updated_at = NOW() WHERE id = $1',
+      [lead.id, appendNote(lead.notes, `Contato retomado (${step === 't1' ? '1ª' : step === 't2' ? '2ª' : 'reavaliação'} tentativa): ${String(outcomeText || 'respondeu').slice(0, 300)}`)]);
+    return { action: 'retomado' };
+  }
+  const owner = task.assigned_to ? { email: task.assigned_to, name: task.assigned_name || task.assigned_to } : await commercialOwner();
+  if (step === 't1') {
+    const ok = await insertVendasTask({
+      lead, step: 't2', due: addDays(SECOND_TRY_DAYS, now), owner, templateId: 'tpl_reconecta_sem_resposta',
+      title: `Vendas — 2ª tentativa (D+7, sem resposta) — ${lead.name}`,
+      nextAction: 'Mensagem "Sem resposta — D7" do Plano Diretor. Sem resposta de novo, o card vai para Perdido e volta em 90 dias.',
+    });
+    return { action: ok ? 'segunda_tentativa' : 'já existia' };
+  }
+  if (step === 't2') {
+    await loseCard('Sem resposta após 2 tentativas (Plano Diretor: reavaliar em 90 dias)');
+    await insertVendasTask({
+      lead, step: 'reavaliar', due: addDays(REEVALUATE_DAYS, now), owner, priority: 'P3',
+      title: `Vendas — reavaliar lead (90 dias após 2 tentativas sem resposta) — ${lead.name}`,
+      nextAction: `Interesse anterior: ${lead.desired_product || 'não informado'}. Se responder com interesse, abra nova oportunidade no Vendas.`,
+    });
+    return { action: 'perdido_reavaliar_90d' };
+  }
+  return { action: 'encerrado' };
+}
+
+module.exports = { syncOmieToVendas, syncKommoToVendas, processStalledVendasCards, advanceVendasAfterTask, vendasStageForOmie, kommoProducts, VENDAS_FUNNEL, STAGE };

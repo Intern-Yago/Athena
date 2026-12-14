@@ -37,7 +37,7 @@ test.after(async () => { await db.end(); });
 
 const pedido = (code, etapa, cliente, valor, extra = {}) => ({
   cabecalho: { codigo_pedido: code, numero_pedido: String(code).slice(-3), etapa, codigo_cliente: cliente },
-  infoCadastro: { cancelado: extra.cancelado ? 'S' : 'N' },
+  infoCadastro: { cancelado: extra.cancelado ? 'S' : 'N', dInc: extra.dInc },
   total_pedido: { valor_total_pedido: valor },
   det: [{ produto: { descricao: extra.produto || 'Elevador 4t' } }],
 });
@@ -62,7 +62,7 @@ test('etapa do Vendas para cada etapa do Omie', () => {
 });
 
 test('Omie: orçamento vira card, pedido em aberto vai para Negociação, orçamento sem valor não entra', async () => {
-  const omie = fakeOmie({ '00': [pedido(9001, '00', 101, 5000), pedido(9009, '00', 103, 0)], '20': [pedido(9002, '20', 102, 1200)] });
+  const omie = fakeOmie({ '00': [pedido(9001, '00', 101, 5000, { dInc: '15/10/2026' }), pedido(9009, '00', 103, 0)], '20': [pedido(9002, '20', 102, 1200)] });
   const r = await vendas.syncOmieToVendas({ omie, resolveCustomer });
   assert.equal(r.created, 2);
   const a = await card(9001);
@@ -70,6 +70,7 @@ test('Omie: orçamento vira card, pedido em aberto vai para Negociação, orçam
   assert.equal(a.customer_id, 'c1');
   assert.equal(Number(a.estimated_value), 5000);
   assert.equal(a.desired_product, 'Elevador 4t');
+  assert.equal(new Date(a.created_at).toISOString().slice(0, 10), '2026-10-15', 'card nasce na data do orçamento');
   assert.equal((await card(9002)).stage_id, 'stg_dist_3');
   assert.equal(await card(9009), undefined);
   const again = await vendas.syncOmieToVendas({ omie, resolveCustomer });
@@ -121,4 +122,49 @@ test('Kommo: só vira card quem a IA diz que quer comprar; campanha sem resposta
   assert.equal(rows[1].stage_id, 'stg_dist_2');
   assert.equal(Number(rows[1].estimated_value), 3500);
   assert.equal((await vendas.syncKommoToVendas()).created, 0, 'não duplica');
+});
+
+test('card parado: 7 dias sem movimento gera 1ª tentativa; sem resposta → 2ª em 7 dias; de novo → Perdido e reavaliar em 90', async () => {
+  const now = new Date();
+  const old = new Date(now.getTime() - 10 * 86400000).toISOString();
+  await db.query(`INSERT INTO crm_leads (id, funnel_id, stage_id, customer_id, name, desired_product, created_at, updated_at)
+                  VALUES ('parado1','fun_comercial_dist','stg_dist_1','c1','Oficina Parada','Elevador',$1,$1),
+                         ('recente1','fun_comercial_dist','stg_dist_1','c2','Oficina Recente',NULL,NOW(),NOW())`, [old]);
+  const r = await vendas.processStalledVendasCards({ now });
+  const t1 = (await db.query(`SELECT * FROM crm_tasks WHERE dedup_key LIKE 'vendas_t1:parado1:%'`)).rows[0];
+  assert.ok(t1, '1ª tentativa criada');
+  assert.match(t1.title, /parado há 10 dias/);
+  assert.equal((await db.query(`SELECT COUNT(*)::int n FROM crm_tasks WHERE dedup_key LIKE 'vendas_%:recente1:%'`)).rows[0].n, 0, 'card recente não ganha tarefa');
+  assert.ok(r.firstTries >= 1);
+  assert.equal((await vendas.processStalledVendasCards({ now })).firstTries, 0, 'com tarefa aberta não duplica');
+
+  await db.query(`UPDATE crm_tasks SET status = 'concluida', completed_at = NOW() WHERE id = $1`, [t1.id]);
+  assert.equal((await vendas.advanceVendasAfterTask(t1, 'sem_resposta')).action, 'segunda_tentativa');
+  const t2 = (await db.query(`SELECT * FROM crm_tasks WHERE dedup_key LIKE 'vendas_t2:parado1:%'`)).rows[0];
+  assert.equal(String(t2.due_date instanceof Date ? t2.due_date.toISOString() : t2.due_date).slice(0, 10), new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10));
+
+  await db.query(`UPDATE crm_tasks SET status = 'concluida', completed_at = NOW() WHERE id = $1`, [t2.id]);
+  assert.equal((await vendas.advanceVendasAfterTask(t2, 'Sem resposta')).action, 'perdido_reavaliar_90d');
+  const lead = (await db.query(`SELECT * FROM crm_leads WHERE id = 'parado1'`)).rows[0];
+  assert.equal(lead.stage_id, 'stg_dist_5');
+  assert.match(lead.lost_reason, /2 tentativas/);
+  assert.ok((await db.query(`SELECT 1 FROM crm_tasks WHERE dedup_key LIKE 'vendas_reavaliar:parado1:%'`)).rows[0], 'reavaliar em 90 dias');
+});
+
+test('card parado: "sem interesse" encerra como Perdido; "respondeu" mantém o card e recomeça o prazo', async () => {
+  const old = new Date(Date.now() - 9 * 86400000).toISOString();
+  await db.query(`INSERT INTO crm_leads (id, funnel_id, stage_id, customer_id, name, created_at, updated_at)
+                  VALUES ('p_int','fun_comercial_dist','stg_dist_2','c2','Sem Interesse',$1,$1),
+                         ('p_resp','fun_comercial_dist','stg_dist_2','c3','Respondeu',$1,$1)`, [old]);
+  await vendas.processStalledVendasCards();
+  const tInt = (await db.query(`SELECT * FROM crm_tasks WHERE dedup_key LIKE 'vendas_t1:p_int:%'`)).rows[0];
+  const tResp = (await db.query(`SELECT * FROM crm_tasks WHERE dedup_key LIKE 'vendas_t1:p_resp:%'`)).rows[0];
+  assert.equal((await vendas.advanceVendasAfterTask(tInt, 'sem_interesse')).action, 'perdido');
+  assert.equal((await db.query(`SELECT lost_reason FROM crm_leads WHERE id = 'p_int'`)).rows[0].lost_reason, 'Cliente sem interesse');
+  await db.query(`UPDATE crm_tasks SET status = 'concluida', completed_at = NOW() WHERE id = $1`, [tResp.id]);
+  assert.equal((await vendas.advanceVendasAfterTask(tResp, 'Cliente respondeu: vai decidir semana que vem')).action, 'retomado');
+  const l = (await db.query(`SELECT * FROM crm_leads WHERE id = 'p_resp'`)).rows[0];
+  assert.equal(l.stage_id, 'stg_dist_2');
+  assert.match(l.notes, /vai decidir/);
+  assert.equal((await vendas.processStalledVendasCards()).firstTries, 0, 'prazo recomeçou');
 });
