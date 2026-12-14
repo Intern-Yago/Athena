@@ -159,6 +159,8 @@ async function resolveOmieCustomer(omieClientId, omie, cache) {
 // Sincronização incremental com ponto de controle: pedidos faturados desde a última sincronização boa
 // (menos 90 dias: o filtro do Omie usa a data de inclusão, e o faturamento pode vir semanas depois), todas as páginas, cancelamentos e devoluções refletidos.
 // Primeira execução (sem ponto de controle): desde 01/01/2026, para o CRM ter o histórico completo do Omie.
+const OMIE_BILLED_STAGES = ['60', '70'];
+
 async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie = callOmieStrict } = {}) {
   if (!crmPool) return { imported: 0, skipped: 0, errors: 0 };
   if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) {
@@ -175,12 +177,14 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
   const errorSamples = [];
   const clientCache = new Map();
 
-  for (let page = 1; page <= maxPages; page++) {
+  // Etapa 60 = Faturado; depois o pedido passa para a 70 e sai da 60. Lendo só a 60, o pedido que já
+  // andou para a 70 nunca era visto (em 14/12/2026 eram 107 pedidos na 70 contra 24 na 60).
+  for (const etapa of OMIE_BILLED_STAGES) for (let page = 1; page <= maxPages; page++) {
     const data = await omie('produtos/pedido/', 'ListarPedidos', {
       pagina: page,
       registros_por_pagina: 50,
       apenas_importado_api: 'N',
-      etapa: '60', // Faturado (o nome antigo, filtrar_por_etapa, era recusado pelo Omie)
+      etapa, // o nome antigo do parâmetro, filtrar_por_etapa, era recusado pelo Omie
       filtrar_por_data_de: brDate(from),
       filtrar_por_data_ate: brDate(new Date(startedAt.getTime() + 86400000)),
     });
@@ -420,7 +424,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
   // Faturamento / Pedido válido em tempo real
   const isBilledSignal =
     topic.includes('faturad') ||
-    String(event.etapa || '') === '60' ||
+    OMIE_BILLED_STAGES.includes(String(event.etapa || '')) ||
     topic.startsWith('vendaproduto.');
 
   if (!isBilledSignal) {
@@ -440,7 +444,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
   const etapaStr = String(p.cabecalho?.etapa || event.etapa || '');
   const isFaturado =
     topic.includes('faturad') ||
-    etapaStr === '60' ||
+    OMIE_BILLED_STAGES.includes(etapaStr) ||
     String(p.infoCadastro?.faturado || '').toUpperCase() === 'S';
 
   if (!isFaturado) {

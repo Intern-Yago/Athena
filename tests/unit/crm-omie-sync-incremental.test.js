@@ -40,12 +40,14 @@ const pedido = (codigo, numero, cliente, valor, dInc, extra = {}) => ({
   det: [{ produto: { descricao: 'Scanner', codigo: 'SC1', quantidade: 1, valor_unitario: valor, valor_total: valor } }],
 });
 
-function fakeOmie(pages, clients, calls) {
+// pages = pedidos da etapa 60 (Faturado); stage70 = pedidos que já passaram para a etapa 70
+function fakeOmie(pages, clients, calls, stage70 = []) {
   return async (endpoint, call, param) => {
     calls.push({ call, param });
     if (call === 'ConsultarCliente') return clients[param.codigo_cliente_omie] || {};
-    const list = pages[param.pagina - 1] || [];
-    return { pedido_venda_produto: list, total_de_paginas: pages.length };
+    const byStage = param.etapa === '70' ? (stage70.length ? [stage70] : []) : pages;
+    const list = byStage[param.pagina - 1] || [];
+    return { pedido_venda_produto: list, total_de_paginas: byStage.length };
   };
 }
 
@@ -63,10 +65,11 @@ test('primeira rodada: lê todas as páginas, não duplica a planilha e não des
   assert.equal(r.imported, 51, '50 da página 1 + o do cliente sem documento');
   assert.equal(r.alreadyFromSpreadsheet, 1);
   assert.equal(r.errors, 0);
-  assert.equal(r.pages, 2);
+  assert.equal(r.pages, 3, '2 páginas da etapa 60 + 1 consulta (vazia) da etapa 70');
   assert.equal(r.from, '2026-01-01', 'sem ponto de controle começa em 01/01/2026');
   const list = calls.find((c) => c.call === 'ListarPedidos').param;
   assert.equal(list.etapa, '60');
+  assert.deepEqual([...new Set(calls.filter((c) => c.call === 'ListarPedidos').map((c) => c.param.etapa))], ['60', '70'], 'lê as etapas 60 e 70');
   assert.equal(list.filtrar_por_data_de, '01/01/2026');
   assert.equal(calls.filter((c) => c.call === 'ConsultarCliente' && c.param.codigo_cliente_omie === 501).length, 1, 'cliente consultado uma vez por rodada');
 
@@ -94,10 +97,18 @@ test('rodada seguinte: começa 90 dias antes do ponto de controle e reflete canc
   assert.equal((await db.query(`SELECT status FROM crm_orders WHERE dedup_key = 'omie:1000'`)).rows[0].status, 'cancelado');
 });
 
+test('pedido que já passou para a etapa 70 também entra', async () => {
+  const calls = [];
+  const r = await sync.runIncrementalOmieOrders({ omie: fakeOmie([], { 601: { cnpj_cpf: '55.444.333/0001-22', razao_social: 'Oficina Etapa 70' } }, calls, [pedido(4001, 4001, 601, 750, '12/12/2026')]) });
+  assert.equal(r.imported, 1);
+  assert.equal((await db.query(`SELECT status FROM crm_orders WHERE dedup_key = 'omie:4001'`)).rows[0].status, 'valido');
+});
+
 test('erro num pedido: o ponto de controle não avança e o erro fica registrado', async () => {
   const before = (await sync.readSyncState()).checkpoint;
-  const omie = async (endpoint, call) => {
+  const omie = async (endpoint, call, param) => {
     if (call === 'ConsultarCliente') throw new Error('Omie fora do ar');
+    if (param.etapa === '70') return { pedido_venda_produto: [], total_de_paginas: 0 };
     return { pedido_venda_produto: [pedido(3001, 3001, 777, 99, '10/12/2026')], total_de_paginas: 1 };
   };
   const r = await sync.runIncrementalOmieOrders({ omie });
