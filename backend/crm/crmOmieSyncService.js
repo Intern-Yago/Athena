@@ -589,6 +589,17 @@ async function syncIncrementalOmieOrders(opts = {}) {
   omieSyncRunning = (async () => {
     try {
       const r = await runIncrementalOmieOrders(opts);
+      // Funil Vendas: orçamentos e pedidos em aberto do Omie e leads comerciais do Kommo
+      if (r && !r.reason && crmPool) {
+        const vendas = require('./crmVendasBoardSync');
+        const omie = opts.omie || callOmieStrict;
+        const cache = new Map();
+        r.vendas = {
+          omie: await vendas.syncOmieToVendas({ omie, resolveCustomer: (id) => resolveOmieCustomer(id, omie, cache) })
+            .catch((e) => ({ error: e.message })),
+          kommo: await vendas.syncKommoToVendas().catch((e) => ({ error: e.message })),
+        };
+      }
       omieSyncHealth.last_result = r;
       if (r && r.errors > 0) {
         omieSyncHealth.last_error = `${r.errors} pedido(s) com erro na última sincronização`;

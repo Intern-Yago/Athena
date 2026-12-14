@@ -12,6 +12,7 @@ import CustomersView from './components/CustomersView';
 import EquipmentsView from './components/EquipmentsView';
 import AgendaView from './components/AgendaView';
 import LeadModal from './components/LeadModal';
+import ImportSpreadsheetModal from './components/ImportSpreadsheetModal';
 import FunnelModal from './components/FunnelModal';
 import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
@@ -44,6 +45,7 @@ function CRMContent() {
 
   // Modais
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [editingLead, setEditingLead] = useState(null);
   const [leadTargetStageId, setLeadTargetStageId] = useState('');
 
@@ -857,6 +859,28 @@ function CRMContent() {
         lead={editingLead}
         stages={activeFunnel?.stages || funnels[0]?.stages || []}
         funnelId={activeFunnelId || funnels[0]?.id || ''}
+        funnels={funnels}
+        onOpenImport={() => {
+          setIsLeadModalOpen(false);
+          setEditingLead(null);
+          setIsImportOpen(true);
+        }}
+        onTransferred={async (r) => {
+          showNotification(r.mode === 'move' ? `Card movido para o funil ${r.to}.` : `Card duplicado no funil ${r.to}.`);
+          setIsLeadModalOpen(false);
+          setEditingLead(null);
+          await loadLeads(activeFunnelId);
+        }}
+      />
+
+      <ImportSpreadsheetModal
+        isOpen={isImportOpen}
+        funnel={activeFunnel || funnels[0] || null}
+        onClose={() => setIsImportOpen(false)}
+        onImported={async (r) => {
+          showNotification(`${r.created} ${r.created === 1 ? 'card importado' : 'cards importados'} da planilha.`);
+          await loadLeads(activeFunnelId);
+        }}
       />
 
       <FunnelModal

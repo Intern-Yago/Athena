@@ -112,6 +112,10 @@ async function initCrmSchema() {
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS lost_reason TEXT;
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS source_order_id VARCHAR(64);
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS closed_at TIMESTAMP WITH TIME ZONE;
+      -- O que o cliente quer comprar (card ligado às vendas do cliente; a venda vinculada fica em source_order_id)
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS desired_product TEXT;
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS omie_order_code BIGINT;
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS kommo_talk_id BIGINT;
 
       CREATE TABLE IF NOT EXISTS crm_stage_transitions (
         id BIGSERIAL PRIMARY KEY,

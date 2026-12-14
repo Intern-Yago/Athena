@@ -330,3 +330,24 @@ test('IA sugere regras de venda cruzada; só entram quando aceitas; recusadas n�
   assert.equal((await st.getSettings()).cross_sell_suggestions.length, 0, 'painel não escreve as sugestões direto');
   assert.ok(calls >= 1);
 });
+
+test('régua: venda da planilha ganha só o próximo contato de 30 a 90 dias, sem 24h/3 dias atrasados', async () => {
+  await db.query(`INSERT INTO crm_import_batches (id, source_file) VALUES ('lote_regua', 'planilha.xlsx') ON CONFLICT DO NOTHING`);
+  const imported = (id, cid, date) => db.query(`
+    INSERT INTO crm_orders (id, customer_id, origin, supplier, external_id, dedup_key, order_date, status, gross_amount, net_amount, import_batch_id)
+    VALUES ($1,$2,'distribuicao','Athena',$1,$1,$3,'valido',1000,1000,'lote_regua')`, [id, cid, date]);
+  await customer('cli_pl32', 'Planilha 32 dias');
+  await imported('ord_pl32', 'cli_pl32', day(-32));
+  await customer('cli_pl62', 'Planilha 62 dias');
+  await imported('ord_pl62', 'cli_pl62', day(-62));
+  await customer('cli_pl10', 'Planilha 10 dias');
+  await imported('ord_pl10', 'cli_pl10', day(-10));
+  await customer('cli_pl200', 'Planilha 200 dias');
+  await imported('ord_pl200', 'cli_pl200', day(-200));
+  await ops.generateReguaTasks();
+  const tipos = async (cid) => (await db.query(`SELECT task_type FROM crm_tasks WHERE customer_id = $1 AND task_category = 'regua' ORDER BY task_type`, [cid])).rows.map((r) => r.task_type);
+  assert.deepEqual(await tipos('cli_pl32'), ['regua_30d'], 'venceu há 2 dias: entra');
+  assert.deepEqual(await tipos('cli_pl62'), ['regua_60d'], 'só o contato de 60 dias, não o de 30 (vencido há 32 dias)');
+  assert.deepEqual(await tipos('cli_pl10'), [], 'nada de 24h, 3 dias ou confirmar entrega para venda importada');
+  assert.deepEqual(await tipos('cli_pl200'), [], 'depois de 90 dias é a Reconecta');
+});

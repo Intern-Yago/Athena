@@ -362,6 +362,31 @@ router.put('/leads/:id', async (req, res) => {
   }
 });
 
+// Importar planilha (linhas já lidas no navegador) como cards do funil
+router.post('/funnels/:id/import', async (req, res) => {
+  try {
+    const data = await crmService.importLeadsToFunnel(req.params.id, req.body?.rows, {
+      user: req.crmUser?.name || req.crmUser?.email || '',
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Mover ou duplicar o card para outro funil
+router.post('/leads/:id/transfer', async (req, res) => {
+  try {
+    const { targetFunnelId, targetStageId, mode } = req.body || {};
+    const data = await crmService.transferLead(req.params.id, {
+      targetFunnelId, targetStageId, mode, user: req.crmUser?.name || req.crmUser?.email || '',
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/leads/:id/transitions', async (req, res) => {
   try {
     if (!crmPool) return res.json({ success: true, data: [] });

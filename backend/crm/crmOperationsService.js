@@ -393,6 +393,17 @@ const REGUA_MILESTONES = [
   { days: 365, code: 'regua_365d',       anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '365 dias (Aniversário)' },
 ];
 
+// Vendas importadas da planilha entram na régua só nos contatos comerciais de 30 a 90 dias contados da venda,
+// e só os vencidos há no máximo 7 dias: não despeja contatos atrasados (24h, 3 dias...) de vendas antigas.
+const IMPORTED_REGUA_MIN_DAYS = 30;
+const IMPORTED_REGUA_MAX_DAYS = 90;
+const IMPORTED_REGUA_GRACE_DAYS = 7;
+function importedReguaAllows(milestone, due, now = new Date()) {
+  if (milestone.anchor !== 'venda') return false;
+  if (milestone.days < IMPORTED_REGUA_MIN_DAYS || milestone.days > IMPORTED_REGUA_MAX_DAYS) return false;
+  return due.getTime() >= now.getTime() - IMPORTED_REGUA_GRACE_DAYS * 86400000;
+}
+
 // Plano Diretor, seção 06: 30, 60, 90 e 180 dias são da gestora/comercial; os demais passos, da Nathalia
 const GESTORA_REGUA_CODES = new Set(['regua_30d', 'regua_60d', 'regua_90d', 'regua_180d']);
 
@@ -850,11 +861,14 @@ async function generateReguaTasks() {
 
   const ordersRes = await crmPool.query(`
     SELECT o.id AS order_id, o.customer_id, o.order_date, o.delivery_date, o.installation_date,
-           o.origin, o.net_amount, c.name AS customer_name, c.priority_band, c.contact_preference, c.is_inactive
+           o.origin, o.net_amount, c.name AS customer_name, c.priority_band, c.contact_preference, c.is_inactive,
+           (o.import_batch_id IS NOT NULL) AS imported
     FROM crm_orders o
     JOIN crm_customers c ON c.id = o.customer_id
     WHERE o.status IN ('valido', 'confirmado', 'devolvido_parcial')
-      AND o.import_batch_id IS NULL
+      -- Vendas da planilha (importadas) também entram, mas só as dos últimos 97 dias e só nos contatos
+      -- comerciais de 30 a 90 dias (ver IMPORTED_REGUA_*). Depois de 90 dias o cliente é da Reconecta.
+      AND (o.import_batch_id IS NULL OR o.order_date >= CURRENT_DATE - ${IMPORTED_REGUA_MAX_DAYS + IMPORTED_REGUA_GRACE_DAYS})
       AND (c.is_inactive IS FALSE OR c.is_inactive IS NULL)
       AND COALESCE(c.contact_preference, 'permitido') <> 'nao_contatar'
       AND NOT EXISTS (
@@ -876,8 +890,11 @@ async function generateReguaTasks() {
     if (!orderBase || Number.isNaN(orderBase.getTime())) continue;
 
     // 2. Sem data de entrega não se presume entrega: cria tarefa interna confirmar_entrega (D+7)
+    //    (venda da planilha não: ela já é antiga e a entrega não é acompanhada pelo CRM)
     const confirmDedup = `confirmar_entrega:${row.order_id}`;
-    if (!deliveryBase || Number.isNaN(deliveryBase.getTime())) {
+    if (row.imported) {
+      // nada: venda importada só recebe os contatos comerciais de 30 a 90 dias
+    } else if (!deliveryBase || Number.isNaN(deliveryBase.getTime())) {
       const confirmDue = new Date(orderBase.getTime() + 7 * 86400000);
       if (confirmDue >= minWindow && confirmDue <= maxWindow) {
         const cId = `tsk_${crypto.randomBytes(6).toString('hex')}`;
@@ -920,6 +937,7 @@ async function generateReguaTasks() {
 
       const due = new Date(anchor.getTime() + m.days * 86400000);
       if (due < minWindow || due > maxWindow) continue;
+      if (row.imported && !importedReguaAllows(m, due, now)) continue;
 
       const dueStr = due.toISOString().slice(0, 10);
 

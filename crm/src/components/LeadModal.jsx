@@ -24,7 +24,11 @@ import {
   ShieldAlert,
   Handshake,
   Store,
-  UserX
+  UserX,
+  FileSpreadsheet,
+  ArrowRightLeft,
+  Copy,
+  ShoppingBag
 } from 'lucide-react';
 
 /**
@@ -95,7 +99,10 @@ export default function LeadModal({
   onDelete,
   lead = null,
   stages = [],
-  funnelId = ''
+  funnelId = '',
+  funnels = [],
+  onOpenImport,
+  onTransferred
 }) {
   const { API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
@@ -115,7 +122,9 @@ export default function LeadModal({
     notes: '',
     stage_id: '',
     customer_id: null,
-    equipment_id: null
+    equipment_id: null,
+    desired_product: '',
+    source_order_id: ''
   });
 
   const [searchingDoc, setSearchingDoc] = useState(false);
@@ -183,7 +192,9 @@ export default function LeadModal({
         notes: lead.notes || '',
         stage_id: lead.stage_id || (stages[0]?.id || ''),
         customer_id: lead.customer_id || null,
-        equipment_id: lead.equipment_id || null
+        equipment_id: lead.equipment_id || null,
+        desired_product: lead.desired_product || '',
+        source_order_id: lead.source_order_id || ''
       });
       setLookupSource(lead.customer_id ? { source: 'base_central', label: 'Cliente Vinculado à Base' } : null);
       setLookupMessage(null);
@@ -203,7 +214,9 @@ export default function LeadModal({
         notes: '',
         stage_id: stages[0]?.id || '',
         customer_id: null,
-        equipment_id: null
+        equipment_id: null,
+        desired_product: '',
+        source_order_id: ''
       });
       setLinkedCustomerInfo(null);
       setLookupSource(null);
@@ -226,6 +239,40 @@ export default function LeadModal({
       setLinkedCustomerInfo(null);
     }
   }, [form.customer_id]);
+
+  // Compras do cliente ligado ao card (o que ele já comprou), para vincular a oportunidade a uma venda
+  const [customerOrders, setCustomerOrders] = useState(null);
+  useEffect(() => {
+    if (!isOpen || !form.customer_id) { setCustomerOrders(null); return; }
+    let alive = true;
+    fetch(`${API_BASE_URL}/crm/customers/${form.customer_id}/orders`, { headers: getAuthHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (alive) setCustomerOrders(j?.data?.orders || []); })
+      .catch(() => alive && setCustomerOrders([]));
+    return () => { alive = false; };
+  }, [isOpen, form.customer_id, API_BASE_URL, getAuthHeaders]);
+
+  // Mover / duplicar para outro funil
+  const [transfer, setTransfer] = useState({ open: false, funnelId: '', stageId: '', busy: false, error: '' });
+  useEffect(() => { setTransfer({ open: false, funnelId: '', stageId: '', busy: false, error: '' }); }, [lead, isOpen]);
+  const otherFunnels = (funnels || []).filter((f) => f.id !== (lead?.funnel_id || funnelId));
+  const transferStages = (funnels || []).find((f) => f.id === transfer.funnelId)?.stages || [];
+  const doTransfer = async (mode) => {
+    if (!lead || !transfer.funnelId) return;
+    setTransfer((t) => ({ ...t, busy: true, error: '' }));
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/leads/${lead.id}/transfer`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ targetFunnelId: transfer.funnelId, targetStageId: transfer.stageId, mode }),
+      });
+      const j = await res.json();
+      if (!res.ok || !j.success) throw new Error(j.error || 'Não foi possível concluir.');
+      onTransferred?.(j.data);
+    } catch (e) {
+      setTransfer((t) => ({ ...t, busy: false, error: e.message }));
+    }
+  };
 
   // Carregamento de clientes para a Lupa (com paginação / infinite scroll)
   const loadCustomersSearch = async (query = '', page = 1, append = false) => {
@@ -433,6 +480,20 @@ export default function LeadModal({
               </p>
             </div>
           </div>
+
+          {!lead && onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className={`ml-auto mr-2 px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                isDark ? 'bg-slate-950 border-slate-700 text-emerald-400 hover:border-emerald-500/60' : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:border-emerald-400'
+              }`}
+              title="Criar vários cards de uma vez a partir de uma planilha (.xlsx ou .csv)"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Importar planilha</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -769,6 +830,28 @@ export default function LeadModal({
             </div>
           </div>
 
+          {/* O que o cliente quer comprar */}
+          <div>
+            <label htmlFor="lead_desired_product" className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+              O que o cliente quer comprar
+            </label>
+            <div className="relative">
+              <ShoppingBag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                id="lead_desired_product"
+                type="text"
+                value={form.desired_product}
+                onChange={(e) => setForm({ ...form, desired_product: e.target.value })}
+                placeholder="Ex.: elevador 4 toneladas, scanner, linha de químicos..."
+                className={`w-full rounded-xl pl-9 pr-3 py-2 text-xs border focus:outline-none transition-colors ${
+                  isDark
+                    ? 'bg-slate-950 border-slate-800 text-white placeholder-slate-600 focus:border-amber-400'
+                    : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-amber-500'
+                }`}
+              />
+            </div>
+          </div>
+
           {/* Valor Previsto (Opcional), Etapa e Prioridade */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
@@ -846,6 +929,60 @@ export default function LeadModal({
                 <label htmlFor="update_cust_optin" className="cursor-pointer text-[11px] leading-tight select-none">
                   Notamos dados comerciais. <strong>Deseja atualizar também o cadastro principal deste cliente na base?</strong>
                 </label>
+              </div>
+            )}
+
+            {/* O que o cliente já comprou: vincula a oportunidade a uma venda */}
+            {form.customer_id && (
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 ${isDark ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${isDark ? 'text-amber-400' : 'text-amber-600'}`}>
+                    <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" /> O que o cliente já comprou
+                  </h3>
+                  {customerOrders && customerOrders.length > 0 && (
+                    <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {customerOrders.filter((o) => ['valido', 'confirmado'].includes(o.status)).length} pedidos válidos
+                    </span>
+                  )}
+                </div>
+                {customerOrders === null ? (
+                  <p className={`text-[11px] flex items-center gap-1.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}><Loader2 className="w-3 h-3 animate-spin" /> Carregando compras...</p>
+                ) : customerOrders.length === 0 ? (
+                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Nenhuma compra registrada para este cliente.</p>
+                ) : (
+                  <>
+                    <ul className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                      {customerOrders.slice(0, 12).map((o) => {
+                        const linked = String(form.source_order_id || '') === String(o.id);
+                        const valid = ['valido', 'confirmado'].includes(o.status);
+                        return (
+                          <li key={o.id} className={`flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg ${linked ? 'bg-amber-500/15 ring-1 ring-amber-500/40' : ''}`}>
+                            <span className="font-mono">{o.order_date ? String(o.order_date).slice(0, 10).split('-').reverse().join('/') : '—'}</span>
+                            <span className="truncate flex-1">{o.supplier || 'Athena'}{o.external_id ? ` · nº ${String(o.external_id).replace(/^omie#/, '')}` : ''}{valid ? '' : ` · ${o.status}`}</span>
+                            <span className="font-mono font-bold">{Number(o.net_amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <label className="block text-[11px] font-bold space-y-1">
+                      <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>Venda ligada a esta oportunidade</span>
+                      <select
+                        value={form.source_order_id || ''}
+                        onChange={(e) => setForm({ ...form, source_order_id: e.target.value })}
+                        className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none cursor-pointer ${
+                          isDark ? 'bg-slate-950 border-slate-800 text-white focus:border-amber-400' : 'bg-white border-slate-200 text-slate-900 focus:border-amber-500'
+                        }`}
+                      >
+                        <option value="">Nenhuma</option>
+                        {customerOrders.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {(o.order_date ? String(o.order_date).slice(0, 10).split('-').reverse().join('/') : '—')} · {o.supplier || 'Athena'} · {Number(o.net_amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
               </div>
             )}
             </div>
@@ -955,6 +1092,80 @@ export default function LeadModal({
               </div>
             </div>
           </div>
+
+          {/* Mover ou duplicar para outro funil */}
+          {lead && !String(lead.id).startsWith('radar_lead_') && otherFunnels.length > 0 && (
+            <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+              {!transfer.open ? (
+                <button
+                  type="button"
+                  onClick={() => setTransfer((t) => ({ ...t, open: true }))}
+                  className={`text-xs font-bold flex items-center gap-1.5 cursor-pointer ${isDark ? 'text-sky-400 hover:text-sky-300' : 'text-sky-700 hover:text-sky-600'}`}
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" /> Mover ou duplicar para outro funil
+                </button>
+              ) : (
+                <div className="space-y-2.5">
+                  <p className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                    <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" /> Mover ou duplicar para outro funil
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="text-[11px] font-bold space-y-1">
+                      <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>Funil de destino</span>
+                      <select
+                        value={transfer.funnelId}
+                        onChange={(e) => setTransfer((t) => ({ ...t, funnelId: e.target.value, stageId: '', error: '' }))}
+                        className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none cursor-pointer ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                      >
+                        <option value="">Escolha o funil</option>
+                        {otherFunnels.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-[11px] font-bold space-y-1">
+                      <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>Etapa</span>
+                      <select
+                        value={transfer.stageId}
+                        disabled={!transfer.funnelId}
+                        onChange={(e) => setTransfer((t) => ({ ...t, stageId: e.target.value }))}
+                        className={`w-full rounded-xl px-3 py-2 text-xs border focus:outline-none cursor-pointer disabled:opacity-50 ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
+                      >
+                        <option value="">Primeira etapa</option>
+                        {transferStages.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  {transfer.error && <p className="text-[11px] text-rose-400" role="alert">{transfer.error}</p>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!transfer.funnelId || transfer.busy || lead.source === 'plano_diretor_auto'}
+                      onClick={() => doTransfer('move')}
+                      title={lead.source === 'plano_diretor_auto' ? 'Card da automação do Plano Diretor: só dá para duplicar' : 'O card sai deste funil e vai para o outro'}
+                      className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" /> Mover
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!transfer.funnelId || transfer.busy}
+                      onClick={() => doTransfer('copy')}
+                      title="Cria uma cópia no outro funil; este card continua aqui"
+                      className={`px-3 py-1.5 rounded-xl border font-black text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${isDark ? 'border-slate-700 text-slate-200 hover:border-sky-500/60' : 'border-slate-300 text-slate-700 hover:border-sky-500'}`}
+                    >
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Duplicar
+                    </button>
+                    {transfer.busy && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />}
+                    <button type="button" onClick={() => setTransfer((t) => ({ ...t, open: false, error: '' }))} className={`ml-auto text-[11px] cursor-pointer ${isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-800'}`}>
+                      Cancelar
+                    </button>
+                  </div>
+                  <p className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-500'}`}>
+                    Salve antes as alterações deste formulário: mover e duplicar usam os dados já salvos do card.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Rodapé e Ações */}
           <div className={`flex items-center justify-between pt-4 border-t gap-3 ${

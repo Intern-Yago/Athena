@@ -562,6 +562,8 @@ async function createLead(payload) {
   const notes = payload.notes || payload.obs || '';
   const assigned_to = payload.assigned_to || '';
   const source = payload.source || 'manual';
+  const desired_product = String(payload.desired_product || '').trim() || null;
+  const source_order_id = payload.source_order_id || null;
   let customer_id = payload.customer_id || null;
   let equipment_id = payload.equipment_id || null;
   const update_customer = Boolean(payload.update_customer);
@@ -670,14 +672,14 @@ async function createLead(payload) {
     const res = await crmPool.query(`
       INSERT INTO crm_leads (
         id, funnel_id, stage_id, customer_id, equipment_id, document, name, phone, phone2, email, company, address,
-        ra_df, estimated_value, negotiated_price, priority, notes, assigned_to, source
+        ra_df, estimated_value, negotiated_price, priority, notes, assigned_to, source, desired_product, source_order_id
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
       RETURNING *
     `, [
       id, funnelId, targetStage, customer_id, equipment_id, document.trim(), name.trim(), phone.trim(), phone2.trim(), email.trim(),
       company.trim(), address.trim(), ra_df.trim(), parseFloat(estimated_value) || 0, negotiated_price,
-      priority, notes.trim(), assigned_to.trim(), source
+      priority, notes.trim(), assigned_to.trim(), source, desired_product, source_order_id
     ]);
     return res.rows[0];
   }
@@ -712,6 +714,123 @@ async function createLead(payload) {
 
   memoryLeads.unshift(newLead);
   return newLead;
+}
+
+/**
+ * Move ou duplica um card para outro funil.
+ *  - move: o mesmo card muda de funil e etapa; a passagem fica registrada no histórico de etapas.
+ *  - copy: um card novo no funil de destino com os mesmos dados; o original continua onde está.
+ * Cards criados pelo Plano Diretor (Pós-vendas e Reconecta) só podem ser duplicados: a automação
+ * recoloca o card no funil dela, então movê-lo não teria efeito.
+ */
+async function transferLead(leadId, { targetFunnelId, targetStageId = '', mode = 'move', user = '' } = {}) {
+  if (!crmPool) throw new Error('Banco do CRM indisponível.');
+  if (!['move', 'copy'].includes(mode)) throw new Error('Escolha mover ou duplicar.');
+  const lead = (await crmPool.query('SELECT * FROM crm_leads WHERE id = $1', [leadId])).rows[0];
+  if (!lead) throw new Error('Card não encontrado.');
+  if (!targetFunnelId) throw new Error('Escolha o funil de destino.');
+  if (mode === 'move' && targetFunnelId === lead.funnel_id) throw new Error('O card já está neste funil.');
+  if (mode === 'move' && lead.source === 'plano_diretor_auto') {
+    throw new Error('Este card é criado pela automação do Plano Diretor e voltaria para o funil dela. Use "Duplicar".');
+  }
+  const funnels = (await crmPool.query('SELECT id, name FROM crm_funnels WHERE id = ANY($1)', [[lead.funnel_id, targetFunnelId]])).rows;
+  const fromName = funnels.find((f) => f.id === lead.funnel_id)?.name || 'outro funil';
+  const toName = funnels.find((f) => f.id === targetFunnelId)?.name;
+  if (!toName) throw new Error('Funil de destino não encontrado.');
+  const stages = (await crmPool.query('SELECT id FROM crm_stages WHERE funnel_id = $1 ORDER BY "order" ASC', [targetFunnelId])).rows;
+  if (!stages.length) throw new Error(`O funil "${toName}" não tem etapas.`);
+  const stageId = stages.some((s) => s.id === targetStageId) ? targetStageId : stages[0].id;
+
+  // Mesmo cliente (ou telefone) já ativo no funil de destino: não cria duplicata
+  const dup = (await crmPool.query(`
+    SELECT l.id, s.title AS stage_title FROM crm_leads l LEFT JOIN crm_stages s ON s.id = l.stage_id
+     WHERE l.funnel_id = $1 AND l.id <> $2 AND COALESCE(l.status, 'active') <> 'archived' AND (
+       (l.customer_id IS NOT NULL AND l.customer_id = $3)
+       OR (COALESCE(l.phone, '') <> '' AND l.phone = $4))
+     LIMIT 1`, [targetFunnelId, lead.id, lead.customer_id || null, lead.phone || ''])).rows[0];
+  if (dup) throw new Error(`Este contato já está no funil "${toName}", na etapa "${dup.stage_title || 'ativa'}".`);
+
+  const stamp = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const author = user ? ` - ${user}` : '';
+  const note = (txt) => `${lead.notes ? `${lead.notes}\n\n---\n\n` : ''}[${stamp}${author}]\n${txt}`;
+
+  if (mode === 'move') {
+    const { rows } = await crmPool.query(`
+      UPDATE crm_leads SET funnel_id = $2, stage_id = $3, "order" = 0, notes = $4, updated_at = NOW()
+       WHERE id = $1 RETURNING *`, [lead.id, targetFunnelId, stageId, note(`Card movido do funil "${fromName}" para "${toName}".`)]);
+    await crmPool.query(`
+      INSERT INTO crm_stage_transitions (lead_id, funnel_id, from_stage_id, to_stage_id, user_id, reason)
+      VALUES ($1, $2, $3, $4, $5, $6)`, [lead.id, targetFunnelId, lead.stage_id, stageId, user || null, `Movido do funil ${fromName}`]).catch(() => {});
+    return { mode, lead: rows[0], from: fromName, to: toName };
+  }
+
+  const copyId = generateId('lead');
+  const { rows } = await crmPool.query(`
+    INSERT INTO crm_leads (
+      id, funnel_id, stage_id, customer_id, equipment_id, document, name, phone, phone2, email, company, address,
+      ra_df, estimated_value, negotiated_price, priority, notes, assigned_to, source, desired_product, source_order_id, "order"
+    )
+    SELECT $2, $3, $4, customer_id, equipment_id, document, name, phone, phone2, email, company, address,
+           ra_df, estimated_value, negotiated_price, priority, $5, assigned_to, 'duplicado', desired_product, source_order_id, 0
+      FROM crm_leads WHERE id = $1
+    RETURNING *`, [lead.id, copyId, targetFunnelId, stageId, note(`Card duplicado do funil "${fromName}".`)]);
+  return { mode, lead: rows[0], from: fromName, to: toName };
+}
+
+/** "R$ 1.234,56", "1234.56" ou 1234.56 viram número; vazio ou inválido vira 0. */
+function parseBrMoney(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  let s = String(v || '').replace(/[^\d,.-]/g, '');
+  if (!s) return 0;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Importa linhas de uma planilha como cards do funil (ex.: lista de distribuidoras).
+ * Cada linha passa pelo mesmo caminho do "Nova oportunidade": acha ou cadastra o cliente e
+ * recusa contato que já está no funil. Etapa: pelo nome da coluna "etapa"; sem ela, a primeira.
+ */
+async function importLeadsToFunnel(funnelId, rows = [], { user = '' } = {}) {
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error('A planilha não tem linhas para importar.');
+  if (rows.length > 2000) throw new Error('Máximo de 2.000 linhas por importação.');
+  const stages = crmPool
+    ? (await crmPool.query('SELECT id, title FROM crm_stages WHERE funnel_id = $1 ORDER BY "order" ASC', [funnelId])).rows
+    : (memoryFunnels.find((f) => f.id === funnelId)?.stages || []);
+  if (!stages.length) throw new Error('Funil sem etapas.');
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const created = [];
+  const skipped = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] || {};
+    const line = Number(r._line) || i + 2; // linha 1 é o cabeçalho
+    const name = String(r.name || r.company || '').trim();
+    if (!name) { skipped.push({ line, reason: 'Sem nome' }); continue; }
+    const stage = r.stage ? stages.find((s) => norm(s.title) === norm(r.stage)) : null;
+    try {
+      const lead = await createLead({
+        funnel_id: funnelId,
+        stage_id: stage?.id || '',
+        name,
+        company: r.company || '',
+        document: String(r.document || ''),
+        phone: String(r.phone || ''),
+        phone2: String(r.phone2 || ''),
+        email: r.email || '',
+        address: r.address || '',
+        ra_df: r.ra_df || '',
+        estimated_value: parseBrMoney(r.estimated_value),
+        desired_product: r.desired_product || '',
+        notes: [r.notes, `Importado de planilha${user ? ` por ${user}` : ''}.`].filter(Boolean).join('\n'),
+        source: 'planilha_import',
+      });
+      created.push({ line, id: lead.id, name });
+    } catch (e) {
+      skipped.push({ line, name, reason: e.message });
+    }
+  }
+  return { created: created.length, skipped, total: rows.length };
 }
 
 async function moveLeadStage(leadId, newStageId, newOrder = null) {
@@ -865,7 +984,8 @@ async function updateLead(id, data) {
     const allowed = [
       'name', 'phone', 'phone2', 'email', 'company', 'address', 'ra_df',
       'estimated_value', 'negotiated_price', 'priority', 'status', 'notes',
-      'assigned_to', 'document', 'stage_id', 'funnel_id', 'customer_id', 'equipment_id'
+      'assigned_to', 'document', 'stage_id', 'funnel_id', 'customer_id', 'equipment_id',
+      'desired_product', 'source_order_id'
     ];
 
     for (const key of allowed) {
@@ -1892,6 +2012,9 @@ module.exports = {
   reorderStages,
   listLeads,
   createLead,
+  transferLead,
+  importLeadsToFunnel,
+  parseBrMoney,
   moveLeadStage,
   updateLead,
   deleteLead,
