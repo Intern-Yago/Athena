@@ -101,15 +101,20 @@ test('Omie: cliente que já tem card aberto no Vendas recebe o pedido no mesmo c
   assert.equal(l.desired_product, 'Scanner');
 });
 
-test('Kommo: lead comercial não convertido vira card; com orçamento vai para Orçamento Enviado; resto fica de fora', async () => {
+test('Kommo: só vira card quem a IA diz que quer comprar; campanha sem resposta fica de fora', async () => {
   await db.query(`INSERT INTO crm_kommo_analyzed_talks (talk_id, customer_id, analysis) VALUES
-    (1, NULL, '{"conversation_category":"lead_comercial","contactName":"João Oficina","contactPhone":"61911110000","products_negotiated":["Elevador"]}'),
-    (2, NULL, '{"conversation_category":"lead_comercial","contactName":"Maria","open_quote_value":3500,"open_quote_products":"Scanner"}'),
-    (3, NULL, '{"conversation_category":"fornecedor","contactName":"Fornecedor X"}'),
-    (4, NULL, '{"conversation_category":"lead_comercial","contactName":"Já comprou","converted":true}')`);
+    (1, NULL, '{"conversation_category":"lead_comercial","cliente_quer_comprar":true,"contactName":"João Oficina","contactPhone":"61911110000","products_negotiated":["Elevador"]}'),
+    (2, NULL, '{"conversation_category":"lead_comercial","contactName":"Maria","open_quote_value":3500,"open_quote_products":"Scanner","client_profile":"Cliente direto, pediu cotação"}'),
+    (3, NULL, '{"conversation_category":"fornecedor","cliente_quer_comprar":true,"contactName":"Fornecedor X"}'),
+    (4, NULL, '{"conversation_category":"lead_comercial","contactName":"Já comprou","converted":true,"cliente_quer_comprar":true}'),
+    (5, NULL, '{"conversation_category":"lead_comercial","cliente_quer_comprar":false,"contactName":"Só recebeu campanha","products_negotiated":["Elevador"]}'),
+    (6, NULL, '{"conversation_category":"lead_comercial","contactName":"Passivo antigo","deal_stage_nuance":"cotacao_quente_aguardando_cliente","client_profile":"Cliente passivo, recebeu disparos de marketing (Black Friday) sem interação."}'),
+    (7, NULL, '{"conversation_category":"lead_comercial","contactName":"Antigo sem sinal","products_negotiated":["Scanner"]}'),
+    (8, NULL, '{"conversation_category":"lead_comercial","contactName":"Valor em texto","open_quote_value":"R$ 3.500"}')`);
   const r = await vendas.syncKommoToVendas();
   assert.equal(r.created, 2);
   const rows = (await db.query(`SELECT * FROM crm_leads WHERE source = 'kommo' ORDER BY kommo_talk_id`)).rows;
+  assert.deepEqual(rows.map((l) => Number(l.kommo_talk_id)), [1, 2]);
   assert.equal(rows[0].name, 'João Oficina');
   assert.equal(rows[0].stage_id, 'stg_dist_1');
   assert.equal(rows[0].desired_product, 'Elevador');

@@ -8,7 +8,7 @@
  *   - Cancelado                                     → o card que já existe vai para "Perdido"
  *   Pedido já faturado sem card não vira card: o histórico fica no Pós-vendas, não aqui.
  *
- * Kommo (conversas que o agente classificou como lead comercial):
+ * Kommo (conversas que o agente classificou como lead comercial e em que o cliente quer comprar):
  *   - não convertida, analisada nos últimos 45 dias → card em "Novo Lead / Handoff",
  *     ou em "Orçamento Enviado" quando a conversa já tem orçamento aberto.
  *
@@ -25,6 +25,20 @@ const PENDING_BILL_STAGES = new Set(['10', '20', '50']);
 const WON_STAGES = new Set(['60', '70', '80']);
 const WINDOW_DAYS = 90;
 const KOMMO_WINDOW_DAYS = 45;
+// Só entra quem quer comprar de verdade, pela própria análise da IA:
+//   - análise nova: o campo "cliente_quer_comprar" (o cliente pediu preço, orçamento, visita...);
+//   - análise antiga, sem o campo: precisa de sinal de compra (orçamento em aberto ou negociação quente)
+//     e não pode ser contato passivo (disparo de campanha sem resposta, resposta automática, erro do Kommo).
+const KOMMO_HOT_NUANCES = ['cotacao_quente_aguardando_cliente', 'demanda_aguardando_estoque_ou_visita', 'adiado_credito_ou_momento_cliente'];
+const KOMMO_PASSIVE_RE = '(passivo|n[aã]o demonstrou engajamento|sem intera|n[aã]o houve intera|mensagem de aus|resposta autom|sem resposta do cliente|erros? t[eé]cnicos?|sem contexto comercial|sem (nenhuma )?solicita|sem continuidade|sem hist[oó]rico de di[aá]logo|^indetermin|^indefinid|campanha ativa enviada|recebeu (disparos|campanha|mensagem ativa)|recebe disparos|campanhas? (promocionais|de marketing|automatizad))';
+const KOMMO_REAL_INTEREST_SQL = `(
+  CASE WHEN t.analysis ? 'cliente_quer_comprar'
+       THEN LOWER(COALESCE(t.analysis->>'cliente_quer_comprar', 'false')) IN ('true', 'sim', 'yes', '1')
+       ELSE (COALESCE(t.analysis->>'deal_stage_nuance', '') IN (${KOMMO_HOT_NUANCES.map((n) => `'${n}'`).join(', ')})
+             OR (CASE WHEN jsonb_typeof(t.analysis->'open_quote_value') = 'number' THEN (t.analysis->>'open_quote_value')::numeric > 0 ELSE false END)
+             OR COALESCE(t.analysis->>'open_quote_products', '[]') NOT IN ('', '[]', 'null'))
+            AND COALESCE(t.analysis->>'client_profile', '') !~* '${KOMMO_PASSIVE_RE}'
+  END)`;
 
 let schemaReady = false;
 async function ensureSchema() {
@@ -210,6 +224,7 @@ async function syncKommoToVendas({ now = new Date() } = {}) {
        LEFT JOIN crm_customers c ON c.id = t.customer_id
       WHERE COALESCE(t.analysis->>'conversation_category', '') = 'lead_comercial'
         AND LOWER(COALESCE(t.analysis->>'converted', 'false')) NOT IN ('true', 'sim', 'yes', '1')
+        AND ${KOMMO_REAL_INTEREST_SQL}
         AND t.analyzed_at >= $1
         AND NOT EXISTS (SELECT 1 FROM crm_leads l WHERE l.kommo_talk_id = t.talk_id)`, [since]);
   const r = { created: 0, linked: 0 };
