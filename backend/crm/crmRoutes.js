@@ -224,6 +224,39 @@ router.post('/vouchers', requirePermission('canCreateVouchers'), async (req, res
   }
 });
 
+// Modelos de voucher (mesma permissão de gerar). Antes de /vouchers/:code para "templates" não virar código.
+router.get('/vouchers/templates', requirePermission('canCreateVouchers'), async (req, res) => {
+  try {
+    res.json({ success: true, data: await crmVoucherService.listTemplates() });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.post('/vouchers/templates', requirePermission('canCreateVouchers'), async (req, res) => {
+  try {
+    res.status(201).json({ success: true, data: await crmVoucherService.createTemplate(req.body || {}, req.crmUser) });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.put('/vouchers/templates/:id', requirePermission('canCreateVouchers'), async (req, res) => {
+  try {
+    res.json({ success: true, data: await crmVoucherService.updateTemplate(req.params.id, req.body || {}) });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.delete('/vouchers/templates/:id', requirePermission('canCreateVouchers'), async (req, res) => {
+  try {
+    res.json({ success: true, data: await crmVoucherService.deleteTemplate(req.params.id) });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
 router.get('/vouchers/:code', async (req, res) => {
   try {
     const data = await crmVoucherService.getVoucher(req.params.code);

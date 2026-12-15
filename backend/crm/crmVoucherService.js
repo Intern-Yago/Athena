@@ -335,6 +335,103 @@ async function cancelVoucher(code, { reason } = {}, user) {
   });
 }
 
+// ---------- Modelos de voucher ----------
+
+const MAX_VALIDITY_DAYS = 3650;
+
+function validateTemplate(input = {}, { partial = false } = {}) {
+  const out = {};
+  if (!partial || input.name !== undefined) {
+    out.name = String(input.name || '').trim().slice(0, 120);
+    if (!out.name) throw new VoucherError('Dê um nome ao modelo.');
+  }
+  if (!partial || input.title !== undefined || input.discountValue !== undefined || input.discountType !== undefined) {
+    const base = validateInput({ ...input, customerName: 'modelo', expiresOn: null });
+    out.title = base.title;
+    out.discountType = base.discountType;
+    out.discountValue = base.discountValue;
+  }
+  if (!partial || input.description !== undefined) out.description = String(input.description || '').trim().slice(0, 2000);
+  if (!partial || input.validityDays !== undefined) {
+    const raw = input.validityDays;
+    if (raw === null || raw === undefined || raw === '' || Number(raw) === 0) {
+      out.validityDays = null; // sem validade
+    } else {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_VALIDITY_DAYS) throw new VoucherError('Validade do modelo: de 1 a 3650 dias, ou sem validade.');
+      out.validityDays = n;
+    }
+  }
+  return out;
+}
+
+function toTemplateView(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    title: r.title,
+    description: r.description || '',
+    discountType: r.discount_type,
+    discountValue: Number(r.discount_value),
+    discountLabel: formatDiscount(r.discount_type, r.discount_value),
+    validityDays: r.validity_days == null ? null : Number(r.validity_days),
+    createdBy: { name: r.created_by_name, email: r.created_by_email },
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+async function listTemplates() {
+  const pool = db();
+  if (!pool) return [];
+  const { rows } = await pool.query('SELECT * FROM crm_voucher_templates ORDER BY LOWER(name), created_at');
+  return rows.map(toTemplateView);
+}
+
+async function createTemplate(input, user) {
+  const pool = db();
+  if (!pool) throw new VoucherError('Banco do CRM indisponível.', 503);
+  const t = validateTemplate(input);
+  const actor = actorOf(user);
+  const id = `vtpl_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const { rows } = await pool.query(
+    `INSERT INTO crm_voucher_templates (id, name, title, description, discount_type, discount_value, validity_days, created_by_name, created_by_email)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [id, t.name, t.title, t.description, t.discountType, t.discountValue, t.validityDays, actor.name, actor.email],
+  );
+  return toTemplateView(rows[0]);
+}
+
+async function updateTemplate(id, input) {
+  const pool = db();
+  if (!pool) throw new VoucherError('Banco do CRM indisponível.', 503);
+  const { rows: cur } = await pool.query('SELECT * FROM crm_voucher_templates WHERE id = $1', [String(id || '')]);
+  if (!cur[0]) throw new VoucherError('Modelo não encontrado.', 404);
+  const c = cur[0];
+  const merged = {
+    title: input.title ?? c.title,
+    discountType: input.discountType ?? c.discount_type,
+    discountValue: input.discountValue ?? c.discount_value,
+    ...input,
+  };
+  const t = validateTemplate(merged, { partial: true });
+  const { rows } = await pool.query(
+    `UPDATE crm_voucher_templates SET name = $2, title = $3, description = $4, discount_type = $5, discount_value = $6,
+        validity_days = $7, updated_at = NOW() WHERE id = $1 RETURNING *`,
+    [c.id, t.name ?? c.name, t.title ?? c.title, t.description ?? c.description, t.discountType ?? c.discount_type,
+      t.discountValue ?? c.discount_value, t.validityDays !== undefined ? t.validityDays : c.validity_days],
+  );
+  return toTemplateView(rows[0]);
+}
+
+async function deleteTemplate(id) {
+  const pool = db();
+  if (!pool) throw new VoucherError('Banco do CRM indisponível.', 503);
+  const { rowCount } = await pool.query('DELETE FROM crm_voucher_templates WHERE id = $1', [String(id || '')]);
+  if (!rowCount) throw new VoucherError('Modelo não encontrado.', 404);
+  return { id };
+}
+
 async function qrDataUrl(code) {
   const QRCode = require('qrcode');
   return QRCode.toDataURL(voucherUrl(code), { errorCorrectionLevel: 'M', margin: 1, width: 360 });
@@ -355,4 +452,8 @@ module.exports = {
   redeemVoucher,
   cancelVoucher,
   qrDataUrl,
+  listTemplates,
+  createTemplate,
+  updateTemplate,
+  deleteTemplate,
 };

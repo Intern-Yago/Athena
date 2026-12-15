@@ -860,6 +860,20 @@ async function initCrmSchema() {
       );
       CREATE INDEX IF NOT EXISTS idx_crm_vouchers_customer ON crm_vouchers(customer_id);
       CREATE INDEX IF NOT EXISTS idx_crm_vouchers_created ON crm_vouchers(created_at DESC);
+      -- Modelos de voucher: título, desconto, descrição e validade padrão (em dias) para não preencher toda vez
+      CREATE TABLE IF NOT EXISTS crm_voucher_templates (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        title VARCHAR(160) NOT NULL,
+        description TEXT,
+        discount_type VARCHAR(20) NOT NULL,
+        discount_value NUMERIC(12,2) NOT NULL,
+        validity_days INT,
+        created_by_name VARCHAR(180),
+        created_by_email VARCHAR(180),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
     `);
 
     // Ativação mandatória de Row Level Security (RLS) nas tabelas do CRM (Segurança Supabase)
@@ -874,7 +888,7 @@ async function initCrmSchema() {
       'subscription_audit_logs', 'crm_user_permissions', 'crm_role_permissions',
       'crm_import_batches', 'crm_orders', 'crm_order_items', 'crm_opportunities',
       'crm_message_templates', 'crm_tasks', 'crm_interactions', 'crm_sector_tickets',
-      'crm_vouchers'
+      'crm_vouchers', 'crm_voucher_templates'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');

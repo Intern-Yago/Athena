@@ -148,6 +148,39 @@ test('o checkout do site aceita o voucher ativo e recusa depois de usado ou canc
   assert.match(evaluateCoupon(await couponOf(b.code), items).error, /inativo/);
 });
 
+test('modelos: salvar, listar, renomear, ajustar validade e apagar', async () => {
+  await assert.rejects(svc.createTemplate({ title: 'X', discountValue: 10 }, gestora), /nome ao modelo/);
+  await assert.rejects(svc.createTemplate({ name: 'X', title: 'X', discountValue: 0 }, gestora), /maior que zero/);
+  await assert.rejects(svc.createTemplate({ name: 'X', title: 'X', discountValue: 10, validityDays: -3 }, gestora), /3650 dias/);
+
+  const natal = await svc.createTemplate({
+    name: 'Natal 10%', title: 'Desconto de Natal', discountType: 'percentage', discountValue: '10',
+    description: 'Vale na próxima compra', validityDays: 30,
+  }, gestora);
+  assert.equal(natal.validityDays, 30);
+  assert.equal(natal.discountLabel, '10% de desconto');
+  assert.equal(natal.createdBy.email, 'gestora@x');
+  const fixo = await svc.createTemplate({ name: 'Boas-vindas', title: 'Bem-vindo', discountType: 'fixed', discountValue: 50, validityDays: '' }, gestora);
+  assert.equal(fixo.validityDays, null, 'vazio = sem validade');
+
+  assert.deepEqual((await svc.listTemplates()).map((t) => t.name), ['Boas-vindas', 'Natal 10%']);
+
+  const renamed = await svc.updateTemplate(natal.id, { name: 'Natal 2026' });
+  assert.equal(renamed.name, 'Natal 2026');
+  assert.equal(renamed.title, 'Desconto de Natal', 'renomear não mexe no resto');
+  assert.equal(renamed.validityDays, 30);
+  const semValidade = await svc.updateTemplate(natal.id, { validityDays: null, discountValue: 15 });
+  assert.equal(semValidade.validityDays, null);
+  assert.equal(semValidade.discountValue, 15);
+  assert.equal(semValidade.name, 'Natal 2026');
+  await assert.rejects(svc.updateTemplate(natal.id, { name: '  ' }), /nome ao modelo/);
+
+  await svc.deleteTemplate(fixo.id);
+  assert.deepEqual((await svc.listTemplates()).map((t) => t.name), ['Natal 2026']);
+  await assert.rejects(svc.deleteTemplate(fixo.id), /não encontrado/);
+  await assert.rejects(svc.updateTemplate('nao-existe', { name: 'x' }), /não encontrado/);
+});
+
 test('QR leva ao link do voucher no CRM', async () => {
   const url = await svc.qrDataUrl('ATH-7KQ2-M9');
   assert.match(url, /^data:image\/png;base64,/);

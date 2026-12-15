@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Ticket, Search, Loader2, UserPlus, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import VoucherTemplatesBar from './VoucherTemplatesBar';
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
@@ -107,9 +108,20 @@ export default function GenerateVoucherModal({ isOpen, onClose, onCreated, prese
         </div>
 
         <div className="p-5 space-y-4">
+          <VoucherTemplatesBar
+            isOpen={isOpen}
+            isDark={isDark}
+            inputClass={input}
+            current={{ title, discountType, discountValue, description, expiresOn }}
+            onApply={(t) => {
+              setTitle(t.title); setDiscountType(t.discountType); setDiscountValue(t.discountValue);
+              setDescription(t.description || ''); setExpiresOn(t.expiresOn || ''); setError('');
+            }}
+          />
+          <div className={`border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`} />
           <div>
             <label htmlFor="vch-title" className={label}>Título</label>
-            <input id="vch-title" className={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} placeholder="Ex.: Desconto de Natal" autoFocus />
+            <input id="vch-title" className={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} placeholder="Ex.: Desconto de Natal" />
           </div>
 
           <div>
