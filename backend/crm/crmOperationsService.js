@@ -1457,11 +1457,14 @@ async function getDashboardOverview({ isAdmin = false, userEmail = '', filters: 
       LIMIT 8
     `),
     crmPool.query(`
-      SELECT COALESCE(NULLIF(assigned_name, ''), assigned_to, 'Sem responsável') AS owner,
+      SELECT COALESCE(
+               (ARRAY_AGG(NULLIF(TRIM(assigned_name), '') ORDER BY LENGTH(TRIM(assigned_name))) FILTER (WHERE NULLIF(TRIM(assigned_name), '') IS NOT NULL))[1],
+               MAX(assigned_to), 'Sem responsável') AS owner,
              COUNT(*) FILTER (WHERE status = 'pendente') AS pendentes,
              COUNT(*) FILTER (WHERE status = 'concluida') AS concluidas
       FROM crm_tasks
-      GROUP BY 1
+      -- Agrupa por e-mail: a mesma pessoa pode ter tarefas com nomes diferentes (ex.: "Lidiane" e "Lidiane — Comercial")
+      GROUP BY LOWER(COALESCE(NULLIF(TRIM(assigned_to), ''), NULLIF(TRIM(assigned_name), ''), ''))
       ORDER BY pendentes DESC
       LIMIT 8
     `),

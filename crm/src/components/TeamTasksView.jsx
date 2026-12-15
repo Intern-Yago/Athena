@@ -99,7 +99,7 @@ export default function TeamTasksView({ onNavigate }) {
   const t = data?.totals || {};
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 max-w-6xl mx-auto">
+    <div className="p-3 sm:p-6 space-y-4 max-w-6xl mx-auto w-full min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg sm:text-xl font-black flex items-center gap-2"><Users className="w-5 h-5 text-amber-500" aria-hidden="true" /> Tarefas da equipe</h1>
@@ -142,7 +142,7 @@ export default function TeamTasksView({ onNavigate }) {
           const isOpen = open[key] ?? p.atrasadas > 0;
           const health = p.atrasadas === 0 ? 'border-l-emerald-500' : p.maiorAtraso > 7 ? 'border-l-rose-500' : 'border-l-amber-500';
           return (
-            <section key={key} className={`rounded-2xl border border-l-4 ${health} ${card}`} aria-label={`Tarefas de ${p.name}`}>
+            <section key={key} className={`rounded-2xl border border-l-4 min-w-0 ${health} ${card}`} aria-label={`Tarefas de ${p.name}`}>
               <div className="p-3 sm:p-4 flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-black truncate">
