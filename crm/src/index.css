@@ -59,3 +59,11 @@ dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .animate-in.fade-in, .animate-in.slide-in-from-left { animation: none; }
 }
+
+/* Modais (fundo escuro fixo que cobre a tela): quando o conteúdo é mais alto que a tela,
+   rola dentro do fundo e o topo (com o X) continua alcançável. "safe center" centraliza
+   só quando cabe; se não couber, alinha no topo em vez de cortar. */
+.fixed.inset-0.items-center.justify-center {
+  overflow-y: auto;
+  align-items: safe center;
+}

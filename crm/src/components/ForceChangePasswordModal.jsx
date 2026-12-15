@@ -69,7 +69,7 @@ export default function ForceChangePasswordModal({ isOpen }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+    <div data-no-backdrop-close className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div className={`relative w-full max-w-md rounded-3xl border shadow-2xl p-6 sm:p-8 space-y-6 ${
         isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
       }`}>

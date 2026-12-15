@@ -102,6 +102,7 @@ export default function RadarView({ onConvertWorkshopToLead }) {
   return (
     <div 
       ref={containerRef}
+      data-no-backdrop-close
       className={`flex-1 flex flex-col min-h-0 select-none ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
       } ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}
