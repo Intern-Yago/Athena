@@ -114,7 +114,7 @@ export default function TasksCenterView() {
     setTimeout(() => setBanner(null), 5000);
   };
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (attempt = 0) => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -143,6 +143,14 @@ export default function TasksCenterView() {
       const responses = await Promise.all(reqs);
       const jsons = await Promise.all(responses.map((r) => r.json().catch(() => ({}))));
       const [sumJ, tskJ, scrJ, hndJ, subJ, secJ, usrJ] = jsons;
+      // Servidor fora do ar ou reiniciando (deploy): não mostra zeros em silêncio — tenta de novo e avisa.
+      if (!sumJ?.success || !tskJ?.success) {
+        if (attempt < 3) {
+          setTimeout(() => loadAll(attempt + 1), 3000 * (attempt + 1));
+          return;
+        }
+        showBanner('Não consegui carregar as tarefas (servidor fora do ar ou reiniciando). Recarregue a página em instantes.', 'error');
+      }
       if (sumJ?.success) setSummary(sumJ.data);
       if (tskJ?.success) {
         const list = tskJ.data || [];
@@ -160,6 +168,7 @@ export default function TasksCenterView() {
       if (secJ?.success && Array.isArray(secJ.data)) setSectorTickets(secJ.data);
       if (usrJ?.success && Array.isArray(usrJ.data)) setTeamUsers(usrJ.data);
     } catch (err) {
+      if (attempt < 3) { setTimeout(() => loadAll(attempt + 1), 3000 * (attempt + 1)); return; }
       showBanner('Erro ao carregar Central de Tarefas: ' + err.message, 'error');
     } finally {
       setLoading(false);
