@@ -4,7 +4,10 @@ import { crmApiFetch } from '../utils/api';
 import CustomerProfilePage from './CustomerProfilePage';
 import CustomerInactivityModal from './CustomerInactivityModal';
 import CustomerSlideOver from './CustomerSlideOver';
+import CustomerMergeModal from './CustomerMergeModal';
+import { useAuth } from '../context/AuthContext';
 import { 
+  GitMerge,
   Users, 
   Search, 
   LayoutGrid, 
@@ -101,6 +104,9 @@ const sanitizeSafeId = (val) => {
 
 export default function CustomersView() {
   const { isDark } = useTheme();
+  const { user: authUser } = useAuth() || {};
+  const canMergeCustomers = ['admin', 'gestor'].includes(String(authUser?.role || '').toLowerCase());
+  const [showMergeModal, setShowMergeModal] = useState(false);
 
   // Leitura e validação inicial de parâmetros seguros da URL
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -646,6 +652,19 @@ export default function CustomersView() {
             </button>
           </div>
 
+          {canMergeCustomers && (
+            <button
+              type="button"
+              onClick={() => setShowMergeModal(true)}
+              title="Juntar cadastros repetidos do mesmo cliente"
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <GitMerge className="w-3.5 h-3.5" />
+              <span>Unificar cadastros</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
@@ -1893,6 +1912,12 @@ export default function CustomersView() {
       )}
 
       {/* MODAL DE CADASTRO RÁPIDO DE CLIENTE */}
+      <CustomerMergeModal
+        isOpen={showMergeModal}
+        onClose={() => setShowMergeModal(false)}
+        onMerged={() => loadCustomers()}
+      />
+
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs select-none">
           <div className={`w-full max-w-md rounded-2xl border shadow-2xl p-6 ${

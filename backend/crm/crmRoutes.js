@@ -2065,6 +2065,45 @@ router.post('/whatsapp-reader/disconnect', async (req, res) => {
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
+// ── Unificar cadastros de clientes repetidos (só admin/gestor) ──
+const customerMerge = require('./crmCustomerMergeService');
+const canMerge = (req) => ['admin', 'gestor'].includes(String(req.crmUser?.role || '').toLowerCase());
+const mergeActor = (req) => ({ id: req.crmUser?.id, name: req.crmUser?.name, email: req.crmUser?.email, role: req.crmUser?.role });
+const mergeFail = (res, err) => res.status(err.status || 500).json({ success: false, error: err.message });
+router.get('/customer-merge/duplicates', async (req, res) => {
+  if (!canMerge(req)) return res.status(403).json({ success: false, error: 'Só admin ou gestão unifica cadastros.' });
+  try { res.json({ success: true, data: await customerMerge.findDuplicates({ limit: req.query.limit }) }); }
+  catch (err) { mergeFail(res, err); }
+});
+router.post('/customer-merge/preview', async (req, res) => {
+  if (!canMerge(req)) return res.status(403).json({ success: false, error: 'Só admin ou gestão unifica cadastros.' });
+  try { res.json({ success: true, data: await customerMerge.previewMerge(req.body?.ids) }); }
+  catch (err) { mergeFail(res, err); }
+});
+router.post('/customer-merge', async (req, res) => {
+  if (!canMerge(req)) return res.status(403).json({ success: false, error: 'Só admin ou gestão unifica cadastros.' });
+  try {
+    const { keepId, mergeIds, fields } = req.body || {};
+    const data = await customerMerge.mergeCustomers({ keepId, mergeIds, fields }, mergeActor(req));
+    customerMerge.recalcAfterMerge();
+    res.json({ success: true, data });
+  } catch (err) { mergeFail(res, err); }
+});
+router.get('/customer-merge/history', async (req, res) => {
+  if (!canMerge(req)) return res.status(403).json({ success: false, error: 'Só admin ou gestão vê as unificações.' });
+  try { res.json({ success: true, data: await customerMerge.listMerges({ limit: req.query.limit }) }); }
+  catch (err) { mergeFail(res, err); }
+});
+router.post('/customer-merge/:id/undo', async (req, res) => {
+  if (!canMerge(req)) return res.status(403).json({ success: false, error: 'Só admin ou gestão desfaz unificações.' });
+  try {
+    const data = await customerMerge.undoMerge(req.params.id, mergeActor(req));
+    customerMerge.recalcAfterMerge();
+    recordAuditLog({ actor: mergeActor(req), action: 'customer_merge_undo', targetId: req.params.id });
+    res.json({ success: true, data });
+  } catch (err) { mergeFail(res, err); }
+});
+
 // ── Configurações do CRM (painel; só admin/gestor alteram) ──
 const isManagerUser = (u) => {
   const role = String(u?.role || '').toLowerCase();
