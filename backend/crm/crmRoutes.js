@@ -1474,6 +1474,22 @@ router.get('/agents/kommo_analyzer/report', async (req, res) => {
   }
 });
 
+// Posts em que o Respondedor de comentários responde ou não (ligar/desligar no painel)
+router.get('/agents/:id/posts', async (req, res) => {
+  try {
+    res.json({ success: true, data: await agentAgencyService.listCommentAgentPosts(req.params.id, { limit: req.query.limit }) });
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+router.put('/agents/:id/posts/:postId', async (req, res) => {
+  const role = String(req.crmUser?.role || '').toLowerCase();
+  if (!['admin', 'gestor'].includes(role)) return res.status(403).json({ success: false, error: 'Só admin ou gestão liga/desliga a IA nos posts.' });
+  try {
+    const data = await agentAgencyService.setCommentAgentPost(req.params.id, req.params.postId, Boolean(req.body?.enabled));
+    recordAuditLog({ actor: { id: req.crmUser?.id, name: req.crmUser?.name, role: req.crmUser?.role }, action: data.enabled ? 'ig_post_ai_on' : 'ig_post_ai_off', targetId: data.post_id });
+    res.json({ success: true, data });
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+
 router.get('/agents/:id/runs', async (req, res) => {
   try {
     const runs = await agentAgencyService.listAgentRuns(req.params.id, req.query.limit || 40);

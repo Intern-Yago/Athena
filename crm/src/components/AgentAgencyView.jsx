@@ -24,6 +24,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import AgentResultView from './AgentResultView';
+import CommentPostsPanel from './CommentPostsPanel';
 
 function fmtDur(seconds) {
   if (seconds == null || Number.isNaN(Number(seconds))) return '-';
@@ -503,6 +504,10 @@ export default function AgentAgencyView({
           Em Execução ({runningTotalCount})
         </button>
       </div>
+
+      {activeTab === 'agents' && agents.some((a) => a.agent_type === 'comment_responder') && (
+        <CommentPostsPanel agentId={(agents.find((a) => a.agent_type === 'comment_responder') || {}).id || 'ig_commenter'} />
+      )}
 
       {activeTab === 'agents' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

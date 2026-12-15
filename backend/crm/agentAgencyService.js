@@ -1643,6 +1643,68 @@ ${transcript}`,
 // INSTAGRAM COMMENT RESPONDER AGENT
 // ==========================================
 
+/**
+ * Se a IA responde os comentários de um post. Ligado/desligado no painel (Agentes → Respondedor → Posts);
+ * post com palavra da lista na legenda (padrão: "sorteio") começa desligado.
+ */
+function commentPostRule(post = {}, cfg = {}) {
+  const id = String(post.id || '');
+  const allowed = new Set((cfg.allowed_post_ids || []).map(String));
+  const ignored = new Set((cfg.ignored_post_ids || []).map(String));
+  if (allowed.has(id)) return { enabled: true, reason: 'ligado no painel' };
+  if (ignored.has(id)) return { enabled: false, reason: 'desligado no painel' };
+  const words = Array.isArray(cfg.ignore_caption_words) ? cfg.ignore_caption_words : ['sorteio'];
+  const caption = String(post.caption || '').toLowerCase();
+  const hit = words.map((w) => String(w || '').trim().toLowerCase()).find((w) => w && caption.includes(w));
+  if (hit) return { enabled: false, reason: `legenda tem "${hit}"` };
+  return { enabled: true, reason: 'padrão' };
+}
+
+async function listCommentAgentPosts(agentId = 'ig_commenter', { limit = 12 } = {}) {
+  const agent = await getAgent(agentId);
+  if (!agent) throw new Error('Agente não encontrado.');
+  const token = process.env.META_MARKETING_TOKEN;
+  const igId = process.env.IG_BUSINESS_ID || '17841455045059366';
+  if (!token) throw new Error('META_MARKETING_TOKEN não configurado no backend/.env');
+  const n = Math.min(Math.max(Number(limit) || 12, 1), 25);
+  const url = `https://graph.facebook.com/v20.0/${igId}/media?fields=id,caption,timestamp,permalink,comments_count,media_type,thumbnail_url,media_url&limit=${n}&access_token=${encodeURIComponent(token)}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Meta Graph API HTTP ${res.status}: ${data?.error?.message || ''}`);
+  const cfg = agent.config || {};
+  return (data.data || []).map((p) => {
+    const rule = commentPostRule(p, cfg);
+    return {
+      id: p.id,
+      caption: String(p.caption || '').slice(0, 220),
+      timestamp: p.timestamp,
+      permalink: p.permalink,
+      comments_count: p.comments_count || 0,
+      thumbnail: p.media_type === 'VIDEO' ? (p.thumbnail_url || null) : (p.media_url || null),
+      enabled: rule.enabled,
+      reason: rule.reason,
+    };
+  });
+}
+
+async function setCommentAgentPost(agentId = 'ig_commenter', postId, enabled) {
+  const agent = await getAgent(agentId);
+  if (!agent) throw new Error('Agente não encontrado.');
+  const id = String(postId || '').trim();
+  if (!/^[0-9_]+$/.test(id)) throw new Error('Post inválido.');
+  const cfg = { ...(agent.config || {}) };
+  const allowed = new Set((cfg.allowed_post_ids || []).map(String));
+  const ignored = new Set((cfg.ignored_post_ids || []).map(String));
+  allowed.delete(id);
+  ignored.delete(id);
+  if (enabled) allowed.add(id); else ignored.add(id);
+  // Guarda só os últimos 200 de cada lista
+  cfg.allowed_post_ids = [...allowed].slice(-200);
+  cfg.ignored_post_ids = [...ignored].slice(-200);
+  await crmPool.query('UPDATE crm_agents SET config = $2::jsonb, updated_at = NOW() WHERE id = $1', [agentId, JSON.stringify(cfg)]);
+  return { post_id: id, enabled: Boolean(enabled) };
+}
+
 async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunOverride = null } = {}) {
   const token = process.env.META_MARKETING_TOKEN;
   const igId = process.env.IG_BUSINESS_ID || '17841455045059366';
@@ -1681,6 +1743,7 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
 
   for (const post of posts) {
     if (decisions.length >= maxReplies) break;
+    if (!commentPostRule(post, cfg).enabled) continue; // post desligado (ex.: sorteio)
     const comments = post.comments?.data || [];
     for (const c of comments) {
       if (decisions.length >= maxReplies) break;
@@ -2240,6 +2303,9 @@ function normalizeNegotiatedProductName(raw) {
 
 module.exports = {
   listAgents,
+  commentPostRule,
+  listCommentAgentPosts,
+  setCommentAgentPost,
   getAgent,
   createAgent,
   updateAgent,
