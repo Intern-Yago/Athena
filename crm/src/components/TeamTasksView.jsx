@@ -99,7 +99,8 @@ export default function TeamTasksView({ onNavigate }) {
   const t = data?.totals || {};
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 max-w-6xl mx-auto w-full min-w-0">
+    <div className="relative flex-1 min-h-0 overflow-y-auto">
+    <div className="p-3 sm:p-6 space-y-4 max-w-6xl mx-auto w-full min-w-0 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg sm:text-xl font-black flex items-center gap-2"><Users className="w-5 h-5 text-amber-500" aria-hidden="true" /> Tarefas da equipe</h1>
@@ -223,6 +224,7 @@ export default function TeamTasksView({ onNavigate }) {
         })}
         {data && people.length === 0 && <p className={`text-xs ${muted}`}>Nenhuma tarefa na equipe.</p>}
       </div>
+    </div>
     </div>
   );
 }
