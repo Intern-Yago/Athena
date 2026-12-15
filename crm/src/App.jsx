@@ -18,6 +18,7 @@ import StageModal from './components/StageModal';
 import TeamManagementView from './components/TeamManagementView';
 import AgentAgencyView from './components/AgentAgencyView';
 import TasksCenterView from './components/TasksCenterView';
+import TeamTasksView from './components/TeamTasksView';
 import CatalogSalesView from './components/CatalogSalesView';
 import GlobalSearchModal from './components/GlobalSearchModal';
 import SubscriptionsView from './components/SubscriptionsView';
@@ -84,7 +85,7 @@ function CRMContent() {
           id: `crm:${n.id}`,
           title: n.title,
           message: n.message || '',
-          alert_level: n.kind === 'atraso' ? 'overdue' : 'info',
+          alert_level: (n.kind === 'atraso' || n.kind === 'cobranca') ? 'overdue' : 'info',
           route: n.route || '/tarefas',
         }));
       if (nData.success && Array.isArray(nData.data)) setSubNotifications([...crmNotifs, ...nData.data]);
@@ -161,6 +162,7 @@ function CRMContent() {
     let blocked = false;
     if (currentPath === '/agentes' && !canSeeAI) blocked = true;
     else if (currentPath === '/equipe' && !isAdmin) blocked = true;
+    else if (currentPath === '/tarefas-equipe' && !(isAdmin || r === 'gestor')) blocked = true;
     else if (currentPath === '/agenda' && !canSeeAgenda) blocked = true;
     else if (currentPath.startsWith('/assinaturas') && !canSeeAssinaturas) blocked = true;
     else if (isTech && (currentPath.startsWith('/funil') || currentPath === '/radar')) blocked = true;
@@ -680,6 +682,7 @@ function CRMContent() {
     if (currentPath === '/radar') return 'Radar de Expansão DF';
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
     if (currentPath === '/tarefas') return 'Central de Tarefas & Pós-Venda';
+    if (currentPath === '/tarefas-equipe') return 'Tarefas da Equipe';
     if (currentPath === '/produtos') return 'Produtos & Vendas';
     if (currentPath === '/equipamentos') return 'Equipamentos & Valores';
     if (currentPath === '/agenda') return 'Agenda Comercial';
@@ -784,6 +787,8 @@ function CRMContent() {
           <AgendaView onNavigate={navigateTo} />
         ) : currentPath === '/tarefas' ? (
           <TasksCenterView />
+        ) : currentPath === '/tarefas-equipe' ? (
+          <TeamTasksView onNavigate={navigateTo} />
         ) : currentPath === '/produtos' ? (
           <CatalogSalesView />
         ) : currentPath === '/equipe' ? (

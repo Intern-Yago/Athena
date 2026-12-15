@@ -1443,6 +1443,43 @@ router.get('/tasks/summary', async (req, res) => {
   }
 });
 
+// ── Tarefas da equipe (visão da gestora) ──
+function isTaskManager(req) {
+  const role = String(req.crmUser?.role || '').toLowerCase();
+  const email = String(req.crmUser?.email || '').toLowerCase();
+  const name = String(req.crmUser?.name || '').toLowerCase();
+  return role === 'admin' || role === 'gestor' || email.includes('henrique') || name.includes('henrique');
+}
+
+router.get('/tasks/team-overview', async (req, res) => {
+  try {
+    if (!isTaskManager(req)) return res.status(403).json({ success: false, error: 'Só a gestão vê as tarefas da equipe.' });
+    let team = [];
+    try {
+      const r = await db.query(`SELECT name, email, role FROM users WHERE role IS NOT NULL AND role <> 'cliente' AND COALESCE(is_locked, false) = false`);
+      team = (r.rows || []).filter((u) => !/^teste\./i.test(String(u.email || '')));
+    } catch (_) {}
+    const data = await require('./crmTeamTasksService').getTeamTaskOverview(team);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/tasks/team-overview/nudge', async (req, res) => {
+  try {
+    if (!isTaskManager(req)) return res.status(403).json({ success: false, error: 'Só a gestão pode cobrar a equipe.' });
+    const data = await require('./crmTeamTasksService').nudgePerson({
+      email: req.body?.email,
+      note: req.body?.note,
+      actorName: req.crmUser?.name || 'Gestão',
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/tasks', async (req, res) => {
   try {
     const role = String(req.crmUser?.role || '').toLowerCase();

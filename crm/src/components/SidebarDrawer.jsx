@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  ClipboardCheck,
   X,
   Home,
   Layers,
@@ -45,6 +46,7 @@ function useNavItems(crmPermissions, taskSummary) {
   return [
     { route: '/', label: 'Início', icon: Home, show: true },
     { route: '/tarefas', label: 'Central de Tarefas', icon: ListChecks, show: true, badge: taskSummary?.pendentes || 0, critical: (taskSummary?.p0Abertas || 0) > 0 },
+    { route: '/tarefas-equipe', label: 'Tarefas da equipe', icon: ClipboardCheck, show: isAdmin || r === 'gestor' },
     { route: '/clientes', label: 'Clientes', icon: Users, show: true },
     { route: '/produtos', label: 'Produtos e vendas', icon: Package, show: !isTech },
     { route: '/equipamentos', label: 'Equipamentos e valores', icon: Wrench, show: !isTech },
@@ -62,7 +64,7 @@ const ROLE_LABEL = { admin: 'Administrador', administrativo: 'Administrativo', f
 function isRouteActive(route, currentRoute) {
   if (route === '/') return currentRoute === '/';
   if (route === '/funis') return currentRoute.startsWith('/funil') || currentRoute.startsWith('/funis');
-  return currentRoute.startsWith(route);
+  return currentRoute === route || currentRoute.startsWith(route + '/');
 }
 
 export default function SidebarDrawer({
