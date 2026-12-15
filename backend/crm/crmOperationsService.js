@@ -621,8 +621,10 @@ async function ensureOrderInstallationTicket(orderId, { equipmentSummary = '', n
   const dedupTask = `task_instalacao_montagem:${orderId}`;
   const ticketId = `stkt_${crypto.randomBytes(6).toString('hex')}`;
   const taskId = `tsk_inst_${crypto.randomBytes(5).toString('hex')}`;
+  // O banco devolve delivery_date como Date: String(Date) dá "Tue Dec 07…" e o INSERT falhava em silêncio
+  const toYmd = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   const dueStr = scheduledFor || ord.delivery_date
-    ? String(scheduledFor || ord.delivery_date).slice(0, 10)
+    ? toYmd(scheduledFor || ord.delivery_date)
     : new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
 
   await crmPool.query(
@@ -2042,7 +2044,19 @@ async function updateOrderLifecycle(orderId, { delivery_date, installation_date,
       [order.id]
     ).catch(() => {});
   } else if (needs_installation === true) {
-    await ensureOrderInstallationTicket(order.id, { actorName }).catch(() => {});
+    const made = await ensureOrderInstallationTicket(order.id, { actorName })
+      .catch((e) => { console.error('[CRM] Falha ao abrir chamado de montagem do pedido', order.id, e.message); return null; });
+    if (made?.ticket) {
+      // Aguardando montagem: as tarefas da régua desse pedido saem da fila do vendedor e passam para Montagem
+      await crmPool.query(
+        `UPDATE crm_tasks
+         SET status = 'cancelada',
+             outcome = 'Aguardando montagem: passou para Assistência e Montagem (pedido marcado por ' || $2 || ')',
+             updated_at = NOW()
+         WHERE order_id = $1 AND task_category = 'regua' AND status IN ('pendente', 'em_andamento', 'aguardando_resposta', 'reagendada')`,
+        [order.id, String(actorName || 'Equipe CRM')]
+      ).catch((e) => console.error('[CRM] Falha ao tirar tarefas da régua do pedido', order.id, e.message));
+    }
   }
 
   await generateReguaTasks().catch(() => {});
