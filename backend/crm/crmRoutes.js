@@ -21,6 +21,11 @@ crmIntelligenceService.startDailyIntelligenceScheduler();
 crmOperationsService.startDailyOperationsScheduler();
 crmOmieSyncService.startDailyOmieSyncScheduler();
 googleCalendar.startGoogleSyncScheduler();
+const whatsappReader = require('./whatsappReaderService');
+if (process.env.NODE_ENV !== 'test') {
+  // Religa o leitor de WhatsApp sozinho após reinício/deploy (se já estava pareado)
+  setTimeout(() => { whatsappReader.autoStart().catch(() => {}); }, 20_000).unref?.();
+}
 
 const DB_JSON_PATH = path.join(__dirname, '../data/athena-db.json');
 
@@ -2031,6 +2036,30 @@ router.post('/sector-tickets/:id/complete', async (req, res) => {
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
+});
+
+// ── Leitor de WhatsApp (Baileys, só leitura) — só admin ──
+const isAdminOnly = (req) => String(req.crmUser?.role || '').toLowerCase() === 'admin';
+router.get('/whatsapp-reader/status', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin vê a conexão do WhatsApp.' });
+  try { res.json({ success: true, data: await whatsappReader.getStatus() }); }
+  catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.post('/whatsapp-reader/connect', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin conecta o WhatsApp.' });
+  try {
+    await whatsappReader.start();
+    recordAuditLog({ actor: { id: req.crmUser?.id, name: req.crmUser?.name, email: req.crmUser?.email, role: req.crmUser?.role }, action: 'whatsapp_reader_connect' });
+    res.json({ success: true, data: await whatsappReader.getStatus() });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.post('/whatsapp-reader/disconnect', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin desconecta o WhatsApp.' });
+  try {
+    const data = await whatsappReader.disconnect();
+    recordAuditLog({ actor: { id: req.crmUser?.id, name: req.crmUser?.name, email: req.crmUser?.email, role: req.crmUser?.role }, action: 'whatsapp_reader_disconnect' });
+    res.json({ success: true, data });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
 // ── Configurações do CRM (painel; só admin/gestor alteram) ──

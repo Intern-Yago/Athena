@@ -1616,6 +1616,7 @@ export default function TasksCenterView() {
                   site_organico: 'Site / Google Orgânico',
                   meta_ads: 'Meta Ads (Instagram / Facebook)',
                   instagram_organico: 'Instagram Orgânico',
+                  whatsapp_status: 'Status do WhatsApp',
                   indicacao: 'Indicação',
                   equipe_externa: 'Equipe Externa / Prospecção',
                   base_historica: 'Base Histórica',

@@ -502,6 +502,7 @@ const KOMMO_ORIGIN_TAGS = {
   site_organico: 'Origem: Site / Google',
   meta_ads: 'Origem: Meta Ads',
   instagram_organico: 'Origem: Instagram',
+  whatsapp_status: 'Origem: Status WhatsApp',
   indicacao: 'Origem: Indicação',
   equipe_externa: 'Origem: Equipe Externa',
   base_historica: 'Origem: Base Histórica',
@@ -662,6 +663,19 @@ function computeBusinessSlaMetrics(msgs = []) {
 function detectDeterministicOriginFromMessages(msgs = []) {
   // Varre do mais recente para o mais antigo para capturar a origem da sessão comercial atual (ex: cliente antigo que voltou pelo Comparativo de Scanners)
   const ordered = [...msgs].reverse();
+  // Origem que o próprio WhatsApp anexou (leitor Baileys): anúncio CTWA, resposta a Status, UTM — a mais confiável
+  const waOrigin = ordered.find((m) => m.type === 'incoming' && m.wa_origin)?.wa_origin;
+  if (waOrigin) {
+    if (waOrigin.kind === 'meta_ads') {
+      return { origin: 'meta_ads', detail: `${waOrigin.detail}${waOrigin.ad_id ? ` | anúncio ${waOrigin.ad_id}` : ''}`, traffic: 'Meta Ads / Instagram' };
+    }
+    if (waOrigin.kind === 'status') return { origin: 'whatsapp_status', detail: waOrigin.detail, traffic: 'Status do WhatsApp' };
+    if (waOrigin.kind === 'utm') {
+      const src = String(waOrigin.utm?.source || '').toLowerCase();
+      const origin = /google|cpc|gclid/.test(src) ? 'google_ads' : /meta|facebook|fb|ig|instagram/.test(src) ? 'meta_ads' : 'site_organico';
+      return { origin, detail: waOrigin.detail, traffic: origin === 'google_ads' ? 'Google Ads' : origin === 'meta_ads' ? 'Meta Ads / Instagram' : 'Site' };
+    }
+  }
   for (const m of ordered) {
     const txt = String(m.text || '').trim();
     if (!txt) continue;
@@ -1022,6 +1036,7 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
   }
 
   const results = [];
+  let kommoMessagesBlocked = false;
   for (const tk of talks) {
     if (results.length >= batchLimit) break;
 
@@ -1045,8 +1060,32 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     }
     const effectiveOperatorNote = String(operatorNote || savedOperatorNote || '').trim();
 
-    const msgRes = await kommoFetch(tokens, `/talks/${tk.talk_id}/messages?limit=250`);
-    const msgs = (msgRes?._embedded?.messages || []).sort((a, b) => a.created_at - b.created_at);
+    let contactPhone = '';
+    let contactName = '';
+    if (tk.contact_id) {
+      try {
+        const c = await kommoFetch(tokens, `/contacts/${tk.contact_id}`);
+        contactName = c?.name || '';
+        const pf = (c?.custom_fields_values || []).find((f) => f.field_code === 'PHONE');
+        contactPhone = pf?.values?.[0]?.value || '';
+      } catch (_) {}
+    }
+
+    // Mensagens: pela API do Kommo; se o plano bloquear (403 desde 11/12/2026, plano Base),
+    // lê o texto guardado pelo leitor de WhatsApp (Baileys) casando pelo telefone do contato.
+    let msgs = [];
+    if (!kommoMessagesBlocked) {
+      try {
+        const msgRes = await kommoFetch(tokens, `/talks/${tk.talk_id}/messages?limit=250`);
+        msgs = (msgRes?._embedded?.messages || []).sort((a, b) => a.created_at - b.created_at);
+      } catch (e) {
+        if (!/HTTP 403/.test(String(e.message))) throw e;
+        kommoMessagesBlocked = true;
+      }
+    }
+    if (kommoMessagesBlocked && contactPhone) {
+      msgs = await require('./whatsappReaderService').getMessagesForPhone(contactPhone).catch(() => []);
+    }
     if (msgs.length === 0) continue;
 
     const lastMsgTs = msgs[msgs.length - 1]?.created_at || tk.updated_at || 0;
@@ -1063,16 +1102,6 @@ async function runKommoAnalyzerAgent(agent, { triggerType = 'manual', targetTalk
     const slaMetrics = computeBusinessSlaMetrics(msgs);
     const computedFirstRespSec = slaMetrics.firstRespSec;
     const computedAvgRespSec = slaMetrics.avgRespSec;
-    let contactPhone = '';
-    let contactName = '';
-    if (tk.contact_id) {
-      try {
-        const c = await kommoFetch(tokens, `/contacts/${tk.contact_id}`);
-        contactName = c?.name || '';
-        const pf = (c?.custom_fields_values || []).find((f) => f.field_code === 'PHONE');
-        contactPhone = pf?.values?.[0]?.value || '';
-      } catch (_) {}
-    }
 
     let leadData = null;
     if (tk.entity_id) {
@@ -1236,7 +1265,7 @@ Inclua também:
 - "cliente_quer_comprar": true ou false. true SOMENTE se o próprio cliente (não a equipe da Athena) demonstrou interesse real de compra: perguntou preço, pediu orçamento, catálogo ou visita, ou respondeu com interesse a uma oferta. false para disparo de campanha/promoção/rifa sem resposta, resposta automática (ausência, robô), mensagem com erro técnico, conversa interna da equipe, fornecedor, RH, logística ou suporte. Este campo decide se a conversa vira card no funil Vendas do CRM.
 - "attendance_status": exatamente um de "venda" (venda fechada), "follow_up" (atendimento concluído com interesse futuro / retorno pendente — inclusive quem pediu PDF/comparativo de scanners Thinktool Lite x EAATA 90 e já recebeu material/atendimento), "finalizado" (encerrado sem venda pendente) ou "em_aberto" (conversa ativa ou aguardando resposta imediata).
 - "traffic_source": origem do lead identificada na conversa/canal (ex.: "Catálogo Comparativo Scanners", "Google Orgânico", "Google Ads", "Meta Ads / Instagram", "Black Friday", "Indicação", "WhatsApp Direto" ou "Não identificado"). Se veio pelo comparativo de scanners, registre claramente nas notas "Interesse no comparativo de scanners (Thinktool Lite x EAATA 90)".
-- "acquisition_origin": classifique a origem de aquisição do cliente em EXATAMENTE um destes códigos: "google_ads", "site_organico", "meta_ads", "instagram_organico", "indicacao", "equipe_externa" ou "em_analise". REGRA: Só preencha uma origem específica se houver evidência clara na conversa ou no contexto do gestor; caso contrário, use obrigatoriamente "em_analise".
+- "acquisition_origin": classifique a origem de aquisição do cliente em EXATAMENTE um destes códigos: "google_ads", "site_organico", "meta_ads", "instagram_organico", "whatsapp_status", "indicacao", "equipe_externa" ou "em_analise". REGRA: Só preencha uma origem específica se houver evidência clara na conversa ou no contexto do gestor; caso contrário, use obrigatoriamente "em_analise".
 - "acquisition_origin_detail": detalhe curto da origem quando identificada (ex.: nome de quem indicou, anúncio ou página mencionada), ou null.
 - "attendance_score": nota inteira ou decimal de 0 a 10 (ex.: 8.5) avaliando a QUALIDADE REAL do atendimento da equipe Athena (critérios: SLA <= 15 min, cumprimento de promessas de retorno/ligação, postura consultiva, clareza técnica/comercial e follow-up). REGRA RIGOROSA DA NOTA: fechar venda NÃO garante nota 10 (se houve atraso ou falha de condução, desconte pontos), e NÃO fechar venda NÃO significa nota baixa (um atendimento excelente, ágil e consultivo onde o cliente decidiu comprar depois pode tirar 8.5 ou 9.5).
 - REGRA PARA "improvements": NUNCA sugira "gravação/transcrição de áudio em texto", "resumo textual de áudio pela atendente" ou melhorias de ferramenta interna — foque apenas em gargalos reais de atendimento comercial (demora de resposta, falta de preço/condições, falta de follow-up, condução da venda).
@@ -1507,7 +1536,7 @@ ${transcript}`,
         ]
       );
     }
-    const VALID_ORIGINS = new Set(['google_ads', 'site_organico', 'meta_ads', 'instagram_organico', 'indicacao', 'equipe_externa', 'base_historica', 'em_analise']);
+    const VALID_ORIGINS = new Set(['google_ads', 'site_organico', 'meta_ads', 'instagram_organico', 'whatsapp_status', 'indicacao', 'equipe_externa', 'base_historica', 'em_analise']);
     const rawOrigin = String(parsed.acquisition_origin || '').trim().toLowerCase();
     const aiOrigin = VALID_ORIGINS.has(rawOrigin) ? rawOrigin : 'em_analise';
     const detectedOrigin = (trackedOrigin && !effectiveOperatorNote) ? trackedOrigin : (aiOrigin !== 'em_analise' ? aiOrigin : (trackedOrigin || 'em_analise'));

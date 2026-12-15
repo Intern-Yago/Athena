@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, RotateCcw, Save, Sparkles, Check, X, Pencil } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import WhatsAppReaderCard from './WhatsAppReaderCard';
 
 const offersToText = (ofertas = []) => ofertas.map((o) => `${o.nome}: ${(o.palavras || []).join(', ')}`).join('\n');
 const textToOffers = (txt) => String(txt || '').split('\n').map((line) => {
@@ -16,7 +17,8 @@ const textToOffers = (txt) => String(txt || '').split('\n').map((line) => {
  * avisos e regras de venda cruzada. Tudo pelo painel, sem variável de ambiente.
  */
 export default function CrmSettingsPanel({ isDark, cardBg, muted, onSaved }) {
-  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  const { API_BASE_URL, getAuthHeaders, user } = useAuth();
+  const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
   const [form, setForm] = useState(null);
   const [rules, setRules] = useState([]);
   const [team, setTeam] = useState([]);
@@ -141,6 +143,7 @@ export default function CrmSettingsPanel({ isDark, cardBg, muted, onSaved }) {
 
   return (
     <form onSubmit={save} className="space-y-5 max-w-3xl">
+      {isAdmin && <WhatsAppReaderCard cardBg={cardBg} muted={muted} />}
       <section className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
         <div>
           <h2 className="text-sm font-black">Operação Reconecta</h2>

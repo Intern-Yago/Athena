@@ -15,6 +15,7 @@ const ORIGIN_LABELS = {
   site_organico: 'Site / Google Orgânico',
   meta_ads: 'Meta Ads',
   instagram_organico: 'Instagram Orgânico',
+  whatsapp_status: 'Status do WhatsApp',
   indicacao: 'Indicação',
   equipe_externa: 'Equipe Externa',
   base_historica: 'Base Histórica',

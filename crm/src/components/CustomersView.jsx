@@ -170,6 +170,7 @@ export default function CustomersView() {
     site_organico: { label: 'Site / Google', cls: 'bg-cyan-500/15 text-cyan-400' },
     meta_ads: { label: 'Meta Ads', cls: 'bg-fuchsia-500/15 text-fuchsia-400' },
     instagram_organico: { label: 'Instagram', cls: 'bg-pink-500/15 text-pink-400' },
+    whatsapp_status: { label: 'Status WhatsApp', cls: 'bg-emerald-500/15 text-emerald-400' },
     indicacao: { label: 'Indicação', cls: 'bg-emerald-500/15 text-emerald-400' },
     equipe_externa: { label: 'Equipe Externa', cls: 'bg-violet-500/15 text-violet-400' },
     base_historica: { label: 'Base Histórica', cls: 'bg-slate-500/15 text-slate-400' },
@@ -833,6 +834,7 @@ export default function CustomersView() {
               <option value="site_organico">Site / Google Orgânico</option>
               <option value="meta_ads">Meta Ads</option>
               <option value="instagram_organico">Instagram Orgânico</option>
+              <option value="whatsapp_status">Status do WhatsApp</option>
               <option value="indicacao">Indicação</option>
               <option value="equipe_externa">Equipe Externa</option>
               <option value="base_historica">Base Histórica</option>
@@ -962,6 +964,7 @@ export default function CustomersView() {
               <option value="site_organico">Site / Google Orgânico</option>
               <option value="meta_ads">Meta Ads</option>
               <option value="instagram_organico">Instagram Orgânico</option>
+              <option value="whatsapp_status">Status do WhatsApp</option>
               <option value="indicacao">Indicação</option>
               <option value="equipe_externa">Equipe Externa</option>
               <option value="base_historica">Base Histórica</option>
@@ -1587,7 +1590,7 @@ export default function CustomersView() {
                           ['google_ads', 'Google Ads'],
                           ['site_organico', 'Site / Google Orgânico'],
                           ['meta_ads', 'Meta Ads'],
-                          ['instagram_organico', 'Instagram Orgânico'],
+                          ['instagram_organico', 'Instagram Orgânico'], ['whatsapp_status', 'Status do WhatsApp'],
                           ['indicacao', 'Indicação'],
                           ['equipe_externa', 'Equipe Externa'],
                         ].map(([k, lbl]) => {

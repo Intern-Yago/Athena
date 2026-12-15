@@ -1081,6 +1081,7 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                       <option value="site_organico">Site / Google Orgânico</option>
                       <option value="meta_ads">Meta Ads (Insta/Face)</option>
                       <option value="instagram_organico">Instagram Orgânico</option>
+                      <option value="whatsapp_status">Status do WhatsApp</option>
                       <option value="indicacao">Indicação</option>
                       <option value="equipe_externa">Equipe Externa / Prospecção</option>
                       <option value="base_historica">Base Histórica</option>
