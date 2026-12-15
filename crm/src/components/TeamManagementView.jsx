@@ -45,6 +45,7 @@ const PERMISSION_ITEMS = [
   { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
   { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
   { key: 'canAccessAI', label: 'Agência de Agentes IA' },
+  { key: 'canCreateVouchers', label: 'Vouchers — Gerar & Cancelar' },
 ];
 
 const CONFIGURABLE_ROLES = [
@@ -1012,6 +1013,7 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                     { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
                     { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
                     { key: 'canAccessAI', label: 'Agência de Agentes IA' },
+                    { key: 'canCreateVouchers', label: 'Vouchers — Gerar & Cancelar' },
                   ].map((item) => {
                     const val = editPermissions[item.key] === true ? 'allow' : editPermissions[item.key] === false ? 'deny' : 'default';
                     return (

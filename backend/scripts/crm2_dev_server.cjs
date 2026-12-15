@@ -53,6 +53,8 @@ process.env.DATABASE_URL = LOCAL_PG || 'postgresql://localhost/pglite';
 process.env.JWT_SECRET = local.jwt_secret;
 process.env.CRM2_ENABLED = '1';
 process.env.CRM2_JOB_TOKEN = local.job_token;
+// Link do QR dos vouchers aponta para o CRM local (em produção é interno.athenaconsultoria.com.br).
+process.env.CRM_APP_URL = process.env.CRM_APP_URL || 'http://localhost:3002';
 
 let pool;
 if (LOCAL_PG) {

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { crmApiFetch } from '../utils/api';
 import CustomerInactivityModal from './CustomerInactivityModal';
 import CustomerRelationshipTab from './CustomerRelationshipTab';
+import VouchersPanel from './vouchers/VouchersPanel';
 import { 
   ArrowLeft, 
   User, 
@@ -45,7 +46,8 @@ import {
   Handshake,
   Store,
   Megaphone,
-  AlertTriangle
+  AlertTriangle,
+  Ticket
 } from 'lucide-react';
 
 export default function CustomerProfilePage({ customer, onBack, onCustomerUpdated }) {
@@ -799,7 +801,8 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
           { id: 'filiais', label: `Filiais & Unidades (${branches.length})`, icon: MapPin },
           { id: 'equipamentos', label: `Equipamentos (${equipments.length})`, icon: Wrench },
           { id: 'familia', label: 'Perfil Pessoal & Família', icon: Heart },
-          { id: 'historico', label: `Histórico & Timeline (${history.length})`, icon: History }
+          { id: 'historico', label: `Histórico & Timeline (${history.length})`, icon: History },
+          { id: 'vouchers', label: 'Vouchers', icon: Ticket }
         ].map((tab) => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1180,6 +1183,14 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
           {/* -------------------------------------------------------- */}
           {/* ABA 2: FILIAIS & UNIDADES                                */}
           {/* -------------------------------------------------------- */}
+          {activeTab === 'vouchers' && (
+            <VouchersPanel customer={{
+              id: currentCustomer?.id || customer?.id,
+              name: currentCustomer?.fantasy_name || currentCustomer?.name || customer?.name,
+              phone: currentCustomer?.phone || customer?.phone || '',
+            }} />
+          )}
+
           {activeTab === 'posvenda' && (
             <CustomerRelationshipTab customerId={currentCustomer?.id || customer?.id} isDark={isDark} />
           )}

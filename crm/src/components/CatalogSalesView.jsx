@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Package, ShoppingBag, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Package, ShoppingBag, Search, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
+import VouchersPanel, { useCanCreateVouchers } from './vouchers/VouchersPanel';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -9,7 +10,11 @@ const BRL = (v) =>
 export default function CatalogSalesView() {
   const { API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
-  const [tab, setTab] = useState('products'); // 'products' | 'orders'
+  const [tab, setTab] = useState(() => (
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'vouchers' ? 'vouchers' : 'products'
+  )); // 'products' | 'orders' | 'vouchers'
+  const [generateSignal, setGenerateSignal] = useState(0);
+  const canCreateVouchers = useCanCreateVouchers();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
@@ -17,6 +22,7 @@ export default function CatalogSalesView() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (tab === 'vouchers') return undefined;
     const timer = setTimeout(() => {
       setLoading(true);
       const url =
@@ -54,6 +60,16 @@ export default function CatalogSalesView() {
               Consulta rápida paginada do catálogo oficial e histórico consolidado de pedidos.
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          {canCreateVouchers && (
+            <button
+              type="button"
+              onClick={() => { setTab('vouchers'); setGenerateSignal((n) => n + 1); }}
+              className="px-3 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Ticket className="w-4 h-4" /> Gerar voucher
+            </button>
+          )}
           <div className={`inline-flex p-1 rounded-xl border ${surface}`}>
             <button
               type="button"
@@ -73,9 +89,22 @@ export default function CatalogSalesView() {
             >
               <ShoppingBag className="w-3.5 h-3.5" /> Vendas ({tab === 'orders' ? total : 'Pedidos'})
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('vouchers')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 ${
+                tab === 'vouchers' ? 'bg-amber-500 text-slate-950' : muted
+              }`}
+            >
+              <Ticket className="w-3.5 h-3.5" /> Vouchers
+            </button>
+          </div>
           </div>
         </div>
 
+        {tab === 'vouchers' && <VouchersPanel openGenerateSignal={generateSignal} hideGenerateButton />}
+
+        {tab !== 'vouchers' && (<>
         {tab === 'products' && (
           <div className="relative max-w-md">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -167,6 +196,7 @@ export default function CatalogSalesView() {
             </button>
           </div>
         </div>
+        </>)}
       </div>
     </div>
   );

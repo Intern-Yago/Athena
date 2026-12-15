@@ -800,6 +800,65 @@ async function initCrmSchema() {
       `);
     }
 
+    // Vouchers do CRM: o cupom vive na tabela "coupons" do site (o mesmo código vale no checkout);
+    // aqui ficam título, cliente, quem gerou e o histórico. A definição de coupons é a mesma do server.js.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS coupons (
+        id VARCHAR(100) PRIMARY KEY,
+        code VARCHAR(100) UNIQUE NOT NULL,
+        description TEXT,
+        discount_type VARCHAR(20) DEFAULT 'percentage',
+        discount_value NUMERIC(12,2) NOT NULL,
+        max_discount NUMERIC(12,2),
+        scope_type VARCHAR(20) DEFAULT 'all',
+        target_product_ids JSONB DEFAULT '[]',
+        target_category_ids JSONB DEFAULT '[]',
+        target_brand_ids JSONB DEFAULT '[]',
+        min_order_amount NUMERIC(12,2) DEFAULT 0,
+        min_item_quantity INTEGER DEFAULT 0,
+        customer_type VARCHAR(30) DEFAULT 'all',
+        specific_email VARCHAR(255),
+        max_usage_total INTEGER DEFAULT 0,
+        max_usage_per_customer INTEGER DEFAULT 1,
+        used_count INTEGER DEFAULT 0,
+        used_by JSONB DEFAULT '[]',
+        expires_at TIMESTAMP,
+        status VARCHAR(20) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS crm_vouchers (
+        id VARCHAR(64) PRIMARY KEY,
+        coupon_id VARCHAR(100) NOT NULL,
+        code VARCHAR(100) UNIQUE NOT NULL,
+        title VARCHAR(160) NOT NULL,
+        description TEXT,
+        discount_type VARCHAR(20) NOT NULL,
+        discount_value NUMERIC(12,2) NOT NULL,
+        expires_at TIMESTAMP WITH TIME ZONE,
+        customer_id VARCHAR(64),
+        customer_name VARCHAR(180),
+        customer_phone VARCHAR(40),
+        status VARCHAR(20) NOT NULL DEFAULT 'ativo',
+        created_by_id VARCHAR(64),
+        created_by_name VARCHAR(180),
+        created_by_email VARCHAR(180),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        used_at TIMESTAMP WITH TIME ZONE,
+        used_by_name VARCHAR(180),
+        used_by_email VARCHAR(180),
+        order_ref VARCHAR(80),
+        cancelled_at TIMESTAMP WITH TIME ZONE,
+        cancelled_by_name VARCHAR(180),
+        cancelled_by_email VARCHAR(180),
+        cancel_reason TEXT,
+        history JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_crm_vouchers_customer ON crm_vouchers(customer_id);
+      CREATE INDEX IF NOT EXISTS idx_crm_vouchers_created ON crm_vouchers(created_at DESC);
+    `);
+
     // Ativação mandatória de Row Level Security (RLS) nas tabelas do CRM (Segurança Supabase)
     const rlsTables = [
       'crm_funnels', 'crm_stages', 'crm_leads', 'crm_activities',
@@ -811,7 +870,8 @@ async function initCrmSchema() {
       'subscription_notes', 'subscription_documents', 'subscription_notifications',
       'subscription_audit_logs', 'crm_user_permissions', 'crm_role_permissions',
       'crm_import_batches', 'crm_orders', 'crm_order_items', 'crm_opportunities',
-      'crm_message_templates', 'crm_tasks', 'crm_interactions', 'crm_sector_tickets'
+      'crm_message_templates', 'crm_tasks', 'crm_interactions', 'crm_sector_tickets',
+      'crm_vouchers'
     ];
     if (checkWorkshops.rows.length > 0) {
       rlsTables.push('crm_workshops');

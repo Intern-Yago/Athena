@@ -25,6 +25,7 @@ import SubscriptionsView from './components/SubscriptionsView';
 import CreateEmployeeModal from './components/CreateEmployeeModal';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import ForceChangePasswordModal from './components/ForceChangePasswordModal';
+import VoucherPage from './components/vouchers/VoucherPage';
 import { cancelAppointmentsForLead, saveOfflineWorkshopStatus } from './utils/workshopsFallback';
 import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 
@@ -671,6 +672,12 @@ function CRMContent() {
     );
   }
 
+  // Link do QR do voucher: abre sem login (só mostra o voucher); a equipe logada também dá baixa.
+  const voucherMatch = window.location.pathname.match(/^\/voucher\/([^/]+)/);
+  if (voucherMatch) {
+    return <VoucherPage code={decodeURIComponent(voucherMatch[1])} />;
+  }
+
   if (!user) {
     return <LoginPage />;
   }
@@ -683,7 +690,7 @@ function CRMContent() {
     if (currentPath === '/equipe') return 'Equipe Comercial & Acessos';
     if (currentPath === '/tarefas') return 'Central de Tarefas & Pós-Venda';
     if (currentPath === '/tarefas-equipe') return 'Tarefas da Equipe';
-    if (currentPath === '/produtos') return 'Produtos & Vendas';
+    if (currentPath.startsWith('/produtos')) return 'Produtos & Vendas';
     if (currentPath === '/equipamentos') return 'Equipamentos & Valores';
     if (currentPath === '/agenda') return 'Agenda Comercial';
     if (currentPath.startsWith('/clientes')) return 'Clientes';
@@ -789,7 +796,7 @@ function CRMContent() {
           <TasksCenterView />
         ) : currentPath === '/tarefas-equipe' ? (
           <TeamTasksView onNavigate={navigateTo} />
-        ) : currentPath === '/produtos' ? (
+        ) : currentPath.startsWith('/produtos') ? (
           <CatalogSalesView />
         ) : currentPath === '/equipe' ? (
           <TeamManagementView

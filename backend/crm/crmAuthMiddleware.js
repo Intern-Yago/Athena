@@ -49,6 +49,8 @@ function getSubscriptionPermissions(role, overrides = {}, roleDefaults = null) {
     canUseCrm2: isAdmin || isAdminFin || isCommercial,
     canManageCrm2Config: r === 'admin',
     canImportCrm2: r === 'admin',
+    // Vouchers com QR: gerar e cancelar. Dar baixa é liberado para toda a equipe logada.
+    canCreateVouchers: isAdmin || isCommercial || r === 'gestor',
   };
 
   if (roleDefaults && typeof roleDefaults === 'object') {

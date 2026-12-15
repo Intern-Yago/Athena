@@ -140,6 +140,25 @@ router.get('/google/callback', async (req, res) => {
   }
 });
 
+// Voucher (link do QR): público e só leitura. Mostra o voucher e se vale, sem dados do cliente.
+// Abrir o link nunca dá baixa: prévia do WhatsApp e o cliente conferindo queimariam o voucher.
+const crmVoucherService = require('./crmVoucherService');
+const sendVoucherError = (res, err) => {
+  const status = err instanceof crmVoucherService.VoucherError ? err.status : 500;
+  res.status(status).json({ success: false, error: status === 500 ? 'Erro ao processar o voucher.' : err.message });
+  if (status === 500) console.error('[Vouchers]', err);
+};
+router.get('/vouchers/public/:code', rateLimitLookup, async (req, res) => {
+  try {
+    const data = await crmVoucherService.getPublicVoucher(req.params.code);
+    if (!data) return res.status(404).json({ success: false, error: 'Voucher não encontrado.' });
+    data.qrDataUrl = await crmVoucherService.qrDataUrl(data.code);
+    res.json({ success: true, data });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
 // Guardião de Autenticação e Autorização (apenas membros autorizados da equipe)
 router.use(requireCrmAuth);
 
@@ -178,6 +197,56 @@ router.use((req, res, next) => {
 if (crm2Mod?.createCrm2Router) {
   router.use('/v2', crm2Mod.createCrm2Router(getCrm2Db));
 }
+
+// Vouchers: gerar e cancelar (padrão: admin, gestor, operações/staff e comercial/vendedor — ajustável em Equipe);
+// dar baixa ("Marcar como usado"): qualquer pessoa logada da equipe.
+router.get('/vouchers', async (req, res) => {
+  try {
+    const { status, customerId, search, limit } = req.query;
+    res.json({ success: true, data: await crmVoucherService.listVouchers({ status, customerId, search, limit }) });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.post('/vouchers', requirePermission('canCreateVouchers'), async (req, res) => {
+  try {
+    const data = await crmVoucherService.createVoucher(req.body || {}, req.crmUser);
+    data.qrDataUrl = await crmVoucherService.qrDataUrl(data.code);
+    res.status(201).json({ success: true, data });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.get('/vouchers/:code', async (req, res) => {
+  try {
+    const data = await crmVoucherService.getVoucher(req.params.code);
+    if (!data) return res.status(404).json({ success: false, error: 'Voucher não encontrado.' });
+    data.qrDataUrl = await crmVoucherService.qrDataUrl(data.code);
+    res.json({ success: true, data });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.post('/vouchers/:code/redeem', async (req, res) => {
+  try {
+    const data = await crmVoucherService.redeemVoucher(req.params.code, { orderRef: req.body?.orderRef }, req.crmUser);
+    res.json({ success: true, data });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
+
+router.post('/vouchers/:code/cancel', requirePermission('canCreateVouchers'), async (req, res) => {
+  try {
+    const data = await crmVoucherService.cancelVoucher(req.params.code, { reason: req.body?.reason }, req.crmUser);
+    res.json({ success: true, data });
+  } catch (err) {
+    sendVoucherError(res, err);
+  }
+});
 
 // Permissões efetivas em tempo real do usuário autenticado (cargo + exceções individuais)
 router.get('/my-permissions', (req, res) => {
