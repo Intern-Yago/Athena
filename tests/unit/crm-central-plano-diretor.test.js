@@ -50,7 +50,9 @@ test('necessidade mapeada vira oportunidade, card no funil e tarefa para a gesto
   assert.equal(opp.origin, 'handoff_pos_venda');
   const lead = (await db.query('SELECT * FROM crm_leads WHERE id = $1', [opp.lead_id])).rows[0];
   assert.ok(lead, 'card criado no funil');
-  assert.equal(lead.funnel_id, 'fun_comercial_rep');
+  // Comercial Representação foi arquivado (15/12/2026): representação entra em Vendas marcada como tal
+  assert.equal(lead.funnel_id, 'fun_comercial_dist');
+  assert.equal(lead.sale_mode, 'representacao');
   assert.equal(lead.customer_id, 'cli_h1', 'vinculado ao cliente, sem criar cliente novo');
   assert.match(lead.notes, /quantidade 2/);
   const tg = (await db.query("SELECT * FROM crm_tasks WHERE opportunity_id = $1", [opp.id])).rows[0];
