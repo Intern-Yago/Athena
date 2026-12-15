@@ -3,7 +3,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 const AuthContext = createContext();
 
 const API_BASE_URL = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ? 'http://localhost:3001/api'
+  ? (import.meta.env.VITE_LOCAL_API || 'http://localhost:3001/api')
   : (import.meta.env.VITE_API_BASE_URL || 'https://athena-backend-hu1m.onrender.com/api');
 
 export function AuthProvider({ children }) {

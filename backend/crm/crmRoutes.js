@@ -253,6 +253,9 @@ router.post('/vouchers/:code/cancel', requirePermission('canCreateVouchers'), as
   }
 });
 
+// Estoque próprio do CRM (bipper/código de barras + baixa por venda). Não usa o estoque do Omie.
+router.use('/stock', require('./crmStockRoutes'));
+
 // Permissões efetivas em tempo real do usuário autenticado (cargo + exceções individuais)
 router.get('/my-permissions', (req, res) => {
   res.json({ success: true, data: req.crmPermissions || {} });

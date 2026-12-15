@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Package, ShoppingBag, Search, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
+import { Package, ShoppingBag, Search, ChevronLeft, ChevronRight, Ticket, Boxes, ScanBarcode } from 'lucide-react';
+import StockListView from './stock/StockListView';
+import StockScannerView from './stock/StockScannerView';
 import VouchersPanel, { useCanCreateVouchers } from './vouchers/VouchersPanel';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -10,9 +12,11 @@ const BRL = (v) =>
 export default function CatalogSalesView() {
   const { API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
-  const [tab, setTab] = useState(() => (
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'vouchers' ? 'vouchers' : 'products'
-  )); // 'products' | 'orders' | 'vouchers'
+  const [tab, setTab] = useState(() => {
+    const t = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('aba') : null;
+    return ['products', 'orders', 'vouchers', 'stock', 'scan'].includes(t) ? t : 'products';
+  }); // 'products' | 'orders' | 'vouchers' | 'stock' | 'scan'
+  const isStockTab = tab === 'stock' || tab === 'scan';
   const [generateSignal, setGenerateSignal] = useState(0);
   const canCreateVouchers = useCanCreateVouchers();
   const [search, setSearch] = useState('');
@@ -22,7 +26,7 @@ export default function CatalogSalesView() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (tab === 'vouchers') return undefined;
+    if (tab === 'vouchers' || tab === 'stock' || tab === 'scan') return undefined;
     const timer = setTimeout(() => {
       setLoading(true);
       const url =
@@ -57,7 +61,9 @@ export default function CatalogSalesView() {
               Produtos e vendas
             </h1>
             <p className={`text-xs mt-0.5 ${muted}`}>
-              Consulta rápida paginada do catálogo oficial e histórico consolidado de pedidos.
+              {isStockTab
+                ? 'Estoque próprio do CRM: bipe para dar entrada, saída ou contar. As vendas dão baixa sozinhas.'
+                : 'Consulta rápida paginada do catálogo oficial e histórico consolidado de pedidos.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +76,7 @@ export default function CatalogSalesView() {
               <Ticket className="w-4 h-4" /> Gerar voucher
             </button>
           )}
-          <div className={`inline-flex p-1 rounded-xl border ${surface}`}>
+          <div className={`inline-flex flex-wrap p-1 rounded-xl border ${surface}`}>
             <button
               type="button"
               onClick={() => { setTab('products'); setPage(1); }}
@@ -98,13 +104,34 @@ export default function CatalogSalesView() {
             >
               <Ticket className="w-3.5 h-3.5" /> Vouchers
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('stock')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 ${
+                tab === 'stock' ? 'bg-amber-500 text-slate-950' : muted
+              }`}
+            >
+              <Boxes className="w-3.5 h-3.5" /> Estoque
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('scan')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 ${
+                tab === 'scan' ? 'bg-amber-500 text-slate-950' : muted
+              }`}
+            >
+              <ScanBarcode className="w-3.5 h-3.5" /> Bipar
+            </button>
           </div>
           </div>
         </div>
 
         {tab === 'vouchers' && <VouchersPanel openGenerateSignal={generateSignal} hideGenerateButton />}
 
-        {tab !== 'vouchers' && (<>
+        {tab === 'stock' && <StockListView />}
+        {tab === 'scan' && <StockScannerView />}
+
+        {tab !== 'vouchers' && !isStockTab && (<>
         {tab === 'products' && (
           <div className="relative max-w-md">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

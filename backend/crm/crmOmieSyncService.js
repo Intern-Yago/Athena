@@ -33,6 +33,11 @@ function parseBrDate(dStr) {
 // Com o CRM 2.0 ligado (CRM2_ENABLED=1), quem gera régua/Reconecta é o 2.0: o antigo só grava o pedido e a
 // ponte (v2/legacySync) leva o pedido para o schema crm2. Evita duas mensagens para o mesmo cliente.
 const crm2Ativo = () => process.env.CRM2_ENABLED === '1';
+// Baixa automática no estoque do CRM (idempotente: cada item de pedido baixa uma vez só)
+function baixarEstoque(reason) {
+  try { require('./crmStockService').scheduleSalesDeduction(reason); } catch (_) { /* estoque é opcional */ }
+}
+
 function avisarCrm2(reason) {
   try { require('./v2/legacySync').scheduleLegacySync(() => crmPool, reason); } catch (_) { /* ponte opcional */ }
 }
@@ -255,6 +260,7 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
     await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
     if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
     avisarCrm2('omie incremental');
+    baixarEstoque('omie incremental');
   }
 
   const result = { imported, skipped, errors, cancelled, alreadyFromSpreadsheet: twins, pages, from: from.toISOString().slice(0, 10) };
@@ -350,6 +356,7 @@ async function createManualOrder({
   await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
   if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
   avisarCrm2('pedido manual');
+  baixarEstoque('pedido manual');
   return persistedOrder;
 }
 
@@ -418,6 +425,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
       if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
     }
     avisarCrm2('webhook omie (status)');
+    baixarEstoque('webhook omie (status)');
     return { handled: true, action: nextStatus, updatedOrders: affectedIds.length };
   }
 
@@ -555,6 +563,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
   await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
   if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
   avisarCrm2('webhook omie (pedido)');
+  baixarEstoque('webhook omie (pedido)');
 
   return { handled: true, action: 'upserted', orderId: persistedOrderId, customerId };
 }
