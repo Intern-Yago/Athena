@@ -67,7 +67,7 @@ function NewLeadsChart({ series = [], isDark }) {
   );
 }
 
-export default function CommercialPanel({ owner = '', periodFrom = '', periodTo = '', isAdmin = false, team = [], onOpenTasks, onOpenCustomers, onNavigate }) {
+export default function CommercialPanel({ owner = '', periodFrom = '', periodTo = '', isAdmin = false, showCommercial = true, team = [], onOpenTasks, onOpenCustomers, onNavigate }) {
   const { isDark } = useTheme();
   const { API_BASE_URL, getAuthHeaders, user } = useAuth();
   const now = new Date();
@@ -238,6 +238,7 @@ export default function CommercialPanel({ owner = '', periodFrom = '', periodTo 
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
+        {showCommercial && (<>
         {/* 2. Central de alertas comerciais */}
         <section className={`p-5 rounded-xl border space-y-3 xl:col-span-2 ${surface}`} aria-labelledby="alerts-title">
           <h2 id="alerts-title" className="text-sm font-semibold">Central de alertas comerciais</h2>
@@ -286,9 +287,10 @@ export default function CommercialPanel({ owner = '', periodFrom = '', periodTo 
             })}
           </ul>
         </section>
+        </>)}
 
         {/* 3. Minha rotina */}
-        <section className={`p-5 rounded-xl border space-y-4 xl:col-span-3 ${surface}`} aria-labelledby="routine-title">
+        <section className={`p-5 rounded-xl border space-y-4 ${showCommercial ? 'xl:col-span-3' : 'xl:col-span-5'} ${surface}`} aria-labelledby="routine-title">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="routine-title" className="text-base font-semibold text-amber-500">{routineLabel === firstName ? 'Minha rotina' : 'Rotina'} | {routineLabel}</h2>
             <p className={`text-xs ${muted}`}>Tarefas que vencem até hoje e as concluídas hoje</p>
@@ -367,6 +369,7 @@ export default function CommercialPanel({ owner = '', periodFrom = '', periodTo 
         </section>
       </div>
 
+      {showCommercial && (<>
       {/* 4. Funil de atendimento do mês */}
       <section className="space-y-4" aria-labelledby="funnel-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -461,6 +464,7 @@ export default function CommercialPanel({ owner = '', periodFrom = '', periodTo 
           )}
         </div>
       </section>
+      </>)}
     </div>
   );
 }

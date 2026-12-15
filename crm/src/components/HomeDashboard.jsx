@@ -96,10 +96,10 @@ export default function HomeDashboard({
   }, [API_BASE_URL, getAuthHeaders, isAdmin]);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/crm/tasks?status=pendente&limit=6`, { headers: getAuthHeaders() })
+    fetch(`${API_BASE_URL}/crm/tasks?status=fila_ativa&limit=6`, { headers: getAuthHeaders() })
       .then((res) => res.json())
       .then((j) => {
-        if (j.success && Array.isArray(j.data)) setPendingTasksPreview(j.data);
+        if (j.success && Array.isArray(j.data)) setPendingTasksPreview([...j.data].sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999'))));
       })
       .catch(() => {});
   }, [API_BASE_URL, getAuthHeaders]);
@@ -223,6 +223,7 @@ export default function HomeDashboard({
           periodFrom={range.from}
           periodTo={range.to}
           isAdmin={isAdmin}
+          showCommercial={!isTech}
           team={team}
           onOpenTasks={openTasksWithFilter}
           onOpenCustomers={openCustomersWithFilter}
@@ -283,12 +284,15 @@ export default function HomeDashboard({
             <button type="button" onClick={() => openTasksWithFilter({ statusFilter: 'pendente' })} className={`p-5 text-left transition cursor-pointer ${isDark ? 'hover:bg-white/[0.02]' : 'hover:bg-slate-50'}`}>
               <p className={`text-xs font-medium ${muted}`}>{isAdmin ? 'Tarefas pendentes' : 'Minhas pendentes'}</p>
               <p className="text-2xl font-semibold tabular-nums mt-1">{ts.pendentes}</p>
+              {ts.aguardandoResposta > 0 && (
+                <p className={`text-[11px] mt-0.5 ${muted}`}>+ {ts.aguardandoResposta} aguardando cliente</p>
+              )}
             </button>
             <button type="button" onClick={() => openTasksWithFilter({ statusFilter: 'pendente', priorityFilter: 'P0' })} className={`p-5 text-left transition cursor-pointer ${isDark ? 'hover:bg-white/[0.02]' : 'hover:bg-slate-50'}`}>
               <p className={`text-xs font-medium ${ts.p0Abertas > 0 ? 'text-rose-400' : muted}`}>Prioridade P0</p>
               <p className={`text-2xl font-semibold tabular-nums mt-1 ${ts.p0Abertas > 0 ? 'text-rose-400' : ''}`}>{ts.p0Abertas}</p>
             </button>
-            <button type="button" onClick={() => openTasksWithFilter({ statusFilter: 'pendente' })} className={`p-5 text-left transition cursor-pointer ${isDark ? 'hover:bg-white/[0.02]' : 'hover:bg-slate-50'}`}>
+            <button type="button" onClick={() => openTasksWithFilter({ statusFilter: 'fila_ativa', dueFilter: 'atrasadas' })} className={`p-5 text-left transition cursor-pointer ${isDark ? 'hover:bg-white/[0.02]' : 'hover:bg-slate-50'}`}>
               <p className={`text-xs font-medium ${ts.atrasadas > 0 ? 'text-amber-400' : muted}`}>Atrasadas</p>
               <p className={`text-2xl font-semibold tabular-nums mt-1 ${ts.atrasadas > 0 ? 'text-amber-400' : ''}`}>{ts.atrasadas}</p>
             </button>
@@ -345,7 +349,7 @@ export default function HomeDashboard({
               onClick={() => openTasksWithFilter({ statusFilter: 'pendente' })}
               className="text-xs font-medium text-amber-400 hover:underline cursor-pointer"
             >
-              Ver todas ({ts.pendentes})
+              Ver todas ({ts.filaAtiva ?? ts.pendentes})
             </button>
           </div>
           {pendingTasksPreview.length === 0 ? (
@@ -372,9 +376,16 @@ export default function HomeDashboard({
                       <span className={`text-[11px] shrink-0 ${muted}`}>({t.assigned_name})</span>
                     )}
                   </div>
-                  <span className={`text-[11px] tabular-nums shrink-0 ${muted}`}>
-                    {String(t.due_date || '').slice(0, 10)}
-                  </span>
+                  {(() => {
+                    const iso = String(t.due_date || '').slice(0, 10);
+                    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+                    const late = iso && iso < today;
+                    return (
+                      <span className={`text-[11px] tabular-nums shrink-0 ${late ? 'text-rose-400 font-semibold' : muted}`}>
+                        {iso ? iso.split('-').reverse().join('/') : '—'}{late ? ' · atrasada' : ''}
+                      </span>
+                    );
+                  })()}
                 </button>
               ))}
             </div>
