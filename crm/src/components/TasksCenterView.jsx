@@ -80,7 +80,24 @@ export default function TasksCenterView() {
   const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
 
   const [handoffTask, setHandoffTask] = useState(null);
-  const [handoffFunnel, setHandoffFunnel] = useState('comercial_dist');
+  const [handoffFunnel, setHandoffFunnel] = useState('fun_comercial_dist');
+  const [handoffSaleMode, setHandoffSaleMode] = useState('distribuicao');
+  const [handoffSupplier, setHandoffSupplier] = useState('EAATA');
+  const [handoffFunnels, setHandoffFunnels] = useState([]);
+  // Funis de destino reais: tira os arquivados e os automáticos (Pós-vendas e Reconecta são alimentados pelo sistema)
+  useEffect(() => {
+    if (!handoffTask) return;
+    fetch(`${API_BASE_URL}/crm/funnels`, { headers: getAuthHeaders() })
+      .then((r) => r.json())
+      .then((j) => {
+        const auto = new Set(['fun_pos_vendas', 'fun_reconecta']);
+        const list = (j.data || []).filter((f) => !f.is_archived && !auto.has(f.id) && f.id !== 'fun_comercial_rep');
+        const rank = (f) => (f.id === 'fun_comercial_dist' ? 0 : f.id === 'fun_assistencia' ? 1 : 2);
+        list.sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)));
+        setHandoffFunnels(list);
+      })
+      .catch(() => setHandoffFunnels([]));
+  }, [handoffTask, API_BASE_URL, getAuthHeaders]);
   const [handoffProduct, setHandoffProduct] = useState('');
   const [handoffNotes, setHandoffNotes] = useState('');
   const [handoffQty, setHandoffQty] = useState('1');
@@ -400,7 +417,10 @@ export default function TasksCenterView() {
         body: JSON.stringify({
           customer_id: handoffTask.customer_id,
           task_id: handoffTask.id,
-          funnel_slug: handoffFunnel,
+          funnel_id: handoffFunnel,
+          ...(handoffFunnel === 'fun_comercial_dist'
+            ? { sale_mode: handoffSaleMode, supplier: handoffSaleMode === 'representacao' ? handoffSupplier : 'Athena' }
+            : {}),
           desired_product: handoffProduct.trim(),
           priority: handoffTask.priority || 'P1',
           quantity: handoffQty,
@@ -1471,11 +1491,45 @@ export default function TasksCenterView() {
                 onChange={(e) => setHandoffFunnel(e.target.value)}
                 className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
               >
-                <option value="comercial_dist">Comercial Distribuidora (Sigma / Químicos)</option>
-                <option value="comercial_rep">Comercial Representação (Equipamentos)</option>
-                <option value="assistencia">Assistência Técnica / Manutenção</option>
+                {handoffFunnels.length === 0 && <option value="fun_comercial_dist">Vendas</option>}
+                {handoffFunnels.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.id === 'fun_comercial_dist' ? 'Vendas (distribuição ou representação)' : f.id === 'fun_assistencia' ? 'Assistência Técnica / Manutenção' : f.name}
+                  </option>
+                ))}
               </select>
             </div>
+            {handoffFunnel === 'fun_comercial_dist' && (
+              <div className="space-y-1">
+                <span className="text-xs font-bold block">Modalidade da venda</span>
+                <div className="flex gap-2" role="radiogroup" aria-label="Modalidade da venda">
+                  {[['distribuicao', 'Distribuição'], ['representacao', 'Representação']].map(([v, l]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={handoffSaleMode === v}
+                      onClick={() => setHandoffSaleMode(v)}
+                      className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${handoffSaleMode === v ? 'bg-amber-500 text-slate-950 border-amber-500' : cardBg}`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                {handoffSaleMode === 'representacao' && (
+                  <select
+                    value={handoffSupplier}
+                    onChange={(e) => setHandoffSupplier(e.target.value)}
+                    aria-label="Fornecedor da representação"
+                    className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+                  >
+                    <option value="EAATA">EAATA</option>
+                    <option value="MAHOVI">MAHOVI</option>
+                    <option value="Lapek">Lapek</option>
+                  </select>
+                )}
+              </div>
+            )}
             <div className="space-y-1">
               <label className="text-xs font-bold block">Produto / Demanda Identificada *</label>
               <input

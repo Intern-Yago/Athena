@@ -2158,9 +2158,9 @@ async function ensurePlanoDiretorFunnels() {
  * tarefa para a gestora (ou para o setor de assistência, no funil de assistência).
  */
 async function createHandoffOpportunity({
-  customer_id, task_id = null, funnel_slug = 'comercial_dist', desired_product,
+  customer_id, task_id = null, funnel_slug = 'comercial_dist', funnel_id = null, desired_product,
   quantity = null, expected_date = null, estimated_value = null, context = '', next_action = '',
-  priority = 'P1', created_by = 'Nathália', origin = null,
+  priority = 'P1', created_by = 'Nathália', origin = null, sale_mode = null, supplier = null,
 }) {
   if (!crmPool) throw new Error('Banco CRM indisponível');
   if (!customer_id || !String(desired_product || '').trim()) throw new Error('Cliente e produto/necessidade são obrigatórios.');
@@ -2171,8 +2171,33 @@ async function createHandoffOpportunity({
   const ctx = String(context || next_action || '').trim();
 
   await ensurePlanoDiretorFunnels();
-  const targetFunnel = PLANO_DIRETOR_FUNNELS.find((f) => f.slug === funnel_slug) || PLANO_DIRETOR_FUNNELS[0];
+  // O funil "Comercial Representação" foi arquivado (tudo em Vendas): representação vai para Vendas marcada como tal
+  let saleMode = sale_mode;
+  let saleSupplier = supplier;
+  let slugWanted = funnel_slug;
+  if (slugWanted === 'comercial_rep' || funnel_id === 'fun_comercial_rep') {
+    slugWanted = 'comercial_dist';
+    saleMode = saleMode || 'representacao';
+  }
+  let targetFunnel = null;
+  if (funnel_id && funnel_id !== 'fun_comercial_rep') {
+    targetFunnel = PLANO_DIRETOR_FUNNELS.find((f) => f.id === funnel_id) || null;
+    if (!targetFunnel) {
+      const f = (await crmPool.query(
+        'SELECT id, slug, name FROM crm_funnels WHERE id = $1 AND COALESCE(is_archived, false) = false', [funnel_id]
+      )).rows[0];
+      if (!f) throw new Error('Funil de destino não encontrado ou arquivado.');
+      const st = (await crmPool.query('SELECT id FROM crm_stages WHERE funnel_id = $1 ORDER BY "order" ASC LIMIT 1', [f.id])).rows[0];
+      if (!st) throw new Error(`O funil ${f.name} não tem etapas.`);
+      targetFunnel = { id: f.id, slug: f.slug || f.id, name: f.name, stages: [{ id: st.id }] };
+    }
+  }
+  if (!targetFunnel) targetFunnel = PLANO_DIRETOR_FUNNELS.find((f) => f.slug === slugWanted) || PLANO_DIRETOR_FUNNELS[0];
   const isAssist = targetFunnel.slug === 'assistencia';
+  const isVendas = targetFunnel.id === 'fun_comercial_dist';
+  const norm = isVendas && (saleMode || saleSupplier)
+    ? require('./crmService').normalizeSaleMode(saleMode, saleSupplier)
+    : { sale_mode: null, supplier: null };
 
   // Quem assume: gestora/comercial (funis comerciais) ou o setor de assistência
   let owner = null;
@@ -2204,10 +2229,10 @@ async function createHandoffOpportunity({
 
   // Card no funil de destino, vinculado ao cliente (sem criar cliente novo)
   await crmPool.query(
-    `INSERT INTO crm_leads (id, funnel_id, stage_id, name, phone, estimated_value, priority, status, notes, assigned_to, source, customer_id, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,'high','active',$7,$8,$9,$10,NOW(),NOW())`,
+    `INSERT INTO crm_leads (id, funnel_id, stage_id, name, phone, estimated_value, priority, status, notes, assigned_to, source, customer_id, sale_mode, supplier, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,'high','active',$7,$8,$9,$10,$11,$12,NOW(),NOW())`,
     [leadId, targetFunnel.id, targetFunnel.stages[0].id, `${cust.name} — ${product}`.slice(0, 180), cust.phone || '',
-      value || 0, notes, owner.email, originTag, customer_id]
+      value || 0, notes, owner.email, originTag, customer_id, norm.sale_mode, norm.supplier]
   );
 
   const { rows: [created] } = await crmPool.query(
