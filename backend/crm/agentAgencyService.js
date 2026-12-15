@@ -1660,19 +1660,21 @@ function commentPostRule(post = {}, cfg = {}) {
   return { enabled: true, reason: 'padrão' };
 }
 
-async function listCommentAgentPosts(agentId = 'ig_commenter', { limit = 12 } = {}) {
+async function listCommentAgentPosts(agentId = 'ig_commenter', { limit = 12, after = '' } = {}) {
   const agent = await getAgent(agentId);
   if (!agent) throw new Error('Agente não encontrado.');
   const token = process.env.META_MARKETING_TOKEN;
   const igId = process.env.IG_BUSINESS_ID || '17841455045059366';
   if (!token) throw new Error('META_MARKETING_TOKEN não configurado no backend/.env');
   const n = Math.min(Math.max(Number(limit) || 12, 1), 25);
-  const url = `https://graph.facebook.com/v20.0/${igId}/media?fields=id,caption,timestamp,permalink,comments_count,media_type,thumbnail_url,media_url&limit=${n}&access_token=${encodeURIComponent(token)}`;
+  const cursor = /^[A-Za-z0-9_=-]{1,400}$/.test(String(after || '')) ? `&after=${encodeURIComponent(after)}` : '';
+  const url = `https://graph.facebook.com/v20.0/${igId}/media?fields=id,caption,timestamp,permalink,comments_count,media_type,thumbnail_url,media_url&limit=${n}${cursor}&access_token=${encodeURIComponent(token)}`;
   const res = await fetch(url);
   const data = await res.json();
   if (!res.ok) throw new Error(`Meta Graph API HTTP ${res.status}: ${data?.error?.message || ''}`);
   const cfg = agent.config || {};
-  return (data.data || []).map((p) => {
+  const next = data.paging?.next ? (data.paging?.cursors?.after || null) : null;
+  const posts = (data.data || []).map((p) => {
     const rule = commentPostRule(p, cfg);
     return {
       id: p.id,
@@ -1685,6 +1687,7 @@ async function listCommentAgentPosts(agentId = 'ig_commenter', { limit = 12 } = 
       reason: rule.reason,
     };
   });
+  return { posts, next };
 }
 
 async function setCommentAgentPost(agentId = 'ig_commenter', postId, enabled) {

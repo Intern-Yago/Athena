@@ -1477,7 +1477,7 @@ router.get('/agents/kommo_analyzer/report', async (req, res) => {
 // Posts em que o Respondedor de comentários responde ou não (ligar/desligar no painel)
 router.get('/agents/:id/posts', async (req, res) => {
   try {
-    res.json({ success: true, data: await agentAgencyService.listCommentAgentPosts(req.params.id, { limit: req.query.limit }) });
+    res.json({ success: true, data: await agentAgencyService.listCommentAgentPosts(req.params.id, { limit: req.query.limit, after: req.query.after }) });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
 router.put('/agents/:id/posts/:postId', async (req, res) => {
