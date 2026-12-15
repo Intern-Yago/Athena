@@ -11,7 +11,43 @@ export function addDaysISO(n) {
   return dt.toISOString().slice(0, 10);
 }
 
-/** Dias entre hoje e a data escolhida (para sugerir a validade ao salvar o modelo). */
+/** Hoje (Brasília) + n meses de calendário; dia 31 + 1 mês cai no último dia do mês seguinte. */
+export function addMonthsISO(n) {
+  const [y, m, d] = todaySP().split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + Number(n) + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + Number(n), Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/** Atalhos de validade do voucher. */
+export const VALIDITY_PICKS = [
+  { id: 'none', label: 'Sem validade' },
+  { id: '1m', label: '1 mês', months: 1, days: 30 },
+  { id: '3m', label: '3 meses', months: 3, days: 90 },
+  { id: '6m', label: '6 meses', months: 6, days: 180 },
+  { id: '1y', label: '1 ano', months: 12, days: 365 },
+  { id: 'custom', label: 'Personalizado' },
+];
+
+/** Dias de um modelo → atalho equivalente (30 dias = 1 mês, 365 = 1 ano...), senão personalizado. */
+export function pickFromDays(days) {
+  const n = Number(days);
+  if (!n) return 'none';
+  if (n >= 28 && n <= 31) return '1m';
+  if (n >= 89 && n <= 92) return '3m';
+  if (n >= 180 && n <= 184) return '6m';
+  if (n >= 365 && n <= 366) return '1y';
+  return 'custom';
+}
+
+/** Data de validade para um atalho (ou para n dias, no personalizado). */
+export function expiresForPick(pick, days) {
+  const p = VALIDITY_PICKS.find((x) => x.id === pick);
+  if (!p || pick === 'none') return '';
+  if (p.months) return addMonthsISO(p.months);
+  return days ? addDaysISO(days) : '';
+}
+
+/** Dias entre hoje e a data escolhida (para sugerir a validade ao criar o modelo). */
 function daysUntil(dateStr) {
   if (!dateStr) return '';
   const [y, m, d] = todaySP().split('-').map(Number);
@@ -20,11 +56,93 @@ function daysUntil(dateStr) {
   return diff > 0 ? String(diff) : '';
 }
 
-const validityText = (t) => (t.validityDays ? `vale ${t.validityDays} dia${t.validityDays === 1 ? '' : 's'}` : 'sem validade');
+/** Dias de validade de um voucher já gerado (da criação até o vencimento), para sugerir no modelo. */
+export function voucherValidityDays(v) {
+  if (!v?.expiresAt || !v?.createdAt) return '';
+  const days = Math.round((new Date(v.expiresAt) - new Date(v.createdAt)) / 86400000);
+  return days > 0 ? String(days) : '';
+}
+
+const NAMED_DAYS = { 30: '1 mês', 90: '3 meses', 180: '6 meses', 365: '1 ano' };
+const validityText = (t) => {
+  if (!t.validityDays) return 'sem validade';
+  return `vale ${NAMED_DAYS[t.validityDays] || `${t.validityDays} dia${t.validityDays === 1 ? '' : 's'}`}`;
+};
+
+/** Formulário curto "Criar modelo": nome + validade padrão em dias. Usado no Gerar voucher e num voucher já gerado. */
+export function CreateTemplateForm({ fields, defaultDays = '', isDark, inputClass, onSaved, onCancel }) {
+  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  const [name, setName] = useState(fields.title || '');
+  const [days, setDays] = useState(defaultDays);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
+
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await fetch(`${API_BASE_URL}/crm/vouchers/templates`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name,
+          title: fields.title,
+          discountType: fields.discountType,
+          discountValue: String(fields.discountValue ?? '').replace(',', '.'),
+          description: fields.description,
+          validityDays: days === '' ? null : days,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.success) throw new Error(j.error || 'Não foi possível criar o modelo.');
+      onSaved?.(j.data);
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy(false);
+  };
+  // Enter aqui não pode enviar o formulário do voucher
+  const onEnter = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } };
+
+  return (
+    <div className={`rounded-xl border p-3 space-y-2 ${isDark ? 'border-slate-700 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
+      <p className={`text-xs ${muted}`}>O modelo guarda o título, o desconto, a descrição e a validade. Depois é só clicar nele em "Usar modelo".</p>
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onEnter}
+          placeholder="Nome do modelo (ex.: Natal 10%)" aria-label="Nome do modelo" maxLength={120} />
+        <div className="flex items-center gap-2">
+          <input className={`${inputClass} w-20`} inputMode="numeric" value={days} onKeyDown={onEnter}
+            onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="—" aria-label="Validade padrão em dias" />
+          <span className={`text-xs whitespace-nowrap ${muted}`}>dias</span>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Validade padrão do modelo">
+        {[['Sem validade', ''], ['1 mês', '30'], ['3 meses', '90'], ['6 meses', '180'], ['1 ano', '365']].map(([txt, val]) => (
+          <button key={txt} type="button" aria-pressed={days === val} onClick={() => setDays(val)}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+              days === val ? 'border-amber-500 bg-amber-500 text-slate-950' : isDark ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-600'
+            }`}>
+            {txt}
+          </button>
+        ))}
+      </div>
+      <p className={`text-[11px] ${muted}`}>Ou digite os dias. Em branco, o modelo não tem validade.</p>
+      {error && <p className="text-xs font-medium text-red-400" role="alert">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${muted}`}>Não criar</button>
+        <button type="button" onClick={save} disabled={busy}
+          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookmarkPlus className="w-3.5 h-3.5" />} Criar modelo
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /**
- * Modelos de voucher dentro do "Gerar voucher": escolher um modelo preenche os campos (continuam editáveis),
- * salvar o que está preenchido como modelo, e renomear/apagar modelos.
+ * Modelos dentro do "Gerar voucher": "Usar modelo" (clicar preenche tudo e continua editável; só falta o cliente),
+ * "Criar modelo" com o que está preenchido, e renomear/apagar modelos.
  */
 export default function VoucherTemplatesBar({ isOpen, current, onApply, isDark, inputClass }) {
   const { API_BASE_URL, getAuthHeaders } = useAuth();
@@ -32,8 +150,6 @@ export default function VoucherTemplatesBar({ isOpen, current, onApply, isDark, 
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
   const [panel, setPanel] = useState(''); // '' | 'save' | 'manage'
-  const [saveName, setSaveName] = useState('');
-  const [saveDays, setSaveDays] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [editingId, setEditingId] = useState('');
@@ -72,40 +188,16 @@ export default function VoucherTemplatesBar({ isOpen, current, onApply, isDark, 
       discountType: t.discountType,
       discountValue: t.discountType === 'fixed' ? Number(t.discountValue).toFixed(2).replace('.', ',') : String(t.discountValue).replace('.', ','),
       description: t.description,
-      expiresOn: t.validityDays ? addDaysISO(t.validityDays) : '',
+      validityDays: t.validityDays,
+      expiresOn: expiresForPick(pickFromDays(t.validityDays), t.validityDays),
     });
   };
 
-  const openSave = () => {
-    setPanel(panel === 'save' ? '' : 'save');
-    setSaveName(current.title || '');
-    setSaveDays(daysUntil(current.expiresOn));
-    setMsg({ type: '', text: '' });
-  };
-
-  const save = async () => {
-    setBusy(true);
-    setMsg({ type: '', text: '' });
-    try {
-      const t = await api('', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: saveName,
-          title: current.title,
-          discountType: current.discountType,
-          discountValue: String(current.discountValue || '').replace(',', '.'),
-          description: current.description,
-          validityDays: saveDays === '' ? null : saveDays,
-        }),
-      });
-      await load();
-      setSelected(t.id);
-      setPanel('');
-      setMsg({ type: 'ok', text: `Modelo "${t.name}" salvo.` });
-    } catch (e) {
-      setMsg({ type: 'error', text: e.message });
-    }
-    setBusy(false);
+  const onCreated = async (t) => {
+    await load();
+    setSelected(t.id);
+    setPanel('');
+    setMsg({ type: 'ok', text: `Modelo "${t.name}" criado. Da próxima vez é só clicar nele em "Usar modelo".` });
   };
 
   const rename = async (id) => {
@@ -139,24 +231,40 @@ export default function VoucherTemplatesBar({ isOpen, current, onApply, isDark, 
   return (
     <div className="space-y-2">
       <div>
-        <label htmlFor="vch-template" className="block text-xs font-semibold mb-1">Modelo</label>
-        <div className="flex gap-2">
-          <select
-            id="vch-template"
-            className={inputClass}
-            value={selected}
-            onChange={(e) => choose(e.target.value)}
-            disabled={loading}
-          >
-            <option value="">{loading ? 'Carregando modelos...' : templates.length ? 'Sem modelo (preencher do zero)' : 'Nenhum modelo salvo ainda'}</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>{t.name} — {t.discountLabel.replace(' de desconto', '')}, {validityText(t)}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5">
-          <button type="button" className={linkBtn} onClick={openSave}>
-            <BookmarkPlus className="w-3.5 h-3.5" /> Salvar como modelo
+        <p className="block text-xs font-semibold mb-1.5" id="vch-template-label">Usar modelo</p>
+        {loading ? (
+          <p className={`text-xs ${muted} flex items-center gap-1.5`}><Loader2 className="w-3.5 h-3.5 animate-spin" /> Carregando modelos...</p>
+        ) : templates.length === 0 ? (
+          <p className={`text-xs ${muted}`}>Nenhum modelo ainda. Preencha o voucher abaixo e clique em "Criar modelo" para reaproveitar depois.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="vch-template-label">
+            {templates.map((t) => {
+              const on = selected === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => choose(t.id)}
+                  title={`${t.title} · ${t.discountLabel} · ${validityText(t)}`}
+                  className={`text-left px-3 py-2 rounded-xl border max-w-full cursor-pointer transition ${
+                    on
+                      ? 'border-amber-500 bg-amber-500/15'
+                      : isDark ? 'border-slate-700 bg-slate-950 hover:border-amber-500/60' : 'border-slate-300 bg-white hover:border-amber-500/60'
+                  }`}
+                >
+                  <span className="block text-sm font-semibold truncate">{t.name}</span>
+                  <span className={`block text-[11px] truncate ${on ? 'text-amber-500' : muted}`}>
+                    {t.discountLabel.replace(' de desconto', '')} · {validityText(t)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
+          <button type="button" className={linkBtn} onClick={() => { setPanel(panel === 'save' ? '' : 'save'); setMsg({ type: '', text: '' }); }}>
+            <BookmarkPlus className="w-3.5 h-3.5" /> Criar modelo
           </button>
           {templates.length > 0 && (
             <button type="button" className={linkBtn} onClick={() => { setPanel(panel === 'manage' ? '' : 'manage'); setMsg({ type: '', text: '' }); }}>
@@ -167,26 +275,14 @@ export default function VoucherTemplatesBar({ isOpen, current, onApply, isDark, 
       </div>
 
       {panel === 'save' && (
-        <div className={box}>
-          <p className={`text-xs ${muted}`}>Salva o título, o desconto, a descrição e a validade preenchidos abaixo.</p>
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
-            <input className={inputClass} value={saveName} onChange={(e) => setSaveName(e.target.value)} onKeyDown={onEnter(save)}
-              placeholder="Nome do modelo (ex.: Natal 10%)" aria-label="Nome do modelo" maxLength={120} />
-            <div className="flex items-center gap-2">
-              <input className={`${inputClass} w-20`} inputMode="numeric" value={saveDays} onKeyDown={onEnter(save)}
-                onChange={(e) => setSaveDays(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="—" aria-label="Validade padrão em dias" />
-              <span className={`text-xs whitespace-nowrap ${muted}`}>dias</span>
-            </div>
-          </div>
-          <p className={`text-[11px] ${muted}`}>Deixe os dias em branco para o modelo não ter validade.</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setPanel('')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${muted}`}>Não salvar</button>
-            <button type="button" onClick={save} disabled={busy}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookmarkPlus className="w-3.5 h-3.5" />} Salvar modelo
-            </button>
-          </div>
-        </div>
+        <CreateTemplateForm
+          fields={current}
+          defaultDays={daysUntil(current.expiresOn)}
+          isDark={isDark}
+          inputClass={inputClass}
+          onSaved={onCreated}
+          onCancel={() => setPanel('')}
+        />
       )}
 
       {panel === 'manage' && (

@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Ticket, Search, Loader2, UserPlus, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import VoucherTemplatesBar from './VoucherTemplatesBar';
+import VoucherTemplatesBar, { VALIDITY_PICKS, pickFromDays, expiresForPick } from './VoucherTemplatesBar';
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
@@ -18,6 +18,7 @@ export default function GenerateVoucherModal({ isOpen, onClose, onCreated, prese
   const [discountValue, setDiscountValue] = useState('');
   const [description, setDescription] = useState('');
   const [expiresOn, setExpiresOn] = useState('');
+  const [validityPick, setValidityPick] = useState('none'); // atalho: sem validade, 1 mês, 3 meses, 6 meses, 1 ano, personalizado
   const [mode, setMode] = useState('crm'); // 'crm' | 'livre'
   const [customer, setCustomer] = useState(null);
   const [search, setSearch] = useState('');
@@ -27,10 +28,11 @@ export default function GenerateVoucherModal({ isOpen, onClose, onCreated, prese
   const [freePhone, setFreePhone] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const whoRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    setTitle(''); setDiscountType('percentage'); setDiscountValue(''); setDescription(''); setExpiresOn('');
+    setTitle(''); setDiscountType('percentage'); setDiscountValue(''); setDescription(''); setExpiresOn(''); setValidityPick('none');
     setMode('crm'); setCustomer(presetCustomer || null); setSearch(''); setResults([]);
     setFreeName(''); setFreePhone(''); setError(''); setSaving(false);
   }, [isOpen, presetCustomer?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,6 +66,7 @@ export default function GenerateVoucherModal({ isOpen, onClose, onCreated, prese
     setError('');
     if (!title.trim()) return setError('Informe o título do voucher.');
     if (!(Number(String(discountValue).replace(',', '.')) > 0)) return setError('Informe o desconto.');
+    if (validityPick === 'custom' && !expiresOn) return setError('Escolha a data de validade (ou outro atalho de validade).');
     if (mode === 'crm' && !customer) return setError('Escolha o cliente do CRM ou digite um nome em "Outra pessoa".');
     if (mode === 'livre' && !freeName.trim()) return setError('Informe o nome de quem vai receber o voucher.');
     setSaving(true);
@@ -115,7 +118,14 @@ export default function GenerateVoucherModal({ isOpen, onClose, onCreated, prese
             current={{ title, discountType, discountValue, description, expiresOn }}
             onApply={(t) => {
               setTitle(t.title); setDiscountType(t.discountType); setDiscountValue(t.discountValue);
-              setDescription(t.description || ''); setExpiresOn(t.expiresOn || ''); setError('');
+              setDescription(t.description || ''); setExpiresOn(t.expiresOn || ''); setValidityPick(pickFromDays(t.validityDays)); setError('');
+              // Modelo preenche o voucher: só falta dizer para quem. Leva até lá e põe o cursor no campo.
+              setTimeout(() => {
+                const box = whoRef.current;
+                if (!box) return;
+                box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                box.querySelector('input')?.focus({ preventScroll: true });
+              }, 50);
             }}
           />
           <div className={`border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`} />
@@ -150,11 +160,38 @@ export default function GenerateVoucherModal({ isOpen, onClose, onCreated, prese
           </div>
 
           <div>
-            <label htmlFor="vch-exp" className={label}>Validade <span className={`font-normal ${muted}`}>(opcional)</span></label>
-            <input id="vch-exp" type="date" min={today()} className={input} value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
+            <span className={label} id="vch-exp-label">Validade</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="vch-exp-label">
+              {VALIDITY_PICKS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={validityPick === p.id}
+                  onClick={() => {
+                    setValidityPick(p.id);
+                    if (p.id === 'custom') setExpiresOn(expiresOn || '');
+                    else setExpiresOn(expiresForPick(p.id));
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    validityPick === p.id
+                      ? 'border-amber-500 bg-amber-500 text-slate-950'
+                      : isDark ? 'border-slate-700 bg-slate-950 text-slate-300 hover:border-amber-500/60' : 'border-slate-300 bg-white text-slate-600 hover:border-amber-500/60'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            {validityPick === 'custom' ? (
+              <input id="vch-exp" type="date" min={today()} aria-label="Data de validade" className={`${input} mt-2`} value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
+            ) : (
+              <p className={`text-xs mt-1.5 ${muted}`}>
+                {expiresOn ? `Vale até ${expiresOn.split('-').reverse().join('/')}.` : 'O voucher não vence.'}
+              </p>
+            )}
           </div>
 
-          <div>
+          <div ref={whoRef}>
             <span className={label}>Para quem</span>
             <div className={`flex p-1 rounded-xl border mb-2 ${isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-slate-50'}`}>
               {tab('crm', Users, 'Cliente do CRM')}

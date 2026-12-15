@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Ticket, ScanLine, Search, Loader2, X, Plus } from 'lucide-react';
+import { Ticket, ScanLine, Search, Loader2, X, Plus, BookmarkPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import GenerateVoucherModal from './GenerateVoucherModal';
 import QrScannerModal from './QrScannerModal';
 import { VoucherCard, VoucherShareActions, VoucherStaffActions, VoucherHistory } from './VoucherDetail';
 import { statusClass, STATUS_STYLE, fmtDate } from './voucherUtils';
+import { CreateTemplateForm, voucherValidityDays } from './VoucherTemplatesBar';
 
 /** Permissão de gerar/cancelar (padrão por cargo, ajustável em Equipe). */
 export function useCanCreateVouchers() {
@@ -30,10 +31,11 @@ export function VoucherDetailModal({ code, onClose, onChanged }) {
   const [voucher, setVoucher] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
 
   useEffect(() => {
     if (!code) return;
-    setVoucher(null); setError(''); setNotice('');
+    setVoucher(null); setError(''); setNotice(''); setCreatingTemplate(false);
     fetch(`${API_BASE_URL}/crm/vouchers/${encodeURIComponent(code)}`, { headers: getAuthHeaders() })
       .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok || !j.success) throw new Error(j.error || 'Voucher não encontrado.'); setVoucher(j.data); })
       .catch((e) => setError(e.message));
@@ -72,6 +74,21 @@ export function VoucherDetailModal({ code, onClose, onChanged }) {
                   onRedeem={(orderRef) => act('redeem', { orderRef }, 'Voucher marcado como usado.')}
                   onCancel={(reason) => act('cancel', { reason }, 'Voucher cancelado.')}
                 />
+                {canCreate && (creatingTemplate ? (
+                  <CreateTemplateForm
+                    fields={voucher}
+                    defaultDays={voucherValidityDays(voucher)}
+                    isDark={isDark}
+                    inputClass={`w-full px-3 py-2 rounded-xl text-sm border outline-none focus:border-amber-500 ${isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+                    onSaved={(t) => { setCreatingTemplate(false); setNotice(`Modelo "${t.name}" criado. Ele aparece em "Usar modelo" no Gerar voucher.`); }}
+                    onCancel={() => setCreatingTemplate(false)}
+                  />
+                ) : (
+                  <button type="button" onClick={() => { setCreatingTemplate(true); setNotice(''); }}
+                    className="text-xs font-semibold text-amber-500 hover:text-amber-400 flex items-center gap-1 cursor-pointer">
+                    <BookmarkPlus className="w-3.5 h-3.5" /> Criar modelo a partir deste voucher
+                  </button>
+                ))}
                 <VoucherHistory voucher={voucher} isDark={isDark} />
               </div>
             </div>
@@ -94,7 +111,7 @@ const FILTERS = [
  * Lista de vouchers com filtros + Gerar voucher + Ler QR.
  * customer: { id, name, phone } para mostrar só os vouchers de um cliente (ficha do cliente).
  */
-export default function VouchersPanel({ customer = null, openGenerateSignal = 0, hideGenerateButton = false }) {
+export default function VouchersPanel({ customer = null, openGenerateRequest = false, onGenerateRequestHandled, hideGenerateButton = false }) {
   const { API_BASE_URL, getAuthHeaders } = useAuth();
   const { isDark } = useTheme();
   const canCreate = useCanCreateVouchers();
@@ -126,7 +143,13 @@ export default function VouchersPanel({ customer = null, openGenerateSignal = 0,
   }, [status, search, customer?.id, API_BASE_URL]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
-  useEffect(() => { if (openGenerateSignal) setGenerateOpen(true); }, [openGenerateSignal]);
+  // "Gerar voucher" do topo da tela pede para abrir o formulário uma única vez; o pedido é consumido
+  // aqui. Abrir a aba Vouchers depois mostra só a lista (antes o formulário reabria toda vez).
+  useEffect(() => {
+    if (!openGenerateRequest) return;
+    setGenerateOpen(true);
+    onGenerateRequestHandled?.();
+  }, [openGenerateRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const surface = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';

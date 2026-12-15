@@ -17,7 +17,7 @@ export default function CatalogSalesView() {
     return ['products', 'orders', 'vouchers', 'stock', 'scan'].includes(t) ? t : 'products';
   }); // 'products' | 'orders' | 'vouchers' | 'stock' | 'scan'
   const isStockTab = tab === 'stock' || tab === 'scan';
-  const [generateSignal, setGenerateSignal] = useState(0);
+  const [generateRequest, setGenerateRequest] = useState(false);
   const canCreateVouchers = useCanCreateVouchers();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -70,7 +70,7 @@ export default function CatalogSalesView() {
           {canCreateVouchers && (
             <button
               type="button"
-              onClick={() => { setTab('vouchers'); setGenerateSignal((n) => n + 1); }}
+              onClick={() => { setTab('vouchers'); setGenerateRequest(true); }}
               className="px-3 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 cursor-pointer"
             >
               <Ticket className="w-4 h-4" /> Gerar voucher
@@ -126,7 +126,7 @@ export default function CatalogSalesView() {
           </div>
         </div>
 
-        {tab === 'vouchers' && <VouchersPanel openGenerateSignal={generateSignal} hideGenerateButton />}
+        {tab === 'vouchers' && <VouchersPanel openGenerateRequest={generateRequest} onGenerateRequestHandled={() => setGenerateRequest(false)} hideGenerateButton />}
 
         {tab === 'stock' && <StockListView />}
         {tab === 'scan' && <StockScannerView />}
