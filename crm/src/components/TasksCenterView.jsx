@@ -143,8 +143,12 @@ export default function TasksCenterView() {
       const responses = await Promise.all(reqs);
       const jsons = await Promise.all(responses.map((r) => r.json().catch(() => ({}))));
       const [sumJ, tskJ, scrJ, hndJ, subJ, secJ, usrJ] = jsons;
+      // Limite de requisições (429): tentar de novo só piora; avisa e espera.
+      if (responses.some((r) => r.status === 429)) {
+        showBanner('O servidor pediu uma pausa (muitas requisições em pouco tempo). Aguarde um minuto e recarregue.', 'error');
+      }
       // Servidor fora do ar ou reiniciando (deploy): não mostra zeros em silêncio — tenta de novo e avisa.
-      if (!sumJ?.success || !tskJ?.success) {
+      else if (!sumJ?.success || !tskJ?.success) {
         if (attempt < 3) {
           setTimeout(() => loadAll(attempt + 1), 3000 * (attempt + 1));
           return;

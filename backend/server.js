@@ -667,7 +667,33 @@ const forgotPasswordLimiter = rateLimit({
   message: { error: 'Muitas solicitações de recuperação de senha deste endereço. Por segurança, aguarde 15 minutos antes de tentar novamente.' }
 });
 
-app.use('/api/', apiLimiter);
+// CRM interno: a equipe toda sai pelo mesmo IP do escritório, então o limite por IP (300/15 min)
+// estourava com uso normal (429 em tarefas, funis, notificações). Pedido do CRM com token válido
+// conta por usuário, com teto próprio; o resto continua no limite por IP.
+const { verifyCrmToken: verifyCrmTokenForLimit } = require('./crm/crmAuthMiddleware');
+function crmLimitUser(req) {
+  if (req._crmLimitUser !== undefined) return req._crmLimitUser;
+  let key = null;
+  if (String(req.originalUrl || '').startsWith('/api/crm')) {
+    const h = String(req.headers.authorization || '');
+    const u = h.startsWith('Bearer ') ? verifyCrmTokenForLimit(h.slice(7)) : null;
+    if (u && u.id) key = String(u.id);
+  }
+  req._crmLimitUser = key;
+  return key;
+}
+const crmUserLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1500, // por usuário logado no CRM
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `crm:${crmLimitUser(req)}`,
+  skip: (req) => !crmLimitUser(req),
+  validate: { xForwardedForHeader: false },
+  message: { success: false, error: 'Muitas requisições em pouco tempo. Aguarde um minuto e tente de novo.' }
+});
+app.use('/api/crm', crmUserLimiter);
+app.use('/api/', (req, res, next) => (crmLimitUser(req) ? next() : apiLimiter(req, res, next)));
 
 // OWASP DoS Protection: High payload limit strictly for media upload endpoint, 10MB globally for products with variants
 app.use('/api/upload', express.json({ limit: '100mb' }));
