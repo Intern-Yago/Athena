@@ -119,7 +119,7 @@ export default function TeamTasksView({ onNavigate }) {
       {error && <p role="alert" className="text-xs text-rose-400 flex items-center gap-2"><AlertCircle className="w-4 h-4" /> {error}</p>}
 
       {data && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
           {[
             ['Abertas', t.abertas, ''],
             ['Atrasadas', t.atrasadas, t.atrasadas ? 'text-rose-500' : ''],
@@ -181,7 +181,7 @@ export default function TeamTasksView({ onNavigate }) {
 
               {isOpen && p.tarefasAtrasadas.length > 0 && (
                 <div className={`mx-3 mb-3 sm:mx-4 sm:mb-4 rounded-xl border overflow-x-auto ${sub}`}>
-                  <table className="w-full text-xs">
+                  <table className="hidden sm:table w-full text-xs">
                     <caption className="sr-only">Tarefas atrasadas de {p.name}</caption>
                     <thead>
                       <tr className={`text-left ${muted}`}>
@@ -214,6 +214,29 @@ export default function TeamTasksView({ onNavigate }) {
                       ))}
                     </tbody>
                   </table>
+                  <ul className="sm:hidden divide-y divide-slate-500/20" aria-label={`Tarefas atrasadas de ${p.name}`}>
+                    {p.tarefasAtrasadas.map((tk) => (
+                      <li key={tk.id} className="p-3 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-bold break-words">{tk.customer_name || '—'}</p>
+                            <p className={`break-words ${muted}`}>{tk.priority === 'P0' && <AlertTriangle className="inline w-3 h-3 text-rose-500 mr-1" aria-label="P0" />}{tk.title}</p>
+                          </div>
+                          <span className={`shrink-0 font-black ${tk.dias_atraso > 7 ? 'text-rose-500' : 'text-amber-500'}`}>{tk.dias_atraso}d</span>
+                        </div>
+                        <p className={muted}>{CATEGORY_LABEL[tk.task_category] || tk.task_category} · venceu {fmtDate(tk.due_date)}</p>
+                        <div className="flex items-center gap-2">
+                          <label className={`shrink-0 ${muted}`} htmlFor={`re-m-${tk.id}`}>Passar para</label>
+                          <select id={`re-m-${tk.id}`} defaultValue="" disabled={busy === `task:${tk.id}`}
+                            onChange={(e) => e.target.value && reassign(tk, e.target.value)}
+                            className={`flex-1 min-w-0 rounded-lg px-2 py-1.5 border text-xs ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                            <option value="">Escolher...</option>
+                            {team.filter((x) => x.email !== p.email && !x.foraDaEquipe).map((x) => <option key={x.email} value={x.email}>{x.name}</option>)}
+                          </select>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                   {p.atrasadas > p.tarefasAtrasadas.length && (
                     <p className={`p-2 text-[11px] ${muted}`}>Mostrando as {p.tarefasAtrasadas.length} mais antigas de {p.atrasadas}. Use "Ver tarefas" para a lista completa.</p>
                   )}
