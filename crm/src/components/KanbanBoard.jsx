@@ -96,6 +96,14 @@ export function KanbanLeadCard({
 
       {/* Badges: Vínculo + Equipamento + RA + Valor Negociado */}
       <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+        {lead.sale_mode && (
+          <span
+            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-bold border ${lead.sale_mode === 'representacao' ? 'bg-sky-500/10 text-sky-400 border-sky-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'}`}
+            title={lead.sale_mode === 'representacao' ? `Representação${lead.supplier ? ` · ${lead.supplier}` : ''}` : 'Distribuição (Athena)'}
+          >
+            {lead.sale_mode === 'representacao' ? `Rep.${lead.supplier ? ` ${lead.supplier}` : ''}` : 'Dist.'}
+          </span>
+        )}
         {lead.customer_id && (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" title="Cliente cadastrado na Base Central">
             <Users className="w-2.5 h-2.5" />
@@ -771,7 +779,7 @@ export default function KanbanBoard({
         targetStage,
         leadObj: leadObj ? { ...leadObj } : { id: leadId },
         defaultAmount: defaultVal > 0 ? String(defaultVal) : '',
-        defaultSupplier: String(funnel?.id || '') === 'fun_comercial_rep' ? 'EAATA' : 'Athena',
+        defaultSupplier: leadObj?.supplier || (leadObj?.sale_mode === 'representacao' ? 'EAATA' : (String(funnel?.id || '') === 'fun_comercial_rep' ? 'EAATA' : 'Athena')),
         defaultProduct: leadObj?.product_desired || leadObj?.name || '',
       });
       return;

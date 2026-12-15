@@ -222,6 +222,53 @@ async function lookupBrasilApi(cleanCnpj) {
 }
 
 /**
+ * 3. CNPJá (open.cnpja.com, gratuito, sem chave; ~5 consultas/min): telefone, e-mail e endereço mais completos.
+ * Com CNPJA_API_KEY usa a API comercial (api.cnpja.com), sem esse limite.
+ */
+async function lookupCnpja(cleanCnpj) {
+  if (cleanCnpj.length !== 14) return null;
+  try {
+    const key = process.env.CNPJA_API_KEY;
+    const res = await axios.get(
+      key ? `https://api.cnpja.com/office/${cleanCnpj}` : `https://open.cnpja.com/office/${cleanCnpj}`,
+      { timeout: 6000, headers: key ? { Authorization: key } : {} }
+    );
+    const d = res.data;
+    const company = d?.company?.name;
+    if (!company) return null;
+    const a = d.address || {};
+    const fullAddr = [
+      a.street, a.number ? `nº ${a.number}` : '', a.details,
+      a.district ? `- ${a.district}` : '', a.city ? `${a.city}/${a.state}` : '', a.zip ? `CEP ${a.zip}` : '',
+    ].filter(Boolean).join(' ').trim();
+    const phones = (d.phones || []).map((ph) => formatPhone(`${ph.area || ''}${ph.number || ''}`)).filter(Boolean);
+    return {
+      found: true,
+      source: 'cnpja',
+      sourceLabel: 'CNPJá / Receita Federal',
+      document: formatCnpjCpf(cleanCnpj),
+      company,
+      name: d.alias || company,
+      phone: phones[0] || '',
+      phone2: phones[1] || '',
+      email: String(d.emails?.[0]?.address || '').toLowerCase().trim(),
+      address: fullAddr,
+      ra_df: detectRa(`${a.district || ''} ${a.city || ''} ${a.street || ''}`),
+      city: a.city || '',
+      state: a.state || '',
+      extra: {
+        situacao_cadastral: d.status?.text || null,
+        cnae: d.mainActivity?.text || null,
+        porte: d.company?.size?.text || null,
+        abertura: d.founded || null,
+      },
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
  * Consulta unificada em cascata
  */
 async function lookupCustomerByDoc(rawDoc) {
@@ -238,8 +285,10 @@ async function lookupCustomerByDoc(rawDoc) {
   const ploomesRes = await lookupPloomes(cleanDoc);
   if (ploomesRes) return ploomesRes;
 
-  // 3. Fallback para Receita Federal (BrasilAPI) se for CNPJ
+  // 3. CNPJ novo: CNPJá (mais completo) e, se falhar ou estourar o limite, Receita Federal (BrasilAPI)
   if (cleanDoc.length === 14) {
+    const cnpjaRes = await lookupCnpja(cleanDoc);
+    if (cnpjaRes) return cnpjaRes;
     const brasilApiRes = await lookupBrasilApi(cleanDoc);
     if (brasilApiRes) return brasilApiRes;
   }
@@ -253,6 +302,7 @@ async function lookupCustomerByDoc(rawDoc) {
 
 module.exports = {
   lookupCustomerByDoc,
+  lookupCnpja,
   formatPhone,
   formatCnpjCpf,
   detectRa

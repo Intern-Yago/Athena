@@ -585,7 +585,7 @@ router.put('/leads/:id/stage', async (req, res) => {
 
       // Modo 2: Registrar novo pedido com valor líquido explícito em R$
       if (!hasValidOrder && Number(orderAmount) > 0 && resolvedCustomerId) {
-        const supplierLabel = orderSupplier || (funnelId === 'fun_comercial_rep' ? 'EAATA' : 'Athena');
+        const supplierLabel = orderSupplier || prev?.supplier || (prev?.sale_mode === 'representacao' ? 'EAATA' : null) || (funnelId === 'fun_comercial_rep' ? 'EAATA' : 'Athena');
         const createdOrd = await crmOmieSyncService.createManualOrder({
           customer_id: resolvedCustomerId,
           origin: supplierLabel === 'Athena' ? 'distribuicao' : 'representacao',

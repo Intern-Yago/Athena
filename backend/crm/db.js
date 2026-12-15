@@ -114,6 +114,9 @@ async function initCrmSchema() {
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS closed_at TIMESTAMP WITH TIME ZONE;
       -- O que o cliente quer comprar (card ligado às vendas do cliente; a venda vinculada fica em source_order_id)
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS desired_product TEXT;
+      -- Modalidade da oportunidade no funil Vendas (único): distribuição (Athena) ou representação (EAATA, MAHOVI, Lapek)
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS sale_mode VARCHAR(20);
+      ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS supplier VARCHAR(40);
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS omie_order_code BIGINT;
       ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS kommo_talk_id BIGINT;
 

@@ -124,7 +124,9 @@ export default function LeadModal({
     customer_id: null,
     equipment_id: null,
     desired_product: '',
-    source_order_id: ''
+    source_order_id: '',
+    sale_mode: '',
+    supplier: ''
   });
 
   const [searchingDoc, setSearchingDoc] = useState(false);
@@ -194,7 +196,9 @@ export default function LeadModal({
         customer_id: lead.customer_id || null,
         equipment_id: lead.equipment_id || null,
         desired_product: lead.desired_product || '',
-        source_order_id: lead.source_order_id || ''
+        source_order_id: lead.source_order_id || '',
+        sale_mode: lead.sale_mode || '',
+        supplier: lead.supplier || ''
       });
       setLookupSource(lead.customer_id ? { source: 'base_central', label: 'Cliente Vinculado à Base' } : null);
       setLookupMessage(null);
@@ -216,7 +220,9 @@ export default function LeadModal({
         customer_id: null,
         equipment_id: null,
         desired_product: '',
-        source_order_id: ''
+        source_order_id: '',
+        sale_mode: '',
+        supplier: ''
       });
       setLinkedCustomerInfo(null);
       setLookupSource(null);
@@ -282,10 +288,12 @@ export default function LeadModal({
         headers: getAuthHeaders()
       });
       const data = await res.json();
-      if (data.success && data.data) {
-        const list = data.data.customers || [];
+      // A API devolve { success, customers, totalPages } (sem "data"); aceita os dois formatos.
+      const payload = data?.data && Array.isArray(data.data.customers) ? data.data : data;
+      if (data.success && Array.isArray(payload?.customers)) {
+        const list = payload.customers;
         setCustomerSearchResults(prev => append ? [...prev, ...list] : list);
-        setHasMoreCustomers(page < (data.data.totalPages || 1));
+        setHasMoreCustomers(page < (payload.totalPages || 1));
         setCustomerSearchPage(page);
       }
     } catch (e) {
@@ -357,8 +365,9 @@ export default function LeadModal({
           headers: getAuthHeaders()
         });
         const data = await res.json();
-        if (data.success && data.data?.customers?.length > 0) {
-          const match = data.data.customers[0];
+        const found = data?.customers || data?.data?.customers || [];
+        if (data.success && found.length > 0) {
+          const match = found[0];
           setMatchedCustomerSuggestion(match);
         } else {
           setMatchedCustomerSuggestion(null);
@@ -372,9 +381,15 @@ export default function LeadModal({
   if (!isOpen) return null;
 
   // Consulta cadastral inteligente (Omie -> Ploomes -> Receita Federal)
-  const handleLookup = async (docValue) => {
+  const handleLookup = async (docValue, fromButton = false) => {
     const raw = docValue || form.document;
     const cleanDoc = String(raw || '').replace(/\D/g, '');
+    // Digitou um nome no campo de CNPJ e clicou em Buscar: procura na Base de Clientes pelo nome
+    if (fromButton && /[a-zA-ZÀ-ÿ]/.test(String(raw || ''))) {
+      setCustomerSearchQuery(String(raw).trim());
+      setShowCustomerSearchModal(true);
+      return;
+    }
     if (cleanDoc.length !== 11 && cleanDoc.length !== 14) return;
 
     setSearchingDoc(true);
@@ -393,6 +408,7 @@ export default function LeadModal({
           company: data.company || prev.company,
           name: prev.name ? prev.name : (data.name || data.company),
           phone: data.phone || prev.phone,
+          phone2: prev.phone2 || data.phone2 || '',
           email: data.email || prev.email,
           address: data.address || prev.address,
           ra_df: data.ra_df || prev.ra_df
@@ -602,7 +618,7 @@ export default function LeadModal({
                 />
                 <button
                   type="button"
-                  onClick={() => handleLookup()}
+                  onClick={() => handleLookup(undefined, true)}
                   disabled={searchingDoc}
                   title="Buscar dados deste CNPJ/CPF"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-500 cursor-pointer"
@@ -613,7 +629,7 @@ export default function LeadModal({
 
               <button
                 type="button"
-                onClick={() => handleLookup()}
+                onClick={() => handleLookup(undefined, true)}
                 disabled={searchingDoc}
                 className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 border border-slate-700 cursor-pointer transition active:scale-95 shrink-0"
               >
@@ -851,6 +867,44 @@ export default function LeadModal({
               />
             </div>
           </div>
+
+          {/* Modalidade (funil Vendas único): distribuição ou representação, com o fornecedor */}
+          {['fun_comercial_dist', 'fun_comercial_rep', 'crm2-comercial'].includes(String(lead?.funnel_id || funnelId)) && (
+            <div>
+              <span className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Modalidade da venda</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div role="radiogroup" aria-label="Modalidade da venda" className={`inline-flex rounded-xl border p-0.5 ${isDark ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'}`}>
+                  {[['distribuicao', 'Distribuição'], ['representacao', 'Representação']].map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.sale_mode === val}
+                      onClick={() => setForm({ ...form, sale_mode: form.sale_mode === val ? '' : val, supplier: val === 'distribuicao' ? 'Athena' : (form.supplier && form.supplier !== 'Athena' ? form.supplier : 'EAATA') })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${form.sale_mode === val
+                        ? (val === 'distribuicao' ? 'bg-amber-500 text-slate-950' : 'bg-sky-500 text-slate-950')
+                        : (isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900')}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {form.sale_mode === 'representacao' && (
+                  <select
+                    aria-label="Fornecedor da representação"
+                    value={form.supplier || 'EAATA'}
+                    onChange={(e) => setForm({ ...form, supplier: e.target.value })}
+                    className={`rounded-xl px-3 py-2 text-xs border focus:outline-none ${isDark ? 'bg-slate-950 border-slate-800 text-white focus:border-sky-400' : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-sky-500'}`}
+                  >
+                    <option value="EAATA">EAATA</option>
+                    <option value="MAHOVI">MAHOVI</option>
+                    <option value="Lapek">Lapek</option>
+                  </select>
+                )}
+                {!form.sale_mode && <span className="text-[11px] text-slate-500">Escolha para o funil e os indicadores separarem as vendas.</span>}
+              </div>
+            </div>
+          )}
 
           {/* Valor Previsto (Opcional), Etapa e Prioridade */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

@@ -545,6 +545,21 @@ async function listLeads({ funnelId, stageId, search = '', ra = '' } = {}) {
   return list.sort((a, b) => (a.order || 0) - (b.order || 0));
 }
 
+const REP_SUPPLIERS = ['EAATA', 'MAHOVI', 'Lapek'];
+/** Modalidade do card: fornecedor de representação ⇒ representação; Athena ⇒ distribuição. */
+function normalizeSaleMode(mode, supplier) {
+  let sup = String(supplier || '').trim();
+  const known = [...REP_SUPPLIERS, 'Athena'].find((s) => s.toLowerCase() === sup.toLowerCase());
+  sup = known || (sup ? sup.slice(0, 40) : '');
+  let m = String(mode || '').trim().toLowerCase();
+  if (!['distribuicao', 'representacao'].includes(m)) m = '';
+  if (!m && sup) m = sup === 'Athena' ? 'distribuicao' : 'representacao';
+  if (m === 'distribuicao' && !sup) sup = 'Athena';
+  if (m === 'distribuicao' && sup !== 'Athena') sup = 'Athena';
+  if (m === 'representacao' && sup === 'Athena') sup = '';
+  return { sale_mode: m || null, supplier: sup || null };
+}
+
 async function createLead(payload) {
   const funnelId = payload.funnelId || payload.funnel_id;
   const stageId = payload.stageId || payload.stage_id;
@@ -563,6 +578,7 @@ async function createLead(payload) {
   const assigned_to = payload.assigned_to || '';
   const source = payload.source || 'manual';
   const desired_product = String(payload.desired_product || '').trim() || null;
+  const { sale_mode, supplier } = normalizeSaleMode(payload.sale_mode, payload.supplier);
   const source_order_id = payload.source_order_id || null;
   let customer_id = payload.customer_id || null;
   let equipment_id = payload.equipment_id || null;
@@ -672,14 +688,16 @@ async function createLead(payload) {
     const res = await crmPool.query(`
       INSERT INTO crm_leads (
         id, funnel_id, stage_id, customer_id, equipment_id, document, name, phone, phone2, email, company, address,
-        ra_df, estimated_value, negotiated_price, priority, notes, assigned_to, source, desired_product, source_order_id
+        ra_df, estimated_value, negotiated_price, priority, notes, assigned_to, source, desired_product, source_order_id,
+        sale_mode, supplier
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
       RETURNING *
     `, [
       id, funnelId, targetStage, customer_id, equipment_id, document.trim(), name.trim(), phone.trim(), phone2.trim(), email.trim(),
       company.trim(), address.trim(), ra_df.trim(), parseFloat(estimated_value) || 0, negotiated_price,
-      priority, notes.trim(), assigned_to.trim(), source, desired_product, source_order_id
+      priority, notes.trim(), assigned_to.trim(), source, desired_product, source_order_id,
+      sale_mode, supplier
     ]);
     return res.rows[0];
   }
@@ -987,8 +1005,12 @@ async function updateLead(id, data) {
       'name', 'phone', 'phone2', 'email', 'company', 'address', 'ra_df',
       'estimated_value', 'negotiated_price', 'priority', 'status', 'notes',
       'assigned_to', 'document', 'stage_id', 'funnel_id', 'customer_id', 'equipment_id',
-      'desired_product', 'source_order_id'
+      'desired_product', 'source_order_id', 'sale_mode', 'supplier'
     ];
+    if (data.sale_mode !== undefined || data.supplier !== undefined) {
+      const norm = normalizeSaleMode(data.sale_mode, data.supplier);
+      data = { ...data, sale_mode: norm.sale_mode, supplier: norm.supplier };
+    }
 
     for (const key of allowed) {
       if (data[key] !== undefined) {
@@ -2004,6 +2026,7 @@ async function saveCustomerEquipmentOption({ category, model }) {
 }
 
 module.exports = {
+  normalizeSaleMode,
   listFunnels,
   createFunnel,
   updateFunnel,
