@@ -184,6 +184,27 @@ export default function TeamManagementView({ onOpenCreateModal }) {
     loadRolePermissions();
   }, []);
 
+  // Quem tem exceção individual vale mais que o padrão do cargo: tira as exceções e a pessoa volta a seguir o padrão
+  const [clearingUser, setClearingUser] = useState(null);
+  const handleClearExceptions = async (member) => {
+    setClearingUser(member.id);
+    try {
+      const res = await fetch(`${API_BASE_URL}/crm/team/${member.id}`, {
+        method: 'PUT',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ permissions: {} }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) throw new Error(data.error || `Erro ${res.status}`);
+      setTeam((prev) => prev.map((u) => (u.id === member.id ? { ...u, permissions: {} } : u)));
+      setFeedback({ text: `${member.name} agora segue o padrão do cargo.`, type: 'success' });
+    } catch (err) {
+      setFeedback({ text: err.message || 'Erro ao tirar as exceções.', type: 'error' });
+    }
+    setTimeout(() => setFeedback({ text: '', type: '' }), 3500);
+    setClearingUser(null);
+  };
+
   const loadTeam = async () => {
     setLoading(true);
     try {
@@ -509,6 +530,8 @@ export default function TeamManagementView({ onOpenCreateModal }) {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {CONFIGURABLE_ROLES.map((r) => {
                 const perms = rolePerms[r.id] || {};
+                const withExceptions = team.filter((u) => String(u.role || '').toLowerCase() === r.id
+                  && u.permissions && Object.values(u.permissions).some((v) => typeof v === 'boolean'));
                 return (
                   <div
                     key={r.id}
@@ -530,6 +553,26 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                         {savingRole === r.id ? 'Salvando...' : 'Salvar Padrão'}
                       </button>
                     </div>
+                    {withExceptions.length > 0 && (
+                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-1.5 text-[11px]">
+                        <p className="text-amber-500 font-bold">
+                          Exceção individual vale mais que este padrão. Para estas pessoas, o que você mudar aqui não muda nada:
+                        </p>
+                        {withExceptions.map((u) => (
+                          <div key={u.id} className="flex items-center justify-between gap-2">
+                            <span className={isDark ? 'text-slate-200' : 'text-slate-800'}>{u.name}</span>
+                            <button
+                              type="button"
+                              disabled={clearingUser === u.id}
+                              onClick={() => handleClearExceptions(u)}
+                              className="px-2 py-1 rounded-lg border border-amber-500/50 text-amber-500 font-bold cursor-pointer hover:bg-amber-500/10 disabled:opacity-50"
+                            >
+                              {clearingUser === u.id ? 'Salvando...' : 'Seguir o padrão'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="space-y-2 pt-1">
                       {PERMISSION_ITEMS.map((item) => (
                         <label key={item.key} className="flex items-center justify-between gap-2 text-xs cursor-pointer">
