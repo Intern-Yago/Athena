@@ -182,6 +182,7 @@
     { "source": "/api/:match*", "destination": "https://athena-backend-hu1m.onrender.com/api/:match*" },
     { "source": "/facebook-catalog.xml", "destination": "https://pub-fd5d45a1dd144e14aa81b6a686385df9.r2.dev/facebook-catalog.xml" },
     { "source": "/facebook-catalog.csv", "destination": "https://pub-fd5d45a1dd144e14aa81b6a686385df9.r2.dev/facebook-catalog.csv" },
+    { "source": "/quimicos-df/?", "destination": "/quimicos-df.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

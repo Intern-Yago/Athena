@@ -1,0 +1,16 @@
+/* CSS só da LP /quimicos-df (entrada quimicos-df.html). O Tailwind gera apenas as classes
+   usadas nestes arquivos, em vez do CSS do site inteiro. */
+@import "tailwindcss" source(none);
+@source "./pages/QuimicosLpPage.jsx";
+@source "./components/CookieConsentBanner.jsx";
+@source "../quimicos-df.html";
+
+@layer base {
+  html, body {
+    background-color: #020617;
+    color: #0f172a;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+}

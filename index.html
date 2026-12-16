@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
   <head>
+    <meta charset="UTF-8" />
+    <!-- athena:tracking-head:start (reaproveitado por quimicos-df.html na build; ver vite.config.js) -->
     <!-- Filtro Automático de Tráfego Interno e IPs Bloqueados (Exclui Staff/Admin e IPs como 189.6.7.14 do GA4, Meta Pixel, TikTok & Clarity) -->
     <script>
             window.__ATHENA_IGNORED_IPS__ = ['189.6.7.14', '2804:14c:65b9:'];
@@ -108,6 +110,15 @@
         } catch (_) {}
       })();
     </script>
+    <!-- LP /quimicos-df: pré-carrega a fonte do título só nessa rota -->
+    <script>
+      if (/^\/quimicos-df\/?$/.test(window.location.pathname)) {
+        var __lpFont = document.createElement('link');
+        __lpFont.rel = 'preload'; __lpFont.as = 'font'; __lpFont.type = 'font/woff2'; __lpFont.crossOrigin = 'anonymous';
+        __lpFont.href = '/fonts/archivo-display-latin.woff2';
+        document.head.appendChild(__lpFont);
+      }
+    </script>
     <!-- Google Tag Manager & Google Ads Global Site Tag (AW-18529036413) -->
     <script>
       if (!window.__ATHENA_IS_STAFF__()) {
@@ -144,7 +155,7 @@
         var __search = (window.location && window.location.search) || '';
         var __path = (window.location && window.location.pathname) || '/';
         var __isPaidOrLp = /[?&](gclid|gbraid|wbraid|gad_source|fbclid|utm_source)=/i.test(__search) ||
-          /^\/(distribuidora(-df|-equipamentos-automotivos-brasilia-df)?|assistencia-tecnica|obrigado|catalogo)(\/|$)/i.test(__path);
+          /^\/(distribuidora(-df|-equipamentos-automotivos-brasilia-df)?|assistencia-tecnica|quimicos-df|obrigado|catalogo)(\/|$)/i.test(__path);
 
         if (__isPaidOrLp) {
           window.__ATHENA_LOAD_GTAG__();
@@ -158,7 +169,7 @@
       }
     </script>
     <!-- End Google Tag Manager & Google Ads -->
-    <meta charset="UTF-8" />
+    <!-- athena:tracking-head:end -->
     <meta name="referrer" content="no-referrer-when-downgrade" />
     <link rel="icon" type="image/jpeg" href="/athena-consultoria-logo-df.jpg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -373,6 +384,7 @@
 
     <!-- Cloudflare Turnstile CAPTCHA (Explicit Render) -->
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <!-- athena:tracking-deferred:start -->
     <!-- Deferred Marketing & Analytics Scripts (Protected by Staff Filter & Deferred for 90+ Lighthouse Performance) -->
     <script type="text/javascript">
       function __initDeferredTrackingScripts() {
@@ -419,8 +431,10 @@
         window.addEventListener('load', function() { setTimeout(__initDeferredTrackingScripts, 2000); });
       }
     </script>
+    <!-- athena:tracking-deferred:end -->
   </head>
   <body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-amber-500 selection:text-white">
+    <!-- athena:tracking-body:start -->
     <!-- Google Tag Manager (noscript) -->
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-K63VC8QP"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -429,6 +443,7 @@
       <img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2181846082544846&ev=PageView&noscript=1" />
       <img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2198770257418355&ev=PageView&noscript=1" />
     </noscript>
+    <!-- athena:tracking-body:end -->
     <div id="root">
       <div id="seo-static-fallback" style="display:none;" aria-hidden="true">
       <header>

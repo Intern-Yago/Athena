@@ -9,7 +9,7 @@ function applyClarityConsent(isGranted) {
   }
 }
 
-export default function CookieConsentBanner({ onNavigate, isLp = false }) {
+export default function CookieConsentBanner({ onNavigate, isLp = false, compact = false }) {
   const [isVisible, setIsVisible] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   
@@ -91,8 +91,32 @@ export default function CookieConsentBanner({ onNavigate, isLp = false }) {
 
   return (
     <>
+      {/* 1a. Barra compacta (LP de Google Ads): uma linha baixa que não cobre o botão principal no celular */}
+      {compact && isVisible && !isModalOpen && (
+        <div className="fixed bottom-0 inset-x-0 sm:bottom-3 sm:left-6 sm:right-auto sm:max-w-md z-50">
+          <div className="flex items-center gap-2 px-3 py-2 sm:rounded-2xl bg-slate-900/95 border-t sm:border border-slate-700 text-slate-200 shadow-2xl">
+            <p className="flex-1 text-[11px] leading-snug">
+              Usamos cookies para melhorar sua visita.{' '}
+              <button onClick={() => setIsModalOpen(true)} className="text-amber-400 underline cursor-pointer">Preferências</button>
+            </p>
+            <button
+              onClick={handleAcceptNecessary}
+              className="py-2 px-2.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 font-bold text-[11px] cursor-pointer shrink-0"
+            >
+              Essenciais
+            </button>
+            <button
+              onClick={handleAcceptAll}
+              className="py-2 px-3 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-[11px] cursor-pointer shrink-0"
+            >
+              Aceitar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. Floating Banner */}
-      {isVisible && !isModalOpen && (
+      {!compact && isVisible && !isModalOpen && (
         <div className="fixed bottom-3 left-3 right-3 sm:left-6 sm:right-auto sm:max-w-xl z-50 animate-in fade-in slide-in-from-bottom-5 duration-300">
           <div className="p-5 rounded-3xl bg-slate-900/95 border border-slate-700/80 shadow-2xl backdrop-blur-md text-slate-200 space-y-4">
             

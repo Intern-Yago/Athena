@@ -82,7 +82,15 @@ async function generateSitemap() {
       { path: '/blog', changefreq: 'daily', priority: '0.8' },
       { path: '/termos-de-uso', changefreq: 'monthly', priority: '0.5' },
       { path: '/politica-de-privacidade', changefreq: 'monthly', priority: '0.5' },
-      { path: '/politica-de-cookies', changefreq: 'monthly', priority: '0.5' }
+      { path: '/politica-de-cookies', changefreq: 'monthly', priority: '0.5' },
+      // LP de Google Ads dos químicos SGT (página própria: quimicos-df.html)
+      {
+        path: '/quimicos-df',
+        changefreq: 'weekly',
+        priority: '0.8',
+        image: '/lp-quimicos/og-quimicos-df.jpg',
+        imageTitle: 'Químicos automotivos SGT à pronta-entrega no DF'
+      }
     ];
 
     for (const p of institutionalPages) {
@@ -91,6 +99,12 @@ async function generateSitemap() {
       xml += `    <lastmod>${today}</lastmod>\n`;
       xml += `    <changefreq>${p.changefreq}</changefreq>\n`;
       xml += `    <priority>${p.priority}</priority>\n`;
+      if (p.image) {
+        xml += `    <image:image>\n`;
+        xml += `      <image:loc>${BASE_URL}${p.image}</image:loc>\n`;
+        xml += `      <image:title>${escapeXml(p.imageTitle)}</image:title>\n`;
+        xml += `    </image:image>\n`;
+      }
       xml += `  </url>\n`;
     }
 
@@ -163,7 +177,7 @@ async function generateSitemap() {
     }
 
     console.log(`Sucesso! Sitemap gerado com:`);
-    console.log(`   - 5 paginas institucionais e legais (incluindo /blog)`);
+    console.log(`   - ${institutionalPages.length} paginas institucionais, legais e LPs (incluindo /blog e /quimicos-df)`);
     console.log(`   - ${categories.length} categorias`);
     console.log(`   - ${brands.length} marcas`);
     console.log(`   - ${products.length} produtos publicados com imagens`);

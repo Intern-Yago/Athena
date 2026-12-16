@@ -621,8 +621,8 @@ Para evitar criar categorias infinitas para cada detalhe técnico, a página de 
   - Implementado enriquecimento automático em `src/utils/metaPixel.js` (`descricao`, `diretorio`, `secao`, `pagina_anterior`, `url_completa`) + `<meta name="referrer" content="no-referrer-when-downgrade" />` em `index.html`.
 - [x] **Sincronização Dual Meta Pixel (`2181846082544846` e `2198770257418355`) + Ponte Direta GA4 (`G-8LBCQ5SBNR`):**
   - Todos os eventos padrão e personalizados disparam simultaneamente nos 2 conjuntos de dados da Meta e direto para o GA4.
-- [ ] **Configurar Tag de Conversão e Remarketing do Google Ads (`AW-XXXXXXXXXX`):**
-  - Quando finalizar a criação da conta/faturamento no Google Ads, copiar o ID de Conversão (`AW-...`) e o Rótulo de Conversão de "Pedir Cotação" e inserir em `src/utils/metaPixel.js` + GTM (`GTM-K63VC8QP`).
+- [x] **Configurar Tag de Conversão e Remarketing do Google Ads (`AW-18529036413`):**
+  - Conversão "Pedir Cotação" ativa: `send_to` `AW-18529036413/etVPCIqb4b4dEP3QqoNF` em `src/utils/metaPixel.js` (`trackGoogleAdsConversion`, disparada pelo evento `Contact` de todo clique no WhatsApp, com 2 s de proteção contra duplicidade). `gtag.js` carrega na hora em tráfego pago e nas LPs; GTM `GTM-K63VC8QP` logo depois.
 - [ ] **Gerar e Inserir Token da Meta CAPI (`META_CAPI_ACCESS_TOKEN`) no Render:**
   - Confirmar conta de desenvolvedor em `https://developers.facebook.com/apps/`, gerar o token no Gerenciador de Eventos para os conjuntos de dados `2181846082544846` e `2198770257418355`, e salvar nas variáveis de ambiente do Render.
 - [x] **Integrar TikTok Pixel (`DBCEG2JC77UASCMGEM1G`):**
@@ -854,3 +854,26 @@ Baseado nas skills `frontend-design` / `brand-guidelines` e inspeção de `crm/s
    - Em formulários e modais (`LeadModal.jsx`, `FunnelModal.jsx`), adotar estados de loading explícitos nos botões de salvar e validação inline por campo (sem `alert` ou falha silenciosa).
 4. **Higiene de Segurança / Config:**
    - Adicionar `crm/.env` ao `.gitignore` caso ainda não esteja ignorado e padronizar `VITE_API_URL` entre o site principal e o CRM.
+
+---
+
+## 🧪 15. [PUBLICADO 16/12/2026] LP de Google Ads dos Químicos SGT (`/quimicos-df`)
+
+### 📌 O que é
+Página de anúncio para donos de lava-jato, estética e oficina no DF (foco em CNPJ; consumidor final é aceito). Objetivo: clique no WhatsApp (61) 98348-5671, que conta como conversão do Google Ads. Produtos: SGT-Wash, SGT-Mol, SGT-Duon, SGT-Jet Black, SGT-Motor, SGT-Flash, Veneto ÚNICO, SGT-Ceramiq, SGT-Hybrid Wax, SGT-Glaze, SGT-Back To Black, mais o Kit Lava-Jato (soma dos preços, sem desconto).
+
+### 🧱 Como foi construída
+- **Página própria e leve:** `quimicos-df.html` + `src/lp-quimicos-main.jsx`. Não carrega o app do catálogo (sem chamadas de categorias/banners/marcas, sem Turnstile, sem Google Fonts). A Vercel serve `/quimicos-df` direto desse HTML (`vercel.json`).
+- **HTML já renderizado na build:** `scripts/prerender-quimicos-lp.mjs` roda depois do `vite build` (`npm run build`). Se falhar, só avisa e a página renderiza no navegador.
+- **Tags iguais às do site:** o plugin `athenaQuimicosLp` (`vite.config.js`) copia do `index.html` os blocos marcados `athena:tracking-*` (GTM, Google Ads, GA4, Meta x2, TikTok, Clarity, filtro de equipe). Mudou uma tag no `index.html`, a LP acompanha.
+- **Dados num lugar só:** `src/pages/quimicosLpData.js` (preços, tamanhos, textos, FAQ). A página e o JSON-LD (loja, página, breadcrumb, 11 produtos com oferta, FAQ) saem desse arquivo. **Mudou preço no catálogo, atualize aqui.**
+- **Visual:** direção "rótulo técnico do galão" (Archivo larga recortada em `public/fonts/archivo-display-latin.woff2`, 29 KB), fotos recortadas em `public/lp-quimicos/`, imagem de compartilhamento `og-quimicos-df.jpg`. Contexto de produto em `PRODUCT.md`.
+- **Lighthouse celular (local, sem as tags de terceiros):** desempenho 25 ➔ 79–84; acessibilidade, boas práticas e SEO 100.
+
+### 📝 Pendências
+- [ ] Rendimento em litros por galão (é cálculo nosso, a SGT não imprime): mostrar ou não? Aguardando o Yago.
+- [ ] Diluições 1:10 e 1:40 do SGT-Mol: não legíveis no rótulo. Mostrar só com a ficha técnica da SGT.
+- [ ] Conferir no painel da Vercel que `NODE_ENV` **não** está como `development` (o `.env` local tem; se a Vercel tiver, o site inteiro sai com o React de desenvolvimento).
+- [ ] Validar a URL publicada no Teste de Pesquisa Aprimorada do Google e no PageSpeed (no ar a nota cai um pouco por causa das tags de terceiros).
+- [ ] Depois de algumas semanas de anúncio: testar A/B a versão com seções claras vs. tudo escuro, olhando a taxa de cliques no WhatsApp.
+

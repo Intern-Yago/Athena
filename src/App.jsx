@@ -23,6 +23,7 @@ const BlogPostPage = lazyWithRetry(() => import('./pages/BlogPostPage'));
 const FaqPage = lazyWithRetry(() => import('./pages/FaqPage'));
 const InstitutionalLpPage = lazyWithRetry(() => import('./pages/InstitutionalLpPage'));
 const MaintenanceLpPage = lazyWithRetry(() => import('./pages/MaintenanceLpPage'));
+const QuimicosLpPage = lazyWithRetry(() => import('./pages/QuimicosLpPage'));
 
 import Footer from './components/Footer';
 import Toast from './components/Toast';
@@ -931,8 +932,10 @@ export default function App() {
           return lastRes;
         };
 
+        // LP de Google Ads (/quimicos-df) não usa o catálogo: não baixa o /products no celular
+        const isLightLp = window.location.pathname.replace(/\/+$/, '') === '/quimicos-df';
         const [prodRes, catRes, brandRes, deptRes, synRes] = await Promise.all([
-          (isCatalogCurrent && !isStaffToken) ? Promise.resolve(null) : fetchWithSilentRetry(productsUrl, {
+          ((isCatalogCurrent || isLightLp) && !isStaffToken) ? Promise.resolve(null) : fetchWithSilentRetry(productsUrl, {
             headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
           }),
           fetchWithSilentRetry(`${currentBaseUrl}/categories`),
@@ -1874,6 +1877,10 @@ export default function App() {
       return <MaintenanceLpPage onNavigate={navigateTo} />;
     }
 
+    if (currentRoute === 'quimicos-df') {
+      return <QuimicosLpPage />;
+    }
+
     if (currentRoute === 'admin') {
       // Guard admin route: if not logged in, redirect to login page!
       if (!currentUser) {
@@ -2000,7 +2007,11 @@ export default function App() {
     currentRoute === 'conserto-elevadores' ||
     currentRoute === 'conserto-equipamentos';
 
+  // LP de químicos (Google Ads): tem seus próprios botões de WhatsApp com rastreamento
+  const isQuimicosLp = currentRoute === 'quimicos-df';
+
   const isInstitutionalLp = 
+    isQuimicosLp ||
     currentRoute === 'distribuidora-equipamentos-automotivos-brasilia-df' ||
     currentRoute === 'distribuidora-df' ||
     currentRoute === 'distribuidora' ||
@@ -2056,6 +2067,7 @@ export default function App() {
           </main>
 
           {/* Floating WhatsApp Action Button (Desktop Only) */}
+          {!isQuimicosLp && (
           <a
             href={floatingWhatsappHref}
             target="_blank"
@@ -2068,6 +2080,7 @@ export default function App() {
               {floatingWhatsappDisplay}
             </span>
           </a>
+          )}
 
           {/* Comparison Floating Action Bar */}
           <ComparisonFloatingBar
@@ -2149,7 +2162,7 @@ export default function App() {
           )}
 
           {/* Cookie & LGPD Consent Floating Banner */}
-          <CookieConsentBanner onNavigate={navigateTo} isLp={isInstitutionalLp} />
+          <CookieConsentBanner onNavigate={navigateTo} isLp={isInstitutionalLp} compact={isQuimicosLp} />
 
           {/* Pop-up Promocional da Loja (Modal de Entrada) */}
           {(!currentRoute || currentRoute === 'catalog' || currentRoute === 'catalogo' || currentRoute === 'inicio' || currentRoute === 'home') && (
