@@ -174,7 +174,7 @@ export default function ProductModal({
 
               {/* Description */}
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Descrição do Equipamento</h4>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">{(product.categoryId === 'cat_quimicos_estetica' || category?.slug === 'quimicos-e-estetica-automotiva') ? 'Descrição do Produto' : 'Descrição do Equipamento'}</h4>
                 <div className="text-xs text-slate-600 leading-relaxed max-h-48 overflow-y-auto">
                   <FormattedDescription 
                     text={product.description} 

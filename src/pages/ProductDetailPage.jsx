@@ -427,6 +427,9 @@ export default function ProductDetailPage({
   const brand = (product ? (brands || []).find((b) => b.id === product.brandId) : null) || (
     product?.brandName ? { id: product.brandId, name: product.brandName, slug: product.brandSlug } : null
   );
+  // Químicos e itens de estética não são "equipamento": a página usa textos de produto para eles
+  const isQuimico = product?.categoryId === 'cat_quimicos_estetica' || category?.slug === 'quimicos-e-estetica-automotiva';
+  const showWarrantyMonths = Boolean(product?.warrantyMonths) && !isQuimico;
 
   // Controle inteligente de exibição do botão "Opções de parcelamento e pagamento":
   // Prioridade: override do produto (se definido) -> regra da marca -> padrão true
@@ -1176,10 +1179,10 @@ export default function ProductDetailPage({
                 <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0" />
                 <div className="text-[11px]">
                   <span className="font-bold text-slate-900 block">
-                    {product?.warrantyMonths ? 'Garantia de Fábrica' : 'Garantia Athena'}
+                    {showWarrantyMonths ? 'Garantia de Fábrica' : 'Garantia Athena'}
                   </span>
                   <span className="text-slate-500">
-                    {product?.warrantyMonths ? `${product.warrantyMonths} meses formal` : 'Produto Homologado'}
+                    {showWarrantyMonths ? `${product.warrantyMonths} meses formal` : (isQuimico ? 'Produto Original' : 'Produto Homologado')}
                   </span>
                 </div>
               </div>
@@ -1214,7 +1217,7 @@ export default function ProductDetailPage({
 
             {/* Clean Description on Normal White Background */}
             <div className="space-y-1.5 lg:pt-2 lg:border-t lg:border-slate-100">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Descrição do Equipamento</h3>
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{isQuimico ? 'Descrição do Produto' : 'Descrição do Equipamento'}</h3>
               <div className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                 <FormattedDescription 
                   text={product.description} 
@@ -1635,7 +1638,7 @@ export default function ProductDetailPage({
                         Vídeo Demonstrativo ({videoInfo.platform})
                       </h4>
                       <p className="text-[11px] text-slate-500">
-                        Demonstração de funcionamento e orientações de uso deste equipamento.
+                        {isQuimico ? 'Demonstração e orientações de uso deste produto.' : 'Demonstração de funcionamento e orientações de uso deste equipamento.'}
                       </p>
                     </div>
                     {videoInfo.originalUrl && (
@@ -1779,10 +1782,10 @@ export default function ProductDetailPage({
                             </div>
                             <div>
                               <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white">
-                                Dimensões Reais do Equipamento
+                                {isQuimico ? 'Dimensões da Embalagem' : 'Dimensões Reais do Equipamento'}
                               </h4>
                               <p className="text-[10px] sm:text-[11px] text-slate-400">
-                                Medidas físicas para planejamento do espaço e layout da oficina
+                                {isQuimico ? 'Medidas da embalagem para transporte e armazenamento' : 'Medidas físicas para planejamento do espaço e layout da oficina'}
                               </p>
                             </div>
                           </div>
