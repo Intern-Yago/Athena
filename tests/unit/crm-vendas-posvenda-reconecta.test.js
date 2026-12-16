@@ -74,3 +74,13 @@ test('Reconecta: cliente que aparece no Vendas vai para Reconectado com a nota e
   await boards.syncPlanoDiretorBoards({ customerId: 'c_rc' });
   assert.equal(((await lead('lead_rc_c_rc')).notes.match(/Voltou a comprar/g) || []).length, 1, 'nota uma vez só');
 });
+
+test('card do Omie com o último pedido do cliente vinculado por engano: abre o próprio pós-venda (caso Stone)', async () => {
+  await db.query(`INSERT INTO crm_orders (id, customer_id, origin, net_amount, order_date, status, dedup_key, external_id)
+                  VALUES ('ord_207', 'c_st', 'distribuicao', 397.36, CURRENT_DATE, 'valido', 'omie:207207', '207')`);
+  await db.query(`INSERT INTO crm_leads (id, funnel_id, stage_id, customer_id, name, omie_order_code, source_order_id, closed_at)
+                  VALUES ('lead_omie_199', 'fun_comercial_dist', 'stg_dist_4', 'c_st', 'Stone e Mota', 199, 'ord_207', NOW())`);
+  await boards.syncPlanoDiretorBoards({ customerId: 'c_st' });
+  assert.equal((await lead('lead_omie_199')).post_sale_lead_id, 'lead_pv_lead_lead_omie_199');
+});
+

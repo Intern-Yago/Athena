@@ -231,10 +231,11 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
   // Sem pedido faturado ainda, o card espera em "Nova venda"; quando o pedido entra, o mesmo card segue a régua.
   const { rows: won } = await crmPool.query(`
     SELECT v.id, v.customer_id, v.name, v.phone, v.estimated_value, v.notes, v.omie_order_code,
-           COALESCE(
-             (SELECT o.id FROM crm_orders o WHERE o.id = v.source_order_id AND o.status IN ('valido', 'confirmado', 'devolvido_parcial')),
-             (SELECT o.id FROM crm_orders o WHERE v.omie_order_code IS NOT NULL AND o.dedup_key = 'omie:' || v.omie_order_code::text LIMIT 1)
-           ) AS order_id
+           -- Card do Omie: só o pedido dele (o vínculo manual pode ter pego o último pedido do cliente, de outra venda)
+           CASE WHEN v.omie_order_code IS NOT NULL
+                THEN (SELECT o.id FROM crm_orders o WHERE o.dedup_key = 'omie:' || v.omie_order_code::text LIMIT 1)
+                ELSE (SELECT o.id FROM crm_orders o WHERE o.id = v.source_order_id AND o.status IN ('valido', 'confirmado', 'devolvido_parcial'))
+           END AS order_id
       FROM crm_leads v JOIN crm_stages s ON s.id = v.stage_id
      WHERE v.funnel_id IN ('fun_comercial_dist', 'fun_comercial_rep') AND s.is_won
        AND v.post_sale_lead_id IS NULL AND v.customer_id IS NOT NULL
