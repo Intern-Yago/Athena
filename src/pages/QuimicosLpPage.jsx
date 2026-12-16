@@ -473,7 +473,7 @@ export default function QuimicosLpPage() {
           id="segmentos"
           ref={segmentNavRef}
           aria-label="Ir direto para o seu segmento"
-          className="md:hidden scroll-mt-14 sm:scroll-mt-16 border-b border-white/10 bg-[var(--jug)]"
+          className="md:hidden scroll-mt-[34vh] border-b border-white/10 bg-[var(--jug)]"
         >
           <div className="max-w-6xl mx-auto px-4 py-4">
             <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">Ir direto para:</p>
