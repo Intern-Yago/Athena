@@ -3,8 +3,9 @@
  *
  * Omie (pedidos de venda ainda não faturados, a cada rodada da sincronização):
  *   - Orçamento (etapa 00)                          → card em "Orçamento Enviado"
- *   - Pedido de venda / separar / faturar (10–50)   → card em "Negociação" (fechado, falta faturar)
- *   - Faturado, entrega, transporte (60–80)         → o card que já existe vai para "Venda Fechada"
+ *   - Pedido de venda / separar / faturar (10–50)   → "Venda Fechada" (pedido existe = venda ganha; faturar é
+ *     etapa do Omie, não da negociação. Mudança do Yago em 16/12/2026, caso Stone: entregue e ainda sem nota)
+ *   - Faturado, entrega, transporte (60–80)         → "Venda Fechada"
  *   - Cancelado                                     → o card que já existe vai para "Perdido"
  *   Pedido já faturado sem card não vira card: o histórico fica no Pós-vendas, não aqui.
  *
@@ -47,6 +48,7 @@ async function ensureSchema() {
     ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS omie_order_code BIGINT;
     ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS kommo_talk_id BIGINT;
     ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS desired_product TEXT;
+    ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS omie_pending_bill BOOLEAN DEFAULT FALSE;
   `);
   schemaReady = true;
 }
@@ -63,7 +65,7 @@ const appendNote = (notes, txt) => `${notes ? `${notes}\n\n---\n\n` : ''}[${stam
 function vendasStageForOmie({ etapa, cancelado }) {
   if (cancelado) return STAGE.perdido;
   if (String(etapa) === '00') return STAGE.orcamento;
-  if (PENDING_BILL_STAGES.has(String(etapa))) return STAGE.negociacao;
+  if (PENDING_BILL_STAGES.has(String(etapa))) return STAGE.fechada;
   if (WON_STAGES.has(String(etapa))) return STAGE.fechada;
   return null;
 }
@@ -71,6 +73,12 @@ function vendasStageForOmie({ etapa, cancelado }) {
 async function stageRank() {
   const { rows } = await crmPool.query(`SELECT id, "order", is_won, is_lost FROM crm_stages WHERE funnel_id = $1`, [VENDAS_FUNNEL]);
   return Object.fromEntries(rows.map((r) => [r.id, r]));
+}
+
+/** Marca se o pedido do card ainda falta faturar (o card segue sendo acompanhado até faturar ou cancelar). */
+async function setPendingBill(leadId, etapa, cancelado = false) {
+  const pending = !cancelado && PENDING_BILL_STAGES.has(String(etapa));
+  await crmPool.query('UPDATE crm_leads SET omie_pending_bill = $2 WHERE id = $1', [leadId, pending]).catch(() => {});
 }
 
 /** Card aberto (nem ganho nem perdido) do cliente no Vendas. */
@@ -87,7 +95,9 @@ async function advanceCard(card, target, ranks, note, extra = {}) {
   const cur = ranks[card.stage_id];
   const tgt = ranks[target];
   if (!tgt || card.stage_id === target) return false;
-  if (cur?.is_won || cur?.is_lost) return false;
+  if (cur?.is_lost) return false;
+  // Venda fechada só muda se o pedido for cancelado no Omie (ganho → perdido)
+  if (cur?.is_won && !tgt.is_lost) return false;
   if (!tgt.is_lost && cur && Number(cur.order) >= Number(tgt.order)) return false;
   await crmPool.query(
     `UPDATE crm_leads SET stage_id = $2, notes = $3, updated_at = NOW(),
@@ -144,6 +154,7 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
       const existing = (await crmPool.query(`SELECT * FROM crm_leads WHERE omie_order_code = $1 LIMIT 1`, [code])).rows[0];
       const numero = String(p.cabecalho?.numero_pedido || code);
       if (existing) {
+        await setPendingBill(existing.id, p.cabecalho?.etapa);
         const label = target === STAGE.perdido ? 'cancelado' : target === STAGE.orcamento ? 'orçamento' : target === STAGE.negociacao ? 'virou pedido de venda' : 'faturado';
         if (target && await advanceCard(existing, target, ranks, `Pedido nº ${numero} no Omie: ${label}.`,
           { lostReason: target === STAGE.perdido ? 'Pedido cancelado no Omie' : null })) {
@@ -155,7 +166,8 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
       const customerId = await resolveCustomer(p.cabecalho?.codigo_cliente);
       if (!customerId) continue;
       const products = orderProducts(p);
-      const what = target === STAGE.orcamento ? 'Orçamento' : 'Pedido de venda (aguardando faturar)';
+      const pendingBill = PENDING_BILL_STAGES.has(String(p.cabecalho?.etapa));
+      const what = target === STAGE.orcamento ? 'Orçamento' : pendingBill ? 'Pedido de venda (venda fechada, aguardando faturar)' : 'Pedido de venda';
       const open = await openCardFor(customerId, ranks);
       if (open) {
         // cliente já está no funil: o mesmo card recebe o pedido
@@ -163,6 +175,7 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
           `UPDATE crm_leads SET omie_order_code = $2, estimated_value = CASE WHEN COALESCE(estimated_value, 0) = 0 THEN $3 ELSE estimated_value END,
                   desired_product = COALESCE(NULLIF(desired_product, ''), $4), updated_at = NOW() WHERE id = $1`,
           [open.id, code, value, products || null]);
+        await setPendingBill(open.id, p.cabecalho?.etapa);
         await advanceCard({ ...open, omie_order_code: code }, target, ranks, `${what} nº ${numero} no Omie: ${money(value)}${products ? ` (${products})` : ''}.`, { omieCode: code });
         r.linked++;
         continue;
@@ -177,6 +190,7 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
           cust.phone || '', cust.email || '', cust.cnpj || cust.cpf || '', cust.address || '', value, products || null,
           appendNote('', `${what} nº ${numero} criado no Omie: ${money(value)}${products ? ` (${products})` : ''}.`), code, target === STAGE.fechada,
           omieDate(p.infoCadastro?.dInc)]);
+      await setPendingBill(`lead_omie_${code}`, p.cabecalho?.etapa);
       r.created++;
     } catch (e) {
       r.errors++;
@@ -186,7 +200,8 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
   // Cards de pedidos que saíram das etapas abertas: faturados viram venda fechada, cancelados viram perda
   const pending = (await crmPool.query(
     `SELECT l.* FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
-      WHERE l.funnel_id = $1 AND l.omie_order_code IS NOT NULL AND NOT s.is_won AND NOT s.is_lost`, [VENDAS_FUNNEL])).rows
+      WHERE l.funnel_id = $1 AND l.omie_order_code IS NOT NULL AND NOT s.is_lost
+        AND (NOT s.is_won OR l.omie_pending_bill IS TRUE)`, [VENDAS_FUNNEL])).rows
     .filter((l) => !seen.has(Number(l.omie_order_code)));
   for (const card of pending.slice(0, 30)) {
     try {
@@ -195,6 +210,7 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
       if (!p?.cabecalho) continue;
       const target = vendasStageForOmie({ etapa: p.cabecalho.etapa, cancelado: isYes(p.infoCadastro?.cancelado) });
       const numero = String(p.cabecalho.numero_pedido || card.omie_order_code);
+      await setPendingBill(card.id, p.cabecalho.etapa, isYes(p.infoCadastro?.cancelado));
       if (target && target !== STAGE.orcamento && await advanceCard(card, target, ranks,
         `Pedido nº ${numero} no Omie: ${target === STAGE.perdido ? 'cancelado' : target === STAGE.negociacao ? 'virou pedido de venda' : 'faturado'}.`,
         { lostReason: target === STAGE.perdido ? 'Pedido cancelado no Omie' : null })) {

@@ -55,13 +55,13 @@ const card = async (code) => (await db.query('SELECT * FROM crm_leads WHERE omie
 test('etapa do Vendas para cada etapa do Omie', () => {
   const f = vendas.vendasStageForOmie;
   assert.equal(f({ etapa: '00' }), 'stg_dist_2');
-  assert.equal(f({ etapa: '20' }), 'stg_dist_3');
+  assert.equal(f({ etapa: '20' }), 'stg_dist_4', 'pedido sem faturar já é venda fechada');
   assert.equal(f({ etapa: '60' }), 'stg_dist_4');
   assert.equal(f({ etapa: '70' }), 'stg_dist_4');
   assert.equal(f({ etapa: '00', cancelado: true }), 'stg_dist_5');
 });
 
-test('Omie: orçamento vira card, pedido em aberto vai para Negociação, orçamento sem valor não entra', async () => {
+test('Omie: orçamento vira card, pedido ainda sem faturar já é Venda Fechada, orçamento sem valor não entra', async () => {
   const omie = fakeOmie({ '00': [pedido(9001, '00', 101, 5000, { dInc: '15/10/2026' }), pedido(9009, '00', 103, 0)], '20': [pedido(9002, '20', 102, 1200)] });
   const r = await vendas.syncOmieToVendas({ omie, resolveCustomer });
   assert.equal(r.created, 2);
@@ -71,7 +71,9 @@ test('Omie: orçamento vira card, pedido em aberto vai para Negociação, orçam
   assert.equal(Number(a.estimated_value), 5000);
   assert.equal(a.desired_product, 'Elevador 4t');
   assert.equal(new Date(a.created_at).toISOString().slice(0, 10), '2026-10-15', 'card nasce na data do orçamento');
-  assert.equal((await card(9002)).stage_id, 'stg_dist_3');
+  const b = await card(9002);
+  assert.equal(b.stage_id, 'stg_dist_4', 'pedido existe = venda ganha (caso Stone: entregue e sem nota)');
+  assert.equal(b.omie_pending_bill, true, 'segue acompanhado até faturar');
   assert.equal(await card(9009), undefined);
   const again = await vendas.syncOmieToVendas({ omie, resolveCustomer });
   assert.equal(again.created, 0, 'rodar de novo não duplica');

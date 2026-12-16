@@ -207,6 +207,13 @@ test('régua: 30, 60, 90 e 180 dias vão para a gestora; os demais passos, para 
   await customer('cli_g1', 'Oficina Régua');
   await order('ord_g1', 'cli_g1', day(-30), 3000);
   await db.query("UPDATE crm_orders SET delivery_date = $2 WHERE id = $1", ['ord_g1', day(-25)]);
+  // Régua uma etapa por vez (16/12/2026): a de 30 dias só nasce depois da 24h e da de 3 dias fechadas
+  const fechar = (code, when) => db.query(
+    "UPDATE crm_tasks SET status = 'concluida', completed_at = $2 WHERE order_id = 'ord_g1' AND task_type = $1", [code, when]);
+  await ops.generateReguaTasks();
+  await fechar('regua_24h', day(-29));
+  await ops.generateReguaTasks();
+  await fechar('regua_3d', day(-27));
   await ops.generateReguaTasks();
   const { rows } = await db.query("SELECT task_type, assigned_to FROM crm_tasks WHERE order_id = 'ord_g1'");
   const by = Object.fromEntries(rows.map((r) => [r.task_type, r.assigned_to]));

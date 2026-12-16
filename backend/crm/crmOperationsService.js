@@ -378,19 +378,22 @@ const DEFAULT_TEMPLATES = [
 ];
 
 // 12 passos oficiais da Régua Pós-Compra (Plano Diretor — Seção 06)
+// Uma etapa por vez (pedido do Yago, 16/12/2026): cada passo da mesma cadeia (venda ou entrega) só nasce depois
+// que o anterior do mesmo pedido foi fechado. Vence `gap` dias depois do fechamento do anterior, nunca antes da
+// data contada da âncora (venda/entrega), e aparece na fila 1 dia antes de vencer.
 const REGUA_MILESTONES = [
-  { days: 1,   code: 'regua_24h',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '24h Pós-Compra (Agradecimento)' },
-  { days: 3,   code: 'regua_3d',         anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '3 dias (Acompanhar Entrega)' },
-  { days: 1,   code: 'regua_instalacao', anchor: 'instalacao', isOffer: false, onlyIfInstallation: true,  label: 'Pós-Instalação (+1d)' },
-  { days: 7,   code: 'regua_entrega7',   anchor: 'entrega',    isOffer: false, onlyIfInstallation: false, label: '7 dias pós-entrega (Satisfação)' },
-  { days: 15,  code: 'regua_entrega15',  anchor: 'entrega',    isOffer: false, onlyIfInstallation: false, label: '15 dias pós-entrega (Avaliação/Indicação)' },
-  { days: 30,  code: 'regua_30d',        anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '30 dias (Complemento)' },
-  { days: 45,  code: 'regua_45d',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '45 dias (Mapear Necessidades)' },
-  { days: 60,  code: 'regua_60d',        anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '60 dias (Oportunidade / Preventiva)' },
-  { days: 90,  code: 'regua_90d',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '90 dias (Relacionamento / Visita)' },
-  { days: 120, code: 'regua_120d',       anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '120 dias (Reativação)' },
-  { days: 180, code: 'regua_180d',       anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, label: '180 dias (Planejamento)' },
-  { days: 365, code: 'regua_365d',       anchor: 'venda',      isOffer: false, onlyIfInstallation: false, label: '365 dias (Aniversário)' },
+  { days: 1,   code: 'regua_24h',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, chain: 'venda', gap: null, label: '24h Pós-Compra (Agradecimento)' },
+  { days: 3,   code: 'regua_3d',         anchor: 'venda',      isOffer: false, onlyIfInstallation: false, chain: 'venda', gap: 3, label: '3 dias (Acompanhar Entrega)' },
+  { days: 1,   code: 'regua_instalacao', anchor: 'instalacao', isOffer: false, onlyIfInstallation: true,  chain: null, gap: null, label: 'Pós-Instalação (+1d)' },
+  { days: 7,   code: 'regua_entrega7',   anchor: 'entrega',    isOffer: false, onlyIfInstallation: false, chain: 'entrega', gap: null, label: '7 dias pós-entrega (Satisfação)' },
+  { days: 15,  code: 'regua_entrega15',  anchor: 'entrega',    isOffer: false, onlyIfInstallation: false, chain: 'entrega', gap: 8, label: '15 dias pós-entrega (Avaliação/Indicação)' },
+  { days: 30,  code: 'regua_30d',        anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, chain: 'venda', gap: 27, label: '30 dias (Complemento)' },
+  { days: 45,  code: 'regua_45d',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, chain: 'venda', gap: 15, label: '45 dias (Mapear Necessidades)' },
+  { days: 60,  code: 'regua_60d',        anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, chain: 'venda', gap: 15, label: '60 dias (Oportunidade / Preventiva)' },
+  { days: 90,  code: 'regua_90d',        anchor: 'venda',      isOffer: false, onlyIfInstallation: false, chain: 'venda', gap: 30, label: '90 dias (Relacionamento / Visita)' },
+  { days: 120, code: 'regua_120d',       anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, chain: 'venda', gap: 30, label: '120 dias (Reativação)' },
+  { days: 180, code: 'regua_180d',       anchor: 'venda',      isOffer: true,  onlyIfInstallation: false, chain: 'venda', gap: 60, label: '180 dias (Planejamento)' },
+  { days: 365, code: 'regua_365d',       anchor: 'venda',      isOffer: false, onlyIfInstallation: false, chain: 'venda', gap: 185, label: '365 dias (Aniversário)' },
 ];
 
 // Vendas importadas da planilha entram na régua só nos contatos comerciais de 30 a 90 dias contados da venda,
@@ -406,6 +409,21 @@ function importedReguaAllows(milestone, due, now = new Date()) {
 
 // Plano Diretor, seção 06: 30, 60, 90 e 180 dias são da gestora/comercial; os demais passos, da Nathalia
 const GESTORA_REGUA_CODES = new Set(['regua_30d', 'regua_60d', 'regua_90d', 'regua_180d']);
+
+const REGUA_SHOW_DAYS_BEFORE = 1;
+function spDate(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  return d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+}
+// Última etapa já criada da mesma cadeia antes de `m` (etapa pulada, ex. oferta para cliente restrito, não trava a fila)
+function reguaPreviousInChain(m, existing) {
+  const idx = REGUA_MILESTONES.findIndex((x) => x.code === m.code);
+  for (let i = idx - 1; i >= 0; i--) {
+    const p = REGUA_MILESTONES[i];
+    if (p.chain === m.chain && existing.has(p.code)) return existing.get(p.code);
+  }
+  return null;
+}
 
 const OPERATIONAL_REGUA_CODES = new Set(['regua_24h', 'regua_3d', 'regua_instalacao', 'regua_entrega7', 'regua_entrega15']);
 
@@ -882,7 +900,9 @@ async function generateReguaTasks() {
   const now = new Date();
   const reguaGestora = await resolveCommercialOwner();
   const minWindow = new Date(now.getTime() - 30 * 86400000);
-  const maxWindow = new Date(now.getTime() + 7 * 86400000);
+  // A tarefa aparece 1 dia antes de vencer (antes: até 7 dias antes, e todas as etapas de uma vez)
+  const maxWindow = new Date(now.getTime() + REGUA_SHOW_DAYS_BEFORE * 86400000);
+  const OPEN = new Set(['pendente', 'em_andamento', 'aguardando_resposta', 'reagendada']);
 
   let created = 0;
   for (const row of ordersRes.rows) {
@@ -929,7 +949,16 @@ async function generateReguaTasks() {
     }
 
     // 3. Gera os 12 passos respeitando cada âncora (venda / entrega / instalacao) e consolidação anti-spam (15 dias)
+    const existingRes = await crmPool.query(
+      `SELECT task_type, status, completed_at, updated_at, due_date FROM crm_tasks
+       WHERE order_id = $1 AND task_category = 'regua' AND task_type LIKE 'regua_%'`,
+      [row.order_id]
+    );
+    const existing = new Map(existingRes.rows.map((t) => [t.task_type, t]));
+    const waitingChains = new Set(); // cadeia com etapa ainda por vir: as seguintes esperam
     for (const m of REGUA_MILESTONES) {
+      if (existing.has(m.code)) continue;
+      if (m.chain && waitingChains.has(m.chain)) continue;
       if (m.isOffer && row.contact_preference === 'restrito') continue;
       let anchor = null;
       if (m.anchor === 'venda') anchor = orderBase;
@@ -937,8 +966,19 @@ async function generateReguaTasks() {
       else if (m.anchor === 'instalacao') anchor = installBase;
       if (!anchor || Number.isNaN(anchor.getTime())) continue;
 
-      const due = new Date(anchor.getTime() + m.days * 86400000);
-      if (due < minWindow || due > maxWindow) continue;
+      let due = new Date(anchor.getTime() + m.days * 86400000);
+      if (m.chain) {
+        const prev = reguaPreviousInChain(m, existing);
+        if (prev) {
+          if (OPEN.has(prev.status)) { waitingChains.add(m.chain); continue; } // etapa anterior ainda aberta: espera
+          const closedAt = prev.completed_at || prev.updated_at || prev.due_date;
+          const afterPrev = new Date(`${spDate(closedAt)}T12:00:00Z`);
+          afterPrev.setUTCDate(afterPrev.getUTCDate() + (m.gap || 0));
+          if (afterPrev > due) due = afterPrev;
+        }
+      }
+      if (due > maxWindow) { if (m.chain) waitingChains.add(m.chain); continue; }
+      if (due < minWindow) continue;
       if (row.imported && !importedReguaAllows(m, due, now)) continue;
 
       const dueStr = due.toISOString().slice(0, 10);
@@ -979,6 +1019,7 @@ async function generateReguaTasks() {
         ]
       );
       if (res.rowCount > 0) created++;
+      if (m.chain) { existing.set(m.code, { status: 'pendente' }); waitingChains.add(m.chain); }
     }
   }
   return { created, scannedOrders: ordersRes.rows.length };

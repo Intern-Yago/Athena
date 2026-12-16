@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 const AuthContext = createContext();
 
@@ -52,6 +52,13 @@ export function AuthProvider({ children }) {
     }
     setLoading(false);
   }, [token]);
+
+  // Cargo trocado pelo admin vale sem sair e entrar: o servidor devolve o cargo atual em /crm/my-permissions
+  const syncRole = useCallback((role) => {
+    const r = String(role || '').toLowerCase();
+    if (!r) return;
+    setUser((prev) => (prev && String(prev.role || '').toLowerCase() !== r ? { ...prev, role: r } : prev));
+  }, []);
 
   // Sessão vence (12h) com o CRM aberto: sai na hora em vez de ficar recebendo 401.
   useEffect(() => {
@@ -150,6 +157,7 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={{
       user,
+      syncRole,
       token,
       loading,
       login,

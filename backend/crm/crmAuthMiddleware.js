@@ -121,6 +121,23 @@ function verifyCrmToken(token) {
   }
 }
 
+const accountCache = new Map(); // id -> { at, row }
+const ACCOUNT_CACHE_MS = 30 * 1000;
+async function currentAccount(id) {
+  if (!crmPool || !id) return null;
+  const hit = accountCache.get(id);
+  if (hit && Date.now() - hit.at < ACCOUNT_CACHE_MS) return hit.row;
+  try {
+    const r = await crmPool.query('SELECT role, is_locked FROM users WHERE id = $1', [String(id)]);
+    const row = r.rows[0] || null;
+    accountCache.set(id, { at: Date.now(), row });
+    if (accountCache.size > 500) accountCache.delete(accountCache.keys().next().value);
+    return row;
+  } catch (_) {
+    return null; // sem tabela users (ambiente local): segue com o cargo do token
+  }
+}
+
 async function requireCrmAuth(req, res, next) {
   // Rotas públicas (healthcheck)
   if (req.path === '/health') {
@@ -146,6 +163,14 @@ async function requireCrmAuth(req, res, next) {
       error: 'Sessão do CRM inválida ou expirada. Por favor, autentique-se novamente.'
     });
   }
+
+  // Cargo atual vem do cadastro, não do token: trocar o cargo (ex.: admin → administrativo) vale na hora,
+  // sem a pessoa precisar sair e entrar de novo. Conta bloqueada perde o acesso.
+  const current = await currentAccount(user.id);
+  if (current && current.is_locked) {
+    return res.status(403).json({ success: false, error: 'Conta bloqueada. Fale com o administrador.' });
+  }
+  if (current && current.role) user.role = current.role;
 
   const userRole = String(user.role || '').toLowerCase();
   if (!ALLOWED_CRM_ROLES.has(userRole)) {

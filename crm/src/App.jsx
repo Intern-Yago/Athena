@@ -31,7 +31,7 @@ import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 import { screenAccess } from './utils/screenAccess';
 
 function CRMContent() {
-  const { user, loading: authLoading, API_BASE_URL, getAuthHeaders } = useAuth();
+  const { user, loading: authLoading, API_BASE_URL, getAuthHeaders, syncRole } = useAuth();
   const { isDark } = useTheme();
 
   // Rotas: '/' | '/funil' | '/funil?id=...' | '/radar'
@@ -92,7 +92,10 @@ function CRMContent() {
         }));
       if (nData.success && Array.isArray(nData.data)) setSubNotifications([...crmNotifs, ...nData.data]);
       else setSubNotifications(crmNotifs);
-      if (pData.success && pData.data) setCrmPermissions(pData.data);
+      if (pData.success && pData.data) {
+        setCrmPermissions(pData.data);
+        if (pData.data.role && typeof syncRole === 'function') syncRole(pData.data.role);
+      }
     } catch (_) {}
   }, [user, API_BASE_URL, getAuthHeaders]);
 
