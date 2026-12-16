@@ -8,7 +8,7 @@
     "dev:backend": "node backend/server.js",
     "dev": "npx --yes concurrently -n \"FRONTEND,BACKEND\" -c \"cyan.bold,yellow.bold\" \"npm run dev:frontend\" \"npm run dev:backend\"",
     "start": "npm run dev",
-    "build": "vite build && node scripts/prerender-quimicos-lp.mjs",
+    "build": "NODE_ENV=production vite build && node scripts/prerender-quimicos-lp.mjs",
     "preview": "vite preview",
     "test": "node --test --test-concurrency=1 tests/unit/*.test.js",
     "test:coverage": "node --test --test-concurrency=1 --experimental-test-coverage tests/unit/*.test.js",
