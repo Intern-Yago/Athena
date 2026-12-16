@@ -23,6 +23,7 @@ import {
   Crown,
   ListChecks,
 } from 'lucide-react';
+import { screenAccess } from '../utils/screenAccess';
 
 /**
  * Menu lateral do CRM — uma única definição de itens e de visual para os dois formatos:
@@ -35,25 +36,26 @@ function useNavItems(crmPermissions, taskSummary) {
   const isAdmin = r === 'admin';
   const isTech = r === 'tecnico';
   const isAdminFin = r === 'administrativo' || r === 'financeiro';
-  const canSeeAI = typeof crmPermissions?.canAccessAI === 'boolean' ? crmPermissions.canAccessAI : isAdmin;
+  const can = screenAccess(user, crmPermissions);
+  const canSeeAI = can.ai;
   const canSeeAssinaturas = Boolean(
     (crmPermissions?.canAccessFinancial ?? !isTech) ||
     (crmPermissions?.canAccessTechnical ?? !isAdminFin) ||
     (crmPermissions?.canManageContracts ?? !isTech)
   );
-  const canSeeAgenda = typeof crmPermissions?.canScheduleVisits === 'boolean' ? crmPermissions.canScheduleVisits : !isAdminFin;
+  const canSeeAgenda = can.agenda;
 
   return [
     { route: '/', label: 'Início', icon: Home, show: true },
     { route: '/tarefas', label: 'Central de Tarefas', icon: ListChecks, show: true, badge: taskSummary?.pendentes || 0, critical: (taskSummary?.p0Abertas || 0) > 0 },
-    { route: '/tarefas-equipe', label: 'Tarefas da equipe', icon: ClipboardCheck, show: isAdmin || r === 'gestor' },
+    { route: '/tarefas-equipe', label: 'Tarefas da equipe', icon: ClipboardCheck, show: can.teamTasks },
     { route: '/clientes', label: 'Clientes', icon: Users, show: true },
-    { route: '/produtos', label: 'Produtos e vendas', icon: Package, show: !isTech },
-    { route: '/equipamentos', label: 'Equipamentos e valores', icon: Wrench, show: !isTech },
-    { route: '/funis', label: 'Funis', icon: Layers, show: !isTech, funnels: true },
+    { route: '/produtos', label: 'Produtos e vendas', icon: Package, show: can.products },
+    { route: '/equipamentos', label: 'Equipamentos e valores', icon: Wrench, show: can.equipment },
+    { route: '/funis', label: 'Funis', icon: Layers, show: can.funnels, funnels: true },
     { route: '/assinaturas', label: 'Assinaturas', icon: Crown, show: canSeeAssinaturas },
     { route: '/agenda', label: 'Agenda', icon: Calendar, show: canSeeAgenda },
-    { route: '/radar', label: 'Radar DF', icon: MapPin, show: !isTech },
+    { route: '/radar', label: 'Radar DF', icon: MapPin, show: can.radar },
     { route: '/agentes', label: 'Agentes IA', icon: Bot, show: canSeeAI },
     { route: '/equipe', label: 'Equipe', icon: UserCheck, show: isAdmin },
   ].filter((it) => it.show);

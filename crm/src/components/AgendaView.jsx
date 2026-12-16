@@ -29,6 +29,7 @@ import {
   Loader2,
   Wrench
 } from 'lucide-react';
+import { screenAccess } from '../utils/screenAccess';
 
 function buildGoogleCalendarUrl(apt) {
   if (!apt) return 'https://calendar.google.com';
@@ -127,9 +128,11 @@ function getBirthdaysForDate(date, members) {
 // Data local AAAA-MM-DD (toISOString usa UTC: depois das 21h em Brasília caía no dia seguinte)
 const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export default function AgendaView({ onNavigate }) {
+export default function AgendaView({ onNavigate, crmPermissions = {} }) {
   const { isDark } = useTheme();
   const { user, hasPermission } = useAuth();
+  // Ver a Agenda e agendar visitas são permissões separadas (Equipe → padrão do cargo / exceção)
+  const canSchedule = screenAccess(user, crmPermissions).scheduleVisits;
   const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
   const checkPerm = (key) => (typeof hasPermission === 'function' ? hasPermission(key) : (isAdmin || Boolean(user?.permissions?.[key]) || key === 'agenda'));
   const canUseAgendaSync = checkPerm('agenda');
@@ -465,6 +468,7 @@ export default function AgendaView({ onNavigate }) {
 
   // Abrir modal de criação pré-preenchido com a data/hora clicada (Igual ao Google Agenda)
   const openQuickCreate = (targetDate, targetHour = 10) => {
+    if (!canSchedule) return;
     const dStr = targetDate instanceof Date ? ymdLocal(targetDate) : targetDate;
     const startHourStr = String(targetHour).padStart(2, '0') + ':00';
     const endHourStr = String(Math.min(23, targetHour + 1)).padStart(2, '0') + ':00';
@@ -904,6 +908,7 @@ export default function AgendaView({ onNavigate }) {
           </div>
 
           {/* Botão Novo Agendamento */}
+          {canSchedule && (
           <button
             type="button"
             onClick={() => openQuickCreate(new Date(), 10)}
@@ -912,6 +917,7 @@ export default function AgendaView({ onNavigate }) {
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">Agendar Visita</span>
           </button>
+          )}
         </div>
       </div>
 
@@ -944,7 +950,7 @@ export default function AgendaView({ onNavigate }) {
                       className={`p-2 text-center transition cursor-pointer ${
                         isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-200/50'
                       } ${today ? (isDark ? 'bg-amber-500/10' : 'bg-amber-500/10') : ''}`}
-                      title="Clique para adicionar agendamento neste dia"
+                      title={canSchedule ? 'Clique para adicionar agendamento neste dia' : undefined}
                     >
                       <div className={`text-[10px] uppercase font-extrabold ${
                         isDark ? 'text-slate-400' : 'text-slate-600'
@@ -1034,7 +1040,7 @@ export default function AgendaView({ onNavigate }) {
                           className={`h-14 border-b transition cursor-pointer ${
                             isDark ? 'border-slate-800/60 hover:bg-amber-500/5' : 'border-slate-200 hover:bg-amber-50'
                           }`}
-                          title={`Agendar para as ${String(h).padStart(2, '0')}:00`}
+                          title={canSchedule ? `Agendar para as ${String(h).padStart(2, '0')}:00` : undefined}
                         />
                       ))}
 
@@ -1171,7 +1177,7 @@ export default function AgendaView({ onNavigate }) {
                       ? 'bg-slate-900/60 border-slate-800 hover:border-amber-500/60 hover:bg-slate-800/50' 
                       : 'bg-white border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 shadow-xs'
                   } ${isCurr ? 'ring-2 ring-amber-500 bg-amber-500/5' : ''}`}
-                  title="Clique para adicionar agendamento neste dia"
+                  title={canSchedule ? 'Clique para adicionar agendamento neste dia' : undefined}
                 >
                   <div className="flex items-center justify-between">
                     <span className={`text-xs font-black ${

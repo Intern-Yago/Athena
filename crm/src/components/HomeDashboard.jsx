@@ -6,6 +6,7 @@ import {
   Layers, MapPin, Users, CheckCircle2,
   Calendar, Crown, Bot
 } from 'lucide-react';
+import { screenAccess } from '../utils/screenAccess';
 
 const BRL = (v) =>
   Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
@@ -138,10 +139,10 @@ export default function HomeDashboard({
   const quickModules = [
     { id: 'tarefas', route: '/tarefas', title: 'Central de tarefas', desc: `${ts.pendentes} pendentes`, icon: CheckCircle2, show: true },
     { id: 'clientes', route: '/clientes', title: 'Clientes e oficinas', desc: 'Carteira, curva ABC e compras', icon: Users, show: true },
-    { id: 'funil', route: '/funis', title: 'Funis de vendas', desc: `${funnels.length} funis, ${leads.length} negócios`, icon: Layers, show: !isTech },
+    { id: 'funil', route: '/funis', title: 'Funis de vendas', desc: `${funnels.length} funis, ${leads.length} negócios`, icon: Layers, show: screenAccess({ role: r }, crmPermissions).funnels },
     { id: 'assinaturas', route: '/assinaturas', title: 'Assinaturas', desc: 'Contratos e visitas preventivas', icon: Crown, show: canSeeAssinaturas },
-    { id: 'agenda', route: '/agenda', title: 'Agenda', desc: 'Visitas técnicas e demonstrações', icon: Calendar, show: canSeeAgenda },
-    { id: 'radar', route: '/radar', title: 'Radar DF', desc: 'Prospecção de oficinas no DF', icon: MapPin, show: !isTech },
+    { id: 'agenda', route: '/agenda', title: 'Agenda', desc: 'Visitas técnicas e demonstrações', icon: Calendar, show: screenAccess({ role: r }, crmPermissions).agenda },
+    { id: 'radar', route: '/radar', title: 'Radar DF', desc: 'Prospecção de oficinas no DF', icon: MapPin, show: screenAccess({ role: r }, crmPermissions).radar },
     { id: 'agentes', route: '/agentes', title: 'Agentes IA', desc: 'Análise de atendimento Kommo', icon: Bot, show: canSeeAI },
   ].filter((m) => m.show);
 

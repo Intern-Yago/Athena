@@ -29,6 +29,13 @@ const ALLOWED_CRM_ROLES = new Set([
   'editor'
 ]);
 
+// Permissões que o admin pode ajustar (padrão do cargo e exceção individual)
+const CONFIGURABLE_PERMISSION_KEYS = [
+  'canManageContracts', 'canManagePlans', 'canAccessFinancial', 'canManageFinancial', 'canAccessTechnical',
+  'canScheduleVisits', 'canAccessAI', 'canCreateVouchers',
+  'canViewAgenda', 'canViewFunnels', 'canViewProducts', 'canViewEquipment', 'canViewRadar', 'canViewTeamTasks',
+];
+
 function getSubscriptionPermissions(role, overrides = {}, roleDefaults = null) {
   const r = String(role || '').toLowerCase();
   const isAdmin = r === 'admin' || r === 'staff' || r === 'operacoes';
@@ -45,6 +52,13 @@ function getSubscriptionPermissions(role, overrides = {}, roleDefaults = null) {
     canAccessTechnical: isAdmin || isTech,
     canScheduleVisits: isAdmin || isTech || isCommercial,
     canAccessAI: r === 'admin',
+    // Telas do menu (ver). Agenda: ver é separado de agendar visitas.
+    canViewAgenda: true,
+    canViewFunnels: !isTech,
+    canViewProducts: !isTech,
+    canViewEquipment: !isTech,
+    canViewRadar: !isTech,
+    canViewTeamTasks: r === 'admin' || r === 'gestor',
     // CRM 2.0 (Plano Diretor): central de tarefas, ficha de compras, Reconecta e indicadores.
     canUseCrm2: isAdmin || isAdminFin || isCommercial,
     canManageCrm2Config: r === 'admin',
@@ -229,6 +243,7 @@ module.exports = {
   requireSubscriptionRole,
   requirePermission,
   getSubscriptionPermissions,
+  CONFIGURABLE_PERMISSION_KEYS,
   rateLimitLookup,
   verifyCrmToken
 };

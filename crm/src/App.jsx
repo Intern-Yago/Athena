@@ -28,6 +28,7 @@ import ForceChangePasswordModal from './components/ForceChangePasswordModal';
 import VoucherPage from './components/vouchers/VoucherPage';
 import { cancelAppointmentsForLead, saveOfflineWorkshopStatus } from './utils/workshopsFallback';
 import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
+import { screenAccess } from './utils/screenAccess';
 
 function CRMContent() {
   const { user, loading: authLoading, API_BASE_URL, getAuthHeaders } = useAuth();
@@ -152,21 +153,19 @@ function CRMContent() {
     const isAdmin = r === 'admin';
     const isTech = r === 'tecnico';
     const isAdminFin = r === 'administrativo' || r === 'financeiro';
-    const canSeeAI = typeof crmPermissions?.canAccessAI === 'boolean' ? crmPermissions.canAccessAI : isAdmin;
-    const canSeeAgenda = typeof crmPermissions?.canScheduleVisits === 'boolean' ? crmPermissions.canScheduleVisits : !isAdminFin;
-    const canSeeAssinaturas = Boolean(
-      (crmPermissions?.canAccessFinancial ?? !isTech) ||
-      (crmPermissions?.canAccessTechnical ?? !isAdminFin) ||
-      (crmPermissions?.canManageContracts ?? !isTech)
-    );
+    const can = screenAccess(user, crmPermissions);
+    void isTech; void isAdminFin;
 
     let blocked = false;
-    if (currentPath === '/agentes' && !canSeeAI) blocked = true;
+    if (currentPath === '/agentes' && !can.ai) blocked = true;
     else if (currentPath === '/equipe' && !isAdmin) blocked = true;
-    else if (currentPath === '/tarefas-equipe' && !(isAdmin || r === 'gestor')) blocked = true;
-    else if (currentPath === '/agenda' && !canSeeAgenda) blocked = true;
-    else if (currentPath.startsWith('/assinaturas') && !canSeeAssinaturas) blocked = true;
-    else if (isTech && (currentPath.startsWith('/funil') || currentPath === '/radar')) blocked = true;
+    else if (currentPath === '/tarefas-equipe' && !can.teamTasks) blocked = true;
+    else if (currentPath === '/agenda' && !can.agenda) blocked = true;
+    else if (currentPath.startsWith('/assinaturas') && !can.subscriptions) blocked = true;
+    else if (currentPath.startsWith('/funil') && !can.funnels) blocked = true;
+    else if (currentPath === '/radar' && !can.radar) blocked = true;
+    else if (currentPath.startsWith('/produtos') && !can.products) blocked = true;
+    else if (currentPath.startsWith('/equipamentos') && !can.equipment) blocked = true;
 
     if (blocked) {
       window.history.replaceState({}, '', '/');
@@ -791,7 +790,7 @@ function CRMContent() {
             onNotificationsChanged={loadSubscriptionNotifications}
           />
         ) : currentPath === '/agenda' ? (
-          <AgendaView onNavigate={navigateTo} />
+          <AgendaView onNavigate={navigateTo} crmPermissions={crmPermissions} />
         ) : currentPath === '/tarefas' ? (
           <TasksCenterView />
         ) : currentPath === '/tarefas-equipe' ? (

@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../services/db');
 const crmService = require('./crmService');
 const { lookupCustomerByDoc } = require('./customerLookupService');
-const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, rateLimitLookup } = require('./crmAuthMiddleware');
+const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, CONFIGURABLE_PERMISSION_KEYS, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable, crmPool, recordAuditLog } = require('./db');
 const agentAgencyService = require('./agentAgencyService');
 const crmIntelligenceService = require('./crmIntelligenceService');
@@ -322,7 +322,7 @@ router.put('/role-permissions/:role', requireSubscriptionRole(['admin']), async 
     }
     const rawPerms = req.body?.permissions || {};
     const cleanPerms = {};
-    for (const k of ['canManageContracts', 'canManagePlans', 'canAccessFinancial', 'canManageFinancial', 'canAccessTechnical', 'canScheduleVisits', 'canAccessAI']) {
+    for (const k of CONFIGURABLE_PERMISSION_KEYS) {
       if (typeof rawPerms[k] === 'boolean') cleanPerms[k] = rawPerms[k];
     }
     if (crmPool) {
@@ -925,7 +925,7 @@ router.put('/team/:id', async (req, res) => {
 
     if (permissions && typeof permissions === 'object' && crmPool) {
       const cleanPerms = {};
-      for (const k of ['canManageContracts', 'canManagePlans', 'canAccessFinancial', 'canManageFinancial', 'canAccessTechnical', 'canScheduleVisits', 'canAccessAI']) {
+      for (const k of CONFIGURABLE_PERMISSION_KEYS) {
         if (typeof permissions[k] === 'boolean') cleanPerms[k] = permissions[k];
       }
       await crmPool.query(

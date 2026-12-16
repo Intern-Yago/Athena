@@ -39,12 +39,18 @@ function formatBirthday(dateStr) {
 }
 
 const PERMISSION_ITEMS = [
+  { key: 'canViewAgenda', label: 'Agenda — Ver' },
+  { key: 'canScheduleVisits', label: 'Agenda — Agendar visitas' },
+  { key: 'canViewFunnels', label: 'Funis — Ver' },
+  { key: 'canViewProducts', label: 'Produtos e vendas — Ver' },
+  { key: 'canViewEquipment', label: 'Equipamentos e valores — Ver' },
+  { key: 'canViewRadar', label: 'Radar DF — Ver' },
+  { key: 'canViewTeamTasks', label: 'Tarefas da equipe — Ver' },
+  { key: 'canAccessAI', label: 'Agentes IA — Ver' },
   { key: 'canManageContracts', label: 'Assinaturas — Contratos & Planos' },
   { key: 'canAccessFinancial', label: 'Assinaturas — Ver Financeiro' },
   { key: 'canManageFinancial', label: 'Assinaturas — Cobranças & Baixas' },
   { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
-  { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
-  { key: 'canAccessAI', label: 'Agência de Agentes IA' },
   { key: 'canCreateVouchers', label: 'Vouchers — Gerar & Cancelar' },
 ];
 
@@ -1049,15 +1055,7 @@ export default function TeamManagementView({ onOpenCreateModal }) {
                   Liberações / Bloqueios Individuais (Opcional)
                 </label>
                 <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                  {[
-                    { key: 'canManageContracts', label: 'Assinaturas — Contratos & Planos' },
-                    { key: 'canAccessFinancial', label: 'Assinaturas — Ver Financeiro' },
-                    { key: 'canManageFinancial', label: 'Assinaturas — Cobranças & Baixas' },
-                    { key: 'canAccessTechnical', label: 'Assinaturas — Área Técnica & Laudos' },
-                    { key: 'canScheduleVisits', label: 'Assinaturas — Agendar Visitas' },
-                    { key: 'canAccessAI', label: 'Agência de Agentes IA' },
-                    { key: 'canCreateVouchers', label: 'Vouchers — Gerar & Cancelar' },
-                  ].map((item) => {
+                  {PERMISSION_ITEMS.map((item) => {
                     const val = editPermissions[item.key] === true ? 'allow' : editPermissions[item.key] === false ? 'deny' : 'default';
                     return (
                       <div key={item.key} className="flex items-center justify-between gap-2 text-[11px]">
