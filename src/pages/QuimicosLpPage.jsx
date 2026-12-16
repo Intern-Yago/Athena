@@ -261,6 +261,12 @@ const HERO_LINEUP = [
 ];
 const HERO_MOBILE = ['mol', 'wash', 'jetblack', 'duon', 'ceramiq'];
 
+const SEGMENT_LINKS = [
+  { id: 'lava-jato', label: 'Lava-jato' },
+  { id: 'oficina', label: 'Oficina' },
+  { id: 'estetica', label: 'Estética' }
+];
+
 export default function QuimicosLpPage() {
   const [openFaq, setOpenFaq] = useState(-1);
   const rootRef = useRef(null);
@@ -320,6 +326,17 @@ export default function QuimicosLpPage() {
               <span className="block text-[11px] text-slate-400 truncate">Soluções Automotivas, Brasília</span>
             </div>
           </div>
+          <nav aria-label="Segmentos" className="hidden md:flex items-center gap-1">
+            {SEGMENT_LINKS.map((seg) => (
+              <a
+                key={seg.id}
+                href={`#${seg.id}`}
+                className="px-3.5 py-2 rounded-lg text-sm font-bold text-slate-300 transition-colors hover:text-[var(--label)] hover:bg-white/5"
+              >
+                {seg.label}
+              </a>
+            ))}
+          </nav>
           <WaLink origem="Header" text={GENERIC_MESSAGE} className="py-2 px-3.5 text-sm shrink-0" ariaLabel="Falar no WhatsApp">
             <WhatsAppIcon className="w-4 h-4" />
             <span>WhatsApp</span>
@@ -451,8 +468,26 @@ export default function QuimicosLpPage() {
           </ul>
         </section>
 
+        {/* Atalhos por segmento no celular (não fixos, para não roubar tela ao rolar) */}
+        <nav aria-label="Ir direto para o seu segmento" className="md:hidden border-b border-white/10 bg-[var(--jug)]">
+          <div className="max-w-6xl mx-auto px-4 py-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">Ir direto para:</p>
+            <div className="grid grid-cols-3 gap-2">
+              {SEGMENT_LINKS.map((seg) => (
+                <a
+                  key={seg.id}
+                  href={`#${seg.id}`}
+                  className="min-h-[44px] px-2 rounded-xl border border-white/15 bg-[var(--jug-2)] text-sm font-extrabold text-white flex items-center justify-center text-center transition-colors hover:border-[var(--label)] hover:text-[var(--label)] active:border-[var(--label)] active:text-[var(--label)]"
+                >
+                  {seg.label}
+                </a>
+              ))}
+            </div>
+          </div>
+        </nav>
+
         {/* 3. Para lava-jato (maior destaque) */}
-        <section className="py-12 sm:py-20 bg-slate-100 text-slate-950">
+        <section id="lava-jato" className="scroll-mt-14 sm:scroll-mt-16 py-12 sm:py-20 bg-slate-100 text-slate-950">
           <div className="max-w-6xl mx-auto px-4">
             <SectionTitle light text="Do shampoo ao pretinho: os quatro que o lava-jato mais usa no dia.">
               Para lava-jato
@@ -520,7 +555,7 @@ export default function QuimicosLpPage() {
         <div className="qlp-stripe" aria-hidden="true" />
 
         {/* 5. Para oficina */}
-        <section className="py-12 sm:py-20 bg-[var(--jug-2)]">
+        <section id="oficina" className="scroll-mt-14 sm:scroll-mt-16 py-12 sm:py-20 bg-[var(--jug-2)]">
           <div className="max-w-6xl mx-auto px-4">
             <SectionTitle text="Motor, chassi e peças limpos para a próxima etapa do serviço.">
               Para oficina
@@ -536,7 +571,7 @@ export default function QuimicosLpPage() {
         <div className="qlp-stripe" aria-hidden="true" />
 
         {/* 6. Para estética */}
-        <section className="py-12 sm:py-20 bg-slate-100 text-slate-950">
+        <section id="estetica" className="scroll-mt-14 sm:scroll-mt-16 py-12 sm:py-20 bg-slate-100 text-slate-950">
           <div className="max-w-6xl mx-auto px-4">
             <SectionTitle light text="Polimento, proteção da pintura e acabamento de pneus e plásticos.">
               Para estética automotiva
