@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Star, MapPin, Clock, Truck, Building2, Store, Phone, Plus } from 'lucide-react';
+import { Star, MapPin, Clock, Truck, Building2, Store, Phone, Plus, ArrowUp } from 'lucide-react';
 import { setPageSeo } from '../utils/seoManager';
 import { trackMetaEvent, trackMetaCustom } from '../utils/metaPixel';
 import {
@@ -270,8 +270,8 @@ const SEGMENT_LINKS = [
 export default function QuimicosLpPage() {
   const [openFaq, setOpenFaq] = useState(-1);
   const rootRef = useRef(null);
-  const [showStickyCta, setShowStickyCta] = useState(false);
-  const heroCtaRef = useRef(null);
+  const [showBackToNav, setShowBackToNav] = useState(false);
+  const segmentNavRef = useRef(null);
 
   useEffect(() => {
     setPageSeo({
@@ -303,18 +303,18 @@ export default function QuimicosLpPage() {
       root.classList.add('qlp-js');
     }
 
-    // Barra fixa de WhatsApp no celular só depois que o botão principal sai da tela
-    const el = heroCtaRef.current;
+    // Botão de voltar aos segmentos no celular aparece só depois que a faixa "Ir direto para" sai da tela
+    const el = segmentNavRef.current;
     if (!el || !('IntersectionObserver' in window)) return () => revealIo?.disconnect();
     const io = new IntersectionObserver(([entry]) => {
-      setShowStickyCta(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+      setShowBackToNav(!entry.isIntersecting && entry.boundingClientRect.top < 0);
     });
     io.observe(el);
     return () => { io.disconnect(); revealIo?.disconnect(); };
   }, []);
 
   return (
-    <div ref={rootRef} className="qlp min-h-screen pb-24 md:pb-0">
+    <div ref={rootRef} className="qlp min-h-screen">
 
       {/* Cabeçalho */}
       <header className="sticky top-0 z-40 bg-[var(--jug)]/95 backdrop-blur border-b border-white/10">
@@ -356,7 +356,7 @@ export default function QuimicosLpPage() {
               <p className="mt-4 text-[17px] sm:text-xl text-slate-300 leading-relaxed max-w-xl">
                 Lava autos, desengraxante, limpa pneu e pretinho para lava-jato, estética e oficina. Compra no CNPJ e cotação no WhatsApp.
               </p>
-              <div ref={heroCtaRef} className="mt-6">
+              <div className="mt-6">
                 <WaLink
                   origem="Hero CTA"
                   text="Olá! Vi os químicos SGT no site e quero a tabela de preços para minha empresa."
@@ -469,7 +469,12 @@ export default function QuimicosLpPage() {
         </section>
 
         {/* Atalhos por segmento no celular (não fixos, para não roubar tela ao rolar) */}
-        <nav aria-label="Ir direto para o seu segmento" className="md:hidden border-b border-white/10 bg-[var(--jug)]">
+        <nav
+          id="segmentos"
+          ref={segmentNavRef}
+          aria-label="Ir direto para o seu segmento"
+          className="md:hidden scroll-mt-14 sm:scroll-mt-16 border-b border-white/10 bg-[var(--jug)]"
+        >
           <div className="max-w-6xl mx-auto px-4 py-4">
             <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">Ir direto para:</p>
             <div className="grid grid-cols-3 gap-2">
@@ -557,7 +562,7 @@ export default function QuimicosLpPage() {
         {/* 5. Para oficina */}
         <section id="oficina" className="scroll-mt-14 sm:scroll-mt-16 py-12 sm:py-20 bg-[var(--jug-2)]">
           <div className="max-w-6xl mx-auto px-4">
-            <SectionTitle text="Motor, chassi e peças limpos para a próxima etapa do serviço.">
+            <SectionTitle text="Peças, chassi e motor limpos para a próxima etapa do serviço.">
               Para oficina
             </SectionTitle>
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 [&_article]:bg-[var(--jug)]">
@@ -697,16 +702,16 @@ export default function QuimicosLpPage() {
         </p>
       </footer>
 
-      {/* Barra fixa de WhatsApp no celular (aparece depois do botão principal) */}
-      <div
-        className={`qlp-sticky md:hidden fixed inset-x-0 bottom-0 z-40 p-3 bg-[var(--jug)]/95 backdrop-blur border-t border-white/10 ${showStickyCta ? 'translate-y-0' : 'translate-y-full'}`}
-        aria-hidden={!showStickyCta}
+      {/* Botão flutuante no celular: sobe direto para a faixa de segmentos */}
+      <a
+        href="#segmentos"
+        aria-label="Voltar para os segmentos"
+        tabIndex={showBackToNav ? undefined : -1}
+        aria-hidden={!showBackToNav}
+        className={`qlp-sticky md:hidden fixed bottom-5 right-4 z-40 w-12 h-12 rounded-full bg-[var(--label)] text-[var(--ink)] shadow-lg shadow-black/40 ring-2 ring-[var(--jug)] flex items-center justify-center active:scale-95 ${showBackToNav ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}
       >
-        <WaLink origem="Barra fixa celular" text={GENERIC_MESSAGE} className="w-full py-3.5 text-base" tabIndex={showStickyCta ? undefined : -1}>
-          <WhatsAppIcon className="w-5 h-5" />
-          <span>Pedir cotação no WhatsApp</span>
-        </WaLink>
-      </div>
+        <ArrowUp className="w-6 h-6 stroke-[2.5]" aria-hidden="true" />
+      </a>
 
       {/* Botão flutuante no computador (com rastreamento de conversão) */}
       <div className="hidden md:block fixed bottom-6 right-6 z-40">
