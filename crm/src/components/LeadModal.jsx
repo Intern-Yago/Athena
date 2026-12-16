@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import DesiredProductsInput from './DesiredProductsInput';
 import { 
   X, 
   User, 
@@ -851,21 +852,12 @@ export default function LeadModal({
             <label htmlFor="lead_desired_product" className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
               O que o cliente quer comprar
             </label>
-            <div className="relative">
-              <ShoppingBag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-              <input
-                id="lead_desired_product"
-                type="text"
-                value={form.desired_product}
-                onChange={(e) => setForm({ ...form, desired_product: e.target.value })}
-                placeholder="Ex.: elevador 4 toneladas, scanner, linha de químicos..."
-                className={`w-full rounded-xl pl-9 pr-3 py-2 text-xs border focus:outline-none transition-colors ${
-                  isDark
-                    ? 'bg-slate-950 border-slate-800 text-white placeholder-slate-600 focus:border-amber-400'
-                    : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-amber-500'
-                }`}
-              />
-            </div>
+            <DesiredProductsInput
+              id="lead_desired_product"
+              value={form.desired_product}
+              onChange={(v) => setForm((f) => ({ ...f, desired_product: v }))}
+              isDark={isDark}
+            />
           </div>
 
           {/* Modalidade (funil Vendas único): distribuição ou representação, com o fornecedor */}

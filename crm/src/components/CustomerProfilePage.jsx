@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { crmApiFetch } from '../utils/api';
+import CustomerTimeline from './CustomerTimeline';
 import CustomerInactivityModal from './CustomerInactivityModal';
 import CustomerRelationshipTab from './CustomerRelationshipTab';
 import VouchersPanel from './vouchers/VouchersPanel';
@@ -796,12 +797,13 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
       }`}>
         {[
           { id: 'ficha', label: 'Ficha Cadastral', icon: FileText },
+          { id: 'linha', label: 'Linha do tempo', icon: History },
           { id: 'compras', label: `Compras (${ordersSummary?.totals?.ordersCount || 0})`, icon: ShoppingBag },
           { id: 'posvenda', label: 'Pós-venda & Necessidades', icon: History },
           { id: 'filiais', label: `Filiais & Unidades (${branches.length})`, icon: MapPin },
           { id: 'equipamentos', label: `Equipamentos (${equipments.length})`, icon: Wrench },
           { id: 'familia', label: 'Perfil Pessoal & Família', icon: Heart },
-          { id: 'historico', label: `Histórico & Timeline (${history.length})`, icon: History },
+          { id: 'historico', label: `Anotações & Histórico (${history.length})`, icon: History },
           { id: 'vouchers', label: 'Vouchers', icon: Ticket }
         ].map((tab) => {
           const IconComp = tab.icon;
@@ -1191,6 +1193,8 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
               phone: currentCustomer?.phone || customer?.phone || '',
             }} />
           )}
+
+          {activeTab === 'linha' && <CustomerTimeline customerId={customer.id} isDark={isDark} />}
 
           {activeTab === 'posvenda' && (
             <CustomerRelationshipTab customerId={currentCustomer?.id || customer?.id} isDark={isDark} />

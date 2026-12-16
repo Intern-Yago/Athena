@@ -227,6 +227,28 @@ function CRMContent() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // Card de outro funil (ex.: "Acompanhamento de pós-venda" no card do Vendas): troca de funil e abre o card
+  const pendingOpenLeadRef = React.useRef(null);
+  useEffect(() => {
+    const onOpen = (e) => {
+      const { funnelId, leadId } = e.detail || {};
+      if (!funnelId || !leadId) return;
+      pendingOpenLeadRef.current = leadId;
+      navigateTo(`/funil?id=${funnelId}`);
+    };
+    window.addEventListener('crm:open-lead', onOpen);
+    return () => window.removeEventListener('crm:open-lead', onOpen);
+  });
+  useEffect(() => {
+    const wanted = pendingOpenLeadRef.current;
+    if (!wanted || !leads.length) return;
+    const found = leads.find((l) => l.id === wanted);
+    if (!found) return;
+    pendingOpenLeadRef.current = null;
+    setEditingLead(found);
+    setIsLeadModalOpen(true);
+  }, [leads]);
+
   // Extrai id do funil da URL (ex: /funil?id=fun_123)
   useEffect(() => {
     if (currentPath.startsWith('/funil')) {

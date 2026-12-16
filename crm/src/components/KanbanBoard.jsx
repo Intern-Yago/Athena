@@ -51,6 +51,11 @@ export function KanbanCardSkeleton() {
   );
 }
 
+// Abre um card de outro funil (App escuta o evento, troca de funil e abre o card)
+function openLinkedLead(funnelId, leadId) {
+  window.dispatchEvent(new CustomEvent('crm:open-lead', { detail: { funnelId, leadId } }));
+}
+
 export function KanbanLeadCard({
   lead,
   isDark,
@@ -175,6 +180,32 @@ export function KanbanLeadCard({
           </div>
         );
       })()}
+
+      {/* Ligações entre funis: venda → acompanhamento de pós-venda; Reconecta → cliente voltou a comprar */}
+      {(lead.post_sale_lead_id || lead.linked_sales_lead_id) && (
+        <div className="flex flex-wrap gap-1.5">
+          {lead.post_sale_lead_id && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); openLinkedLead('fun_pos_vendas', lead.post_sale_lead_id); }}
+              className="px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border-emerald-500/30"
+              title="Abrir o card deste cliente no funil Pós-vendas"
+            >
+              Acompanhamento de pós-venda <ArrowRight className="w-2.5 h-2.5" />
+            </button>
+          )}
+          {lead.linked_sales_lead_id && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); openLinkedLead('fun_comercial_dist', lead.linked_sales_lead_id); }}
+              className="px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer bg-violet-500/10 hover:bg-violet-500/20 text-violet-400 border-violet-500/30"
+              title="Abrir o card deste cliente no funil Vendas"
+            >
+              Voltou a comprar · ver no Vendas <ArrowRight className="w-2.5 h-2.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Card Actions Footer: WhatsApp + Google Maps + Ver detalhes */}
       <div className={`pt-2 border-t flex items-center justify-between gap-2 ${

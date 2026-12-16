@@ -76,6 +76,9 @@ function computeReconectaStage(c = {}) {
   if (c.refused) return 'recusa';
   if (c.has_opportunity) return 'oportunidade';
   if (c.need_mapped) return 'necessidade';
+  // Voltou a comprar (apareceu no Vendas ou fez pedido depois de selecionado): Reconectado. O card fica,
+  // e a equipe decide se apaga ou mantém como histórico (pedido do Yago, 16/12/2026).
+  if (c.sales_lead_id || c.bought) return 'reconectado';
   if (c.reconnected) return 'reconectado';
   if (c.paused) return 'sem_resposta';
   if (c.contacted) return 'contato';
@@ -132,6 +135,10 @@ async function ensureBoardFunnels({ force = false } = {}) {
       [q.id, q.funnel_id, pos]
     );
   }
+  // Card de Vendas ganho aponta para o card de acompanhamento no Pós-vendas
+  await crmPool.query('ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS post_sale_lead_id TEXT').catch(() => {});
+  // Card da Reconecta aponta para o card do Vendas quando o cliente voltou a comprar
+  await crmPool.query('ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS linked_sales_lead_id TEXT').catch(() => {});
   ensuredOnce = true;
 }
 
@@ -186,6 +193,9 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
            EXISTS (SELECT 1 FROM crm_interactions i WHERE i.customer_id = o.customer_id AND i.is_issue IS TRUE
                     AND COALESCE(i.issue_status, 'aberta') NOT IN ('resolvida', 'resolvido')) AS has_open_issue,
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.order_id = o.id AND t.task_type = 'regua_24h' AND t.status = 'concluida') AS done_24h,
+           (SELECT v.post_sale_lead_id FROM crm_leads v
+             WHERE v.post_sale_lead_id IS NOT NULL AND v.omie_order_code IS NOT NULL
+               AND o.dedup_key = 'omie:' || v.omie_order_code::text LIMIT 1) AS linked_pv,
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.order_id = o.id AND t.task_type IN ('confirmar_entrega', 'regua_entrega7')
                     AND t.status = 'concluida' AND COALESCE(t.outcome, '') !~* 'n[ãa]o (foi )?entregue|sem entrega') AS delivery_confirmed,
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.order_id = o.id AND t.status = 'concluida'
@@ -195,8 +205,16 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
        AND o.order_date >= ${TODAY} - 365
        AND ($1::text IS NULL OR o.customer_id = $1::text)`, [customerId]);
   for (const o of orders) {
+    // Venda fechada no funil antes de faturar já abriu o card de pós-venda: o mesmo card recebe o pedido
+    const pvId = o.linked_pv || `lead_pv_${o.id}`;
+    if (o.linked_pv) {
+      await crmPool.query(
+        `UPDATE crm_leads SET source_order_id = $2, company = $3, updated_at = NOW() WHERE id = $1 AND source_order_id IS NULL`,
+        [pvId, o.id, `Pedido ${o.external_id || o.id} · ${o.origin === 'representacao' ? 'representação' : 'distribuição'}`]
+      ).catch(() => {});
+    }
     count(await upsertCard({
-      id: `lead_pv_${o.id}`,
+      id: pvId,
       funnelId: 'fun_pos_vendas',
       computedKey: computePostSaleStage(o),
       customerId: o.customer_id,
@@ -207,6 +225,42 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
       orderId: o.id,
       notes: `Venda de ${new Date(o.order_date).toISOString().slice(0, 10).split('-').reverse().join('/')}. Card movido automaticamente pela régua de pós-vendas.`,
     }, existing));
+  }
+
+  // Venda Fechada no Vendas → card de acompanhamento no Pós-vendas na hora (pedido do Yago, 16/12/2026).
+  // Sem pedido faturado ainda, o card espera em "Nova venda"; quando o pedido entra, o mesmo card segue a régua.
+  const { rows: won } = await crmPool.query(`
+    SELECT v.id, v.customer_id, v.name, v.phone, v.estimated_value, v.notes, v.omie_order_code,
+           COALESCE(
+             (SELECT o.id FROM crm_orders o WHERE o.id = v.source_order_id AND o.status IN ('valido', 'confirmado', 'devolvido_parcial')),
+             (SELECT o.id FROM crm_orders o WHERE v.omie_order_code IS NOT NULL AND o.dedup_key = 'omie:' || v.omie_order_code::text LIMIT 1)
+           ) AS order_id
+      FROM crm_leads v JOIN crm_stages s ON s.id = v.stage_id
+     WHERE v.funnel_id IN ('fun_comercial_dist', 'fun_comercial_rep') AND s.is_won
+       AND v.post_sale_lead_id IS NULL AND v.customer_id IS NOT NULL
+       AND COALESCE(v.closed_at, v.updated_at) >= NOW() - INTERVAL '365 days'
+       AND ($1::text IS NULL OR v.customer_id = $1::text)`, [customerId]);
+  for (const v of won) {
+    const pvId = v.order_id ? `lead_pv_${v.order_id}` : `lead_pv_lead_${v.id}`;
+    if (!existing.has(pvId)) {
+      count(await upsertCard({
+        id: pvId,
+        funnelId: 'fun_pos_vendas',
+        computedKey: 'nova',
+        customerId: v.customer_id,
+        name: v.name,
+        phone: v.phone,
+        company: v.order_id ? null : 'Venda fechada · aguardando o pedido faturado no Omie',
+        value: Number(v.estimated_value || 0),
+        orderId: v.order_id || null,
+        notes: 'Acompanhamento de pós-venda aberto quando o card foi para Venda Fechada no Vendas.',
+      }, existing));
+      existing.set(pvId, stageByKey('fun_pos_vendas', 'nova').id);
+    }
+    await crmPool.query(
+      `UPDATE crm_leads SET post_sale_lead_id = $2, notes = $3, updated_at = NOW() WHERE id = $1`,
+      [v.id, pvId, `${v.notes ? `${v.notes}\n\n---\n\n` : ''}[${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} - Pós-venda]\nAcompanhamento de pós-venda aberto no funil Pós-vendas Athena.`]
+    );
   }
 
   // Reconecta: clientes com abordagem da Operação Reconecta; vale o ciclo atual (desde a última seleção)
@@ -226,6 +280,10 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.customer_id = c.id AND t.task_category = 'reconecta' AND t.created_at >= cyc.started
                     AND t.status = 'concluida' AND t.outcome ~* 'respondeu|satisfeito|reconectad') AS reconnected,
            (c.reconecta_paused_until IS NOT NULL AND c.reconecta_paused_until > ${TODAY}) AS paused,
+           (SELECT v.id FROM crm_leads v WHERE v.funnel_id IN ('fun_comercial_dist', 'fun_comercial_rep')
+              AND v.customer_id = c.id AND v.created_at >= cyc.started ORDER BY v.created_at DESC LIMIT 1) AS sales_lead_id,
+           EXISTS (SELECT 1 FROM crm_orders o WHERE o.customer_id = c.id AND o.import_batch_id IS NULL
+                    AND o.status IN ('valido', 'confirmado') AND o.order_date >= cyc.started::date) AS bought,
            EXISTS (SELECT 1 FROM crm_tasks t WHERE t.customer_id = c.id AND t.task_category = 'reconecta' AND t.created_at >= cyc.started
                     AND (t.status = 'aguardando_resposta' OR t.sent_at IS NOT NULL OR t.status = 'concluida')) AS contacted
       FROM cyc JOIN crm_customers c ON c.id = cyc.customer_id`, [customerId]);
@@ -241,6 +299,19 @@ async function syncPlanoDiretorBoards({ customerId = null } = {}) {
       value: Number(c.rfv_v_total || 0),
       notes: 'Cliente da Operação Reconecta. Card movido automaticamente pelas tarefas da Central.',
     }, existing));
+    if (c.sales_lead_id || c.bought) {
+      // Uma nota só, quando o retorno é visto pela primeira vez (ou o card do Vendas muda)
+      await crmPool.query(
+        `UPDATE crm_leads
+            SET linked_sales_lead_id = $2,
+                notes = CONCAT(notes, CASE WHEN COALESCE(notes, '') = '' THEN '' ELSE E'\n\n---\n\n' END,
+                               '[', to_char(NOW() AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY, HH24:MI'), ' - Reconecta]', E'\n',
+                               'Voltou a comprar', CASE WHEN $2::text IS NULL THEN ' (pedido registrado).' ELSE ': card aberto no funil Vendas.' END),
+                updated_at = NOW()
+          WHERE id = $1 AND (linked_sales_lead_id IS DISTINCT FROM $2 OR COALESCE(notes, '') NOT LIKE '%Voltou a comprar%')`,
+        [`lead_rc_${c.id}`, c.sales_lead_id || null]
+      ).catch(() => {});
+    }
   }
   return stats;
 }

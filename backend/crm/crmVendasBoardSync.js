@@ -109,6 +109,8 @@ async function advanceCard(card, target, ranks, note, extra = {}) {
   await crmPool.query(
     `INSERT INTO crm_stage_transitions (lead_id, funnel_id, from_stage_id, to_stage_id, user_id, reason) VALUES ($1,$2,$3,$4,'automacao_vendas',$5)`,
     [card.id, VENDAS_FUNNEL, card.stage_id, target, note.slice(0, 200)]).catch(() => {});
+  // Venda Fechada: abre o acompanhamento no Pós-vendas na hora (sem esperar o job diário)
+  if (tgt.is_won && card.customer_id) require('./crmPlanoDiretorBoards').syncCustomerSoon(card.customer_id);
   return true;
 }
 
@@ -191,6 +193,7 @@ async function syncOmieToVendas({ omie, resolveCustomer, now = new Date() } = {}
           appendNote('', `${what} nº ${numero} criado no Omie: ${money(value)}${products ? ` (${products})` : ''}.`), code, target === STAGE.fechada,
           omieDate(p.infoCadastro?.dInc)]);
       await setPendingBill(`lead_omie_${code}`, p.cabecalho?.etapa);
+      if (target === STAGE.fechada) require('./crmPlanoDiretorBoards').syncCustomerSoon(customerId);
       r.created++;
     } catch (e) {
       r.errors++;

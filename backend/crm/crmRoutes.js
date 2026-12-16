@@ -692,6 +692,12 @@ router.put('/leads/:id/stage', async (req, res) => {
         ).catch(() => {});
       }
 
+      // Venda Fechada no Vendas: abre (ou liga) o acompanhamento no Pós-vendas e marca a volta na Reconecta
+      if (isCommercialFunnel && resolvedCustomerId && (!prev || prev.stage_id !== stageId)) {
+        await require('./crmPlanoDiretorBoards').syncPlanoDiretorBoards({ customerId: resolvedCustomerId })
+          .catch((e) => console.warn('[CRM] pós-venda/Reconecta não sincronizados:', e.message));
+      }
+
       // Follow-up automático 48h ao mover para etapa de Orçamento / Proposta
       if (targetStage && /or[cç]amento|proposta/i.test(targetStage.title || '')) {
         const due48h = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
@@ -1873,6 +1879,16 @@ router.get('/orders', async (req, res) => {
       crmPool.query('SELECT COUNT(*) AS total FROM crm_orders'),
     ]);
     res.json({ success: true, data: rowsRes.rows, total: Number(cntRes.rows[0]?.total || 0), page, limit });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Linha do tempo da ficha: compras, cards de todos os funis, tarefas e anotações
+router.get('/customers/:id/timeline', async (req, res) => {
+  try {
+    const data = await require('./crmCustomerTimeline').getCustomerTimeline(req.params.id);
+    res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
