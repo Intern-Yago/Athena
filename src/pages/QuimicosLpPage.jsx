@@ -8,6 +8,7 @@ import {
   P, KITS, priceOf, KIT_DISCOUNT, IMG_W, imgKey
 } from './quimicosLpData';
 import './quimicosLp.css';
+import { openCookiePreferences } from '../utils/cookieConsent';
 
 // LP de Google Ads: químicos SGT para lava-jato, estética e oficina no DF.
 // Produtos, preços e textos fixos ficam em quimicosLpData.js.
@@ -731,6 +732,8 @@ export default function QuimicosLpPage() {
           <a href="/politica-de-privacidade" className="underline underline-offset-2 hover:text-white">Política de Privacidade</a>
           {' e '}
           <a href="/politica-de-cookies" className="underline underline-offset-2 hover:text-white">Política de Cookies</a>
+          {' · '}
+          <button type="button" onClick={openCookiePreferences} className="underline underline-offset-2 hover:text-white cursor-pointer">Preferências de cookies</button>
         </p>
       </footer>
 

@@ -20,6 +20,7 @@ import {
 import { setPageSeo } from '../utils/seoManager';
 import { trackMetaEvent, trackMetaCustom } from '../utils/metaPixel';
 import { submitLead } from '../utils/leadCapture';
+import { openCookiePreferences } from '../utils/cookieConsent';
 
 // Ícone Oficial Vetorial do WhatsApp
 function WhatsAppIcon({ className = "w-5 h-5" }) {
@@ -644,6 +645,13 @@ export default function InstitutionalLpPage({ onNavigate }) {
         </p>
         <p className="mt-1 text-[11px] text-slate-400">
           Distribuidora parceira Mahovi, EAATA, Stärkx, Sigma Tools, Delta Ferramentas e M3 Treinamentos.
+        </p>
+        <p className="mt-3 text-[11px]">
+          <a href="/politica-de-privacidade" className="underline underline-offset-2 hover:text-slate-800">Política de Privacidade</a>
+          {' · '}
+          <a href="/politica-de-cookies" className="underline underline-offset-2 hover:text-slate-800">Política de Cookies</a>
+          {' · '}
+          <button type="button" onClick={openCookiePreferences} className="underline underline-offset-2 hover:text-slate-800 cursor-pointer">Preferências de cookies</button>
         </p>
       </footer>
 

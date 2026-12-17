@@ -1,7 +1,7 @@
 // Correções de eventos do Meta Pixel (dez/2026):
 // - Search: só o termo final de cada digitação, sem repetir termos;
 // - PageView: o primeiro evento, disparado antes do pixel carregar, fica na fila e sai no navegador
-//   com o mesmo eventID enviado à CAPI.
+//   com o mesmo eventID enviado à CAPI (com aceite de Marketing; ver consentimento-cookies.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSearchTracker } from '../../src/utils/searchTracking.js';
@@ -115,17 +115,22 @@ function fakeBrowser() {
   return { win, capiBodies };
 }
 
+const MARKETING_OK = JSON.stringify({ necessary: true, analytics: true, marketing: true, version: 2 });
+
 test('PageView antes do pixel carregar fica na fila e sai no navegador com o eventID da CAPI', async () => {
   const { win, capiBodies } = fakeBrowser();
+  win.localStorage.setItem('athena_cookie_consent_v2', MARKETING_OK);
   const { trackMetaEvent } = await import(`../../src/utils/metaPixel.js?case=queue`);
 
   trackMetaEvent('PageView', { descricao: 'Home' });
   assert.equal(win.__ATHENA_FBQ_PENDING__.length, 1);
+  assert.equal(capiBodies.length, 0);
 
   // Simula o index.html: carrega o pixel e esvazia a fila
   const fbqCalls = [];
   win.fbq = (...args) => fbqCalls.push(args);
-  win.__ATHENA_FBQ_PENDING__.splice(0).forEach((args) => win.fbq.apply(null, args));
+  win.__ATHENA_MARKETING_LOADED__ = true;
+  win.__ATHENA_FLUSH_MARKETING__();
 
   assert.equal(fbqCalls.length, 1);
   const [method, name, , opts] = fbqCalls[0];
@@ -135,10 +140,12 @@ test('PageView antes do pixel carregar fica na fila e sai no navegador com o eve
   assert.equal(opts.eventID, capiBodies[0].eventId);
 });
 
-test('com o pixel já carregado, o evento vai direto, sem fila', async () => {
+test('com aceite e o pixel já carregado, o evento vai direto, sem fila', async () => {
   const { win } = fakeBrowser();
+  win.localStorage.setItem('athena_cookie_consent_v2', MARKETING_OK);
   const fbqCalls = [];
   win.fbq = (...args) => fbqCalls.push(args);
+  win.__ATHENA_MARKETING_LOADED__ = true;
   const { trackMetaEvent } = await import(`../../src/utils/metaPixel.js?case=direct`);
   trackMetaEvent('ViewContent', { content_name: 'Scanner' });
   assert.equal(fbqCalls.length, 1);

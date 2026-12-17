@@ -1,6 +1,7 @@
 import React from 'react';
 import { PhoneCall, Mail, MapPin, Instagram, ExternalLink, ArrowUp, Youtube } from 'lucide-react';
 import { trackMetaEvent } from '../utils/metaPixel';
+import { openCookiePreferences } from '../utils/cookieConsent';
 
 export default function Footer({ setActiveTab, currentUser }) {
   const scrollToTop = () => {
@@ -244,6 +245,14 @@ export default function Footer({ setActiveTab, currentUser }) {
               className="hover:text-amber-400 transition-colors cursor-pointer"
             >
               Cookies
+            </button>
+            <span className="text-slate-600">•</span>
+            <button
+              type="button"
+              onClick={openCookiePreferences}
+              className="hover:text-amber-400 transition-colors cursor-pointer"
+            >
+              Preferências de cookies
             </button>
           </div>
           

@@ -11,6 +11,7 @@ import {
 import { setPageSeo } from '../utils/seoManager';
 import { trackMetaCustom, trackMetaEvent } from '../utils/metaPixel';
 import { submitLead } from '../utils/leadCapture';
+import { openCookiePreferences } from '../utils/cookieConsent';
 
 const WHATSAPP_TECH_NUMBER = '5561984884099';
 const PHONE_DISPLAY = '(61) 98488-4099';
@@ -889,6 +890,13 @@ export default function MaintenanceLpPage({ onNavigate }) {
               className="text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer"
             >
               Página inicial
+            </button>
+            <button
+              type="button"
+              onClick={openCookiePreferences}
+              className="text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer"
+            >
+              Preferências de cookies
             </button>
           </div>
         </div>

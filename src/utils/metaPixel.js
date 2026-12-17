@@ -20,6 +20,9 @@
  *      e para a camada de dados do Google Tag Manager / GA4 (`window.dataLayer`).
  */
 
+import { hasMarketingConsent, hasRefusedMarketing, CONSENT_CHANGED_EVENT } from './cookieConsent.js';
+import { getClickIds } from './utmTracker.js';
+
 export const META_PIXEL_ID = '2181846082544846';
 export const META_PIXEL_IDS = ['2181846082544846'];
 export const TIKTOK_PIXEL_ID = 'DBCEG2JC77UASCMGEM1G';
@@ -451,7 +454,10 @@ function sendServerCapiEvent(eventName, eventId, params = {}) {
       : 'https://athena-backend-hu1m.onrender.com/api';
 
     const urlParams = new URLSearchParams(window.location?.search || '');
-    const ttclid = urlParams.get('ttclid') || getCookieValue('ttclid') || '';
+    const clickIds = getClickIds();
+    const ttclid = urlParams.get('ttclid') || clickIds.ttclid || getCookieValue('ttclid') || '';
+    // _fbc só existe se o pixel viu o fbclid na URL; numa SPA a pessoa pode já ter mudado de página
+    const fbc = getCookieValue('_fbc') || (clickIds.fbclid ? `fb.1.${clickIds.capturedAt || Date.now()}.${clickIds.fbclid}` : '');
 
     fetch(`${apiBase}/analytics/capi`, {
       method: 'POST',
@@ -464,9 +470,11 @@ function sendServerCapiEvent(eventName, eventId, params = {}) {
         customData: params,
         userData: customerData,
         fbp: getCookieValue('_fbp'),
-        fbc: getCookieValue('_fbc'),
+        fbc,
         ttp: getCookieValue('_ttp'),
-        ttclid
+        ttclid,
+        // O servidor recusa eventos sem esta confirmação (LGPD: marketing só com aceite)
+        consent: { marketing: true }
       })
     }).catch(() => {});
   } catch (_) {}
@@ -479,18 +487,7 @@ function dispatchTikTokEvent(eventName, enriched = {}, eventId = '') {
   if (typeof window === 'undefined' || !window.ttq) return;
 
   try {
-    // Se o cliente real estiver logado, envia Advanced Matching para o TikTok Pixel
-    const rawUser = window.localStorage?.getItem('athena_user');
-    if (rawUser && typeof window.ttq.identify === 'function') {
-      const parsed = JSON.parse(rawUser);
-      if (parsed && (parsed.role === 'cliente' || parsed.role === 'customer')) {
-        window.ttq.identify({
-          ...(parsed.email ? { email: String(parsed.email).trim().toLowerCase() } : {}),
-          ...(parsed.phone ? { phone_number: String(parsed.phone).replace(/\D/g, '') } : {}),
-          ...(parsed.id ? { external_id: String(parsed.id) } : {})
-        });
-      }
-    }
+    // E-mail e telefone de cliente logado vão só pelo servidor (capiRoutes.js), já com hash SHA-256.
 
     if (eventName === 'PageView') {
       if (typeof window.ttq.page === 'function') {
@@ -541,20 +538,61 @@ function dispatchTikTokEvent(eventName, enriched = {}, eventId = '') {
   }
 }
 
+const MARKETING_QUEUE_LIMIT = 50;
+
+function marketingScriptsReady() {
+  return typeof window !== 'undefined' && window.__ATHENA_MARKETING_LOADED__ === true && typeof window.fbq === 'function';
+}
+
+/** Envia um evento já montado para Meta (navegador + CAPI) e TikTok. */
+function sendMarketingEvent({ method, eventName, params, eventId }) {
+  try {
+    window.fbq(method, eventName, params, { eventID: eventId });
+  } catch (err) {
+    console.warn('[Meta Pixel Warning]:', err.message);
+  }
+  dispatchTikTokEvent(eventName, params, eventId);
+  sendServerCapiEvent(eventName, eventId, params);
+}
+
 /**
- * Envia a chamada ao Meta Pixel do navegador. O pixel é carregado com atraso (index.html,
- * bloco athena:tracking-deferred) e o primeiro PageView acontece antes disso: sem esta fila,
- * ele só chegava pela CAPI. A chamada fica guardada em `window.__ATHENA_FBQ_PENDING__` e o
- * index.html a envia logo após o `fbq('init', ...)`, com o mesmo eventID do servidor.
+ * Meta e TikTok só recebem eventos com o aceite de Marketing (cookieConsent.js).
+ * - Sem escolha ainda, ou com aceite mas pixels ainda carregando: o evento espera na fila
+ *   `window.__ATHENA_FBQ_PENDING__` e sai depois, uma vez só, pelo navegador e pela CAPI com o mesmo eventID.
+ * - Se a pessoa recusou: o evento é descartado.
  */
-function callBrowserPixel(args) {
+function dispatchMarketing(record) {
   if (typeof window === 'undefined') return;
-  if (typeof window.fbq === 'function') {
-    window.fbq(...args);
+  if (hasRefusedMarketing()) return;
+  if (hasMarketingConsent() && marketingScriptsReady()) {
+    sendMarketingEvent(record);
     return;
   }
   window.__ATHENA_FBQ_PENDING__ = window.__ATHENA_FBQ_PENDING__ || [];
-  window.__ATHENA_FBQ_PENDING__.push(args);
+  if (window.__ATHENA_FBQ_PENDING__.length < MARKETING_QUEUE_LIMIT) {
+    window.__ATHENA_FBQ_PENDING__.push(record);
+  }
+}
+
+/** Esvazia a fila: envia tudo se houver aceite e os pixels já carregaram; apaga se a pessoa recusou. */
+export function flushMarketingQueue() {
+  if (typeof window === 'undefined') return;
+  if (!hasMarketingConsent()) {
+    if (hasRefusedMarketing()) window.__ATHENA_FBQ_PENDING__ = [];
+    return;
+  }
+  if (!marketingScriptsReady()) return;
+  const pending = Array.isArray(window.__ATHENA_FBQ_PENDING__) ? window.__ATHENA_FBQ_PENDING__ : [];
+  window.__ATHENA_FBQ_PENDING__ = [];
+  pending.forEach(sendMarketingEvent);
+}
+
+if (typeof window !== 'undefined') {
+  // O index.html chama isto logo depois de carregar os pixels
+  window.__ATHENA_FLUSH_MARKETING__ = flushMarketingQueue;
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener(CONSENT_CHANGED_EVENT, flushMarketingQueue);
+  }
 }
 
 /**
@@ -571,18 +609,8 @@ export function trackMetaEvent(eventName, params = {}) {
   const enriched = enrichEventParams(eventName, params);
   const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  try {
-    // Dispara para o Dataset inicializado (2181846082544846)
-    callBrowserPixel(['track', eventName, enriched, { eventID: eventId }]);
-  } catch (err) {
-    console.warn('[Meta Pixel Warning]:', err.message);
-  }
-
-  // Dispara no TikTok Pixel (se inicializado)
-  dispatchTikTokEvent(eventName, enriched, eventId);
-
-  // Envia via Server-Side CAPI com o mesmo eventID (desduplicado)
-  sendServerCapiEvent(eventName, eventId, enriched);
+  // Meta (navegador + CAPI, mesmo eventID) e TikTok: só com aceite de Marketing
+  dispatchMarketing({ method: 'track', eventName, params: enriched, eventId });
 
   // Para PageView, o App.jsx já gerencia o push dedicado de virtual_page_view com path/title
   if (eventName !== 'PageView') {
@@ -615,18 +643,8 @@ export function trackMetaCustom(eventName, params = {}) {
   const enriched = enrichEventParams(eventName, params);
   const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  try {
-    // Dispara para o Dataset inicializado (2181846082544846)
-    callBrowserPixel(['trackCustom', eventName, enriched, { eventID: eventId }]);
-  } catch (err) {
-    console.warn('[Meta Pixel Custom Warning]:', err.message);
-  }
-
-  // Dispara no TikTok Pixel (se inicializado)
-  dispatchTikTokEvent(eventName, enriched, eventId);
-
-  // Envia via Server-Side CAPI com o mesmo eventID (desduplicado)
-  sendServerCapiEvent(eventName, eventId, enriched);
+  // Meta (navegador + CAPI, mesmo eventID) e TikTok: só com aceite de Marketing
+  dispatchMarketing({ method: 'trackCustom', eventName, params: enriched, eventId });
 
   const gaSnakeName = String(eventName)
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')

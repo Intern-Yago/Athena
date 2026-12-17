@@ -13,6 +13,72 @@ export const UTM_FIRST_TOUCH_KEY = 'athena_utm_first_touch';
 export const UTM_LAST_TOUCH_KEY = 'athena_utm_last_touch';
 export const ATTRIBUTION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias de janela de atribuição
 
+import { hasMarketingConsent, CONSENT_CHANGED_EVENT } from './cookieConsent.js';
+
+// IDs de clique dos anúncios (LGPD): só vão para o sessionStorage/localStorage depois do aceite de
+// Marketing. Até lá ficam só na memória desta página (memoryClickIds).
+const CLICK_ID_FIELDS = ['gclid', 'fbclid', 'ttclid'];
+let memoryClickIds = { gclid: null, fbclid: null, ttclid: null, capturedAt: null };
+
+function withoutClickIds(attr) {
+  if (!attr || typeof attr !== 'object') return attr;
+  const copy = { ...attr };
+  CLICK_ID_FIELDS.forEach((k) => { copy[k] = null; });
+  return copy;
+}
+
+/** IDs de clique conhecidos nesta página (memória) ou já gravados com aceite. */
+export function getClickIds() {
+  const stored = hasMarketingConsent() ? (readStoredAttributionRaw() || {}) : {};
+  return {
+    gclid: memoryClickIds.gclid || stored.gclid || null,
+    fbclid: memoryClickIds.fbclid || stored.fbclid || null,
+    ttclid: memoryClickIds.ttclid || stored.ttclid || null,
+    capturedAt: memoryClickIds.capturedAt || stored.captured_at || null
+  };
+}
+
+function writeAttribution(attr) {
+  const serialized = JSON.stringify(attr);
+  window.sessionStorage?.setItem(UTM_SESSION_KEY, serialized);
+  if (!window.localStorage?.getItem(UTM_FIRST_TOUCH_KEY)) {
+    window.localStorage?.setItem(UTM_FIRST_TOUCH_KEY, serialized);
+  }
+  window.localStorage?.setItem(UTM_LAST_TOUCH_KEY, serialized);
+}
+
+/** Aceitou Marketing: grava os IDs que estavam só na memória. Retirou: apaga os IDs gravados. */
+export function syncClickIdsWithConsent() {
+  if (typeof window === 'undefined') return;
+  try {
+    const keys = [
+      [window.sessionStorage, UTM_SESSION_KEY],
+      [window.localStorage, UTM_FIRST_TOUCH_KEY],
+      [window.localStorage, UTM_LAST_TOUCH_KEY]
+    ];
+    if (hasMarketingConsent()) {
+      if (!CLICK_ID_FIELDS.some((k) => memoryClickIds[k])) return;
+      keys.forEach(([store, key]) => {
+        const raw = store?.getItem(key);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        CLICK_ID_FIELDS.forEach((k) => { if (memoryClickIds[k]) parsed[k] = memoryClickIds[k]; });
+        store.setItem(key, JSON.stringify(parsed));
+      });
+    } else {
+      keys.forEach(([store, key]) => {
+        const raw = store?.getItem(key);
+        if (!raw) return;
+        store.setItem(key, JSON.stringify(withoutClickIds(JSON.parse(raw))));
+      });
+    }
+  } catch (_) {}
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener(CONSENT_CHANGED_EVENT, syncClickIdsWithConsent);
+}
+
 function sanitizeParam(val, maxLength = 150) {
   if (!val || typeof val !== 'string') return null;
   const clean = val.trim().slice(0, maxLength).replace(/[<>'"]/g, '');
@@ -124,14 +190,16 @@ export function captureAndStoreUtmParams(searchString = '', referrerString = '')
   }
 
   if (captured && isBrowser) {
+    if (CLICK_ID_FIELDS.some((k) => captured[k])) {
+      memoryClickIds = {
+        gclid: captured.gclid || null,
+        fbclid: captured.fbclid || null,
+        ttclid: captured.ttclid || null,
+        capturedAt: captured.captured_at
+      };
+    }
     try {
-      const serialized = JSON.stringify(captured);
-      window.sessionStorage?.setItem(UTM_SESSION_KEY, serialized);
-
-      if (!window.localStorage?.getItem(UTM_FIRST_TOUCH_KEY)) {
-        window.localStorage?.setItem(UTM_FIRST_TOUCH_KEY, serialized);
-      }
-      window.localStorage?.setItem(UTM_LAST_TOUCH_KEY, serialized);
+      writeAttribution(hasMarketingConsent() ? captured : withoutClickIds(captured));
     } catch (_) {
       // Falha de storage
     }
@@ -146,7 +214,7 @@ export function captureAndStoreUtmParams(searchString = '', referrerString = '')
  *
  * @returns {object|null}
  */
-export function getStoredAttribution() {
+function readStoredAttributionRaw() {
   if (typeof window === 'undefined') return null;
 
   try {
@@ -171,6 +239,18 @@ export function getStoredAttribution() {
   }
 
   return null;
+}
+
+export function getStoredAttribution() {
+  const stored = readStoredAttributionRaw();
+  if (!stored) return null;
+  const ids = getClickIds();
+  return {
+    ...(hasMarketingConsent() ? stored : withoutClickIds(stored)),
+    ...(ids.gclid ? { gclid: ids.gclid } : {}),
+    ...(ids.fbclid ? { fbclid: ids.fbclid } : {}),
+    ...(ids.ttclid ? { ttclid: ids.ttclid } : {})
+  };
 }
 
 /**

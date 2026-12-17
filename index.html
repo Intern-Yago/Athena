@@ -125,6 +125,26 @@
         window.dataLayer = window.dataLayer || [];
         window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};
 
+        // Consent Mode v2 (LGPD): tudo negado até a pessoa escolher no aviso de cookies.
+        // A escolha fica em localStorage 'athena_cookie_consent_v2' (src/utils/cookieConsent.js); a v1 é ignorada.
+        window.__ATHENA_READ_CONSENT__ = function() {
+          try { return JSON.parse(localStorage.getItem('athena_cookie_consent_v2') || 'null'); } catch (_) { return null; }
+        };
+        window.gtag('consent', 'default', {
+          ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+          analytics_storage: 'denied', wait_for_update: 500
+        });
+        window.gtag('set', 'ads_data_redaction', true);
+        (function() {
+          var c = window.__ATHENA_READ_CONSENT__();
+          if (!c) return;
+          var ads = c.marketing === true ? 'granted' : 'denied';
+          window.gtag('consent', 'update', {
+            ad_storage: ads, ad_user_data: ads, ad_personalization: ads,
+            analytics_storage: c.analytics === true ? 'granted' : 'denied'
+          });
+        })();
+
         // Enfileira inicialização do Google Ads imediatamente para capturar gclid/conversões desde o ms 0
         window.gtag('js', new Date());
         window.gtag('config', 'AW-18529036413');
@@ -387,64 +407,75 @@
     <!-- athena:tracking-deferred:start -->
     <!-- Deferred Marketing & Analytics Scripts (Protected by Staff Filter & Deferred for 90+ Lighthouse Performance) -->
     <script type="text/javascript">
-      function __initDeferredTrackingScripts() {
+      // Carrega Clarity (Análise) e Meta/TikTok (Marketing) só com o aceite no aviso de cookies.
+      // Chamado no carregamento (com atraso, pelo desempenho) e na hora em que a pessoa escolhe (cookieConsent.js).
+      window.__ATHENA_APPLY_CONSENT__ = function() {
         if (window.__ATHENA_IS_STAFF__ && window.__ATHENA_IS_STAFF__()) return;
+        var c = (window.__ATHENA_READ_CONSENT__ && window.__ATHENA_READ_CONSENT__()) || null;
 
         // Microsoft Clarity
-        try {
-          (function(c,l,a,r,i,t,y){
-              c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-              t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-              y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-          })(window, document, "clarity", "script", "yr2gzwwcav");
-        } catch (_) {}
+        if (c && c.analytics === true && !window.__ATHENA_CLARITY_LOADED__) {
+          window.__ATHENA_CLARITY_LOADED__ = true;
+          try {
+            (function(c,l,a,r,i,t,y){
+                c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+                t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+                y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+            })(window, document, "clarity", "script", "yr2gzwwcav");
+            window.clarity('consent', true);
+          } catch (_) {}
+        }
 
-        // Meta Pixel
-        try {
-          !function(f,b,e,v,n,t,s)
-          {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-          n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-          if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-          n.queue=[];t=b.createElement(e);t.async=!0;
-          t.src=v;s=b.getElementsByTagName(e)[0];
-          s.parentNode.insertBefore(t,s)}(window, document,'script',
-          'https://connect.facebook.net/en_US/fbevents.js');
-          fbq.disablePushState = true;
-          fbq('init', '2181846082544846');
-          // Eventos disparados antes do pixel carregar (ex.: o primeiro PageView), com o eventID da CAPI
-          (window.__ATHENA_FBQ_PENDING__ || []).splice(0).forEach(function (args) {
-            try { fbq.apply(null, args); } catch (_) {}
-          });
-        } catch (_) {}
+        if (!c || c.marketing !== true) return;
 
-        // TikTok Pixel
-        try {
-          !function (w, d, t) {
-            w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
-            var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};n=document.createElement("script")
-            ;n.type="text/javascript",n.async=!0,n.src=r+"?sdkid="+e+"&lib="+t;e=document.getElementsByTagName("script")[0];e.parentNode.insertBefore(n,e)};
-            ttq.load('DBCEG2JC77UASCMGEM1G');
-          }(window, document, 'ttq');
-        } catch (_) {}
-      }
+        if (window.__ATHENA_MARKETING_LOADED__) {
+          // Voltou a aceitar depois de retirar
+          try { window.fbq('consent', 'grant'); } catch (_) {}
+          try { if (window.ttq && window.ttq.grantConsent) window.ttq.grantConsent(); } catch (_) {}
+        } else {
+          // Meta Pixel
+          try {
+            !function(f,b,e,v,n,t,s)
+            {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+            n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+            if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+            n.queue=[];t=b.createElement(e);t.async=!0;
+            t.src=v;s=b.getElementsByTagName(e)[0];
+            s.parentNode.insertBefore(t,s)}(window, document,'script',
+            'https://connect.facebook.net/en_US/fbevents.js');
+            fbq.disablePushState = true;
+            fbq('init', '2181846082544846');
+          } catch (_) {}
+
+          // TikTok Pixel
+          try {
+            !function (w, d, t) {
+              w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
+              var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};n=document.createElement("script")
+              ;n.type="text/javascript",n.async=!0,n.src=r+"?sdkid="+e+"&lib="+t;e=document.getElementsByTagName("script")[0];e.parentNode.insertBefore(n,e)};
+              ttq.load('DBCEG2JC77UASCMGEM1G');
+            }(window, document, 'ttq');
+          } catch (_) {}
+
+          window.__ATHENA_MARKETING_LOADED__ = true;
+        }
+
+        // Eventos que esperavam o aceite (ex.: o primeiro PageView): saem agora pelo navegador e pela CAPI,
+        // com o mesmo eventID, uma vez só (src/utils/metaPixel.js)
+        try { if (typeof window.__ATHENA_FLUSH_MARKETING__ === 'function') window.__ATHENA_FLUSH_MARKETING__(); } catch (_) {}
+      };
 
       if ('requestIdleCallback' in window) {
-        requestIdleCallback(function() { setTimeout(__initDeferredTrackingScripts, 1500); }, { timeout: 4000 });
+        requestIdleCallback(function() { setTimeout(window.__ATHENA_APPLY_CONSENT__, 1500); }, { timeout: 4000 });
       } else {
-        window.addEventListener('load', function() { setTimeout(__initDeferredTrackingScripts, 2000); });
+        window.addEventListener('load', function() { setTimeout(window.__ATHENA_APPLY_CONSENT__, 2000); });
       }
     </script>
     <!-- athena:tracking-deferred:end -->
   </head>
   <body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-amber-500 selection:text-white">
     <!-- athena:tracking-body:start -->
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-K63VC8QP"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
-    <noscript>
-      <img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=2181846082544846&ev=PageView&noscript=1" />
-    </noscript>
+    <!-- Sem JavaScript não há como pedir consentimento: nenhum rastreador no noscript -->
     <!-- athena:tracking-body:end -->
     <div id="root">
       <div id="seo-static-fallback" style="display:none;" aria-hidden="true">
