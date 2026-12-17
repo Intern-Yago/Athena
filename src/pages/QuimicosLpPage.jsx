@@ -344,6 +344,18 @@ export default function QuimicosLpPage() {
       descricao: 'Visualizou a LP de químicos SGT no DF'
     });
 
+    // Sitelinks do Google Ads abrem ?secao=lava-jato|oficina|estetica|contato (parâmetro em vez de #,
+    // para o gclid não ficar depois do # e a conversão continuar atribuída ao anúncio)
+    const secao = new URLSearchParams(window.location.search).get('secao');
+    const alvo = secao && /^[a-z-]+$/.test(secao) ? document.getElementById(secao) : null;
+    if (alvo) {
+      // Salto direto (sem a rolagem suave do html), descontando o cabeçalho fixo; antes do reveal abaixo,
+      // para a seção de destino já aparecer pronta
+      const header = document.querySelector('.qlp header');
+      const top = alvo.getBoundingClientRect().top + window.scrollY - (header?.offsetHeight || 0);
+      window.scrollTo({ top, behavior: 'instant' });
+    }
+
     // Seções entram ao rolar. O que já está na tela aparece na hora.
     const root = rootRef.current;
     let revealIo;
@@ -653,7 +665,7 @@ export default function QuimicosLpPage() {
         </section>
 
         {/* 9. Final: endereço, horário e WhatsApp */}
-        <section className="py-12 sm:py-20">
+        <section id="contato" className="scroll-mt-14 sm:scroll-mt-16 py-12 sm:py-20">
           <div className="max-w-6xl mx-auto px-4 grid lg:grid-cols-12 gap-10 items-stretch">
             <div className="qlp-reveal lg:col-span-6 flex flex-col">
               <h2 className="qlp-display text-[34px] sm:text-5xl">Distribuído em Brasília pela Athena</h2>
