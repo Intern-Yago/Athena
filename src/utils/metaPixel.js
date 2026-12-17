@@ -542,6 +542,22 @@ function dispatchTikTokEvent(eventName, enriched = {}, eventId = '') {
 }
 
 /**
+ * Envia a chamada ao Meta Pixel do navegador. O pixel é carregado com atraso (index.html,
+ * bloco athena:tracking-deferred) e o primeiro PageView acontece antes disso: sem esta fila,
+ * ele só chegava pela CAPI. A chamada fica guardada em `window.__ATHENA_FBQ_PENDING__` e o
+ * index.html a envia logo após o `fbq('init', ...)`, com o mesmo eventID do servidor.
+ */
+function callBrowserPixel(args) {
+  if (typeof window === 'undefined') return;
+  if (typeof window.fbq === 'function') {
+    window.fbq(...args);
+    return;
+  }
+  window.__ATHENA_FBQ_PENDING__ = window.__ATHENA_FBQ_PENDING__ || [];
+  window.__ATHENA_FBQ_PENDING__.push(args);
+}
+
+/**
  * Dispara um Evento Padrão (Standard Event) nos 2 Conjuntos de Dados do Meta Pixel
  * (via Browser + CAPI Server-Side com desduplicação), no TikTok Pixel e espelha automaticamente no GA4/GTM.
  * Ignora automaticamente caso o usuário logado seja Staff/Admin.
@@ -555,13 +571,11 @@ export function trackMetaEvent(eventName, params = {}) {
   const enriched = enrichEventParams(eventName, params);
   const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  if (typeof window !== 'undefined' && typeof window.fbq === 'function') {
-    try {
-      // Dispara automaticamente para todos os Datasets inicializados (2181846082544846 e 2198770257418355)
-      window.fbq('track', eventName, enriched, { eventID: eventId });
-    } catch (err) {
-      console.warn('[Meta Pixel Warning]:', err.message);
-    }
+  try {
+    // Dispara automaticamente para todos os Datasets inicializados (2181846082544846 e 2198770257418355)
+    callBrowserPixel(['track', eventName, enriched, { eventID: eventId }]);
+  } catch (err) {
+    console.warn('[Meta Pixel Warning]:', err.message);
   }
 
   // Dispara no TikTok Pixel (se inicializado)
@@ -601,13 +615,11 @@ export function trackMetaCustom(eventName, params = {}) {
   const enriched = enrichEventParams(eventName, params);
   const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  if (typeof window !== 'undefined' && typeof window.fbq === 'function') {
-    try {
-      // Dispara automaticamente para todos os Datasets inicializados (2181846082544846 e 2198770257418355)
-      window.fbq('trackCustom', eventName, enriched, { eventID: eventId });
-    } catch (err) {
-      console.warn('[Meta Pixel Custom Warning]:', err.message);
-    }
+  try {
+    // Dispara automaticamente para todos os Datasets inicializados (2181846082544846 e 2198770257418355)
+    callBrowserPixel(['trackCustom', eventName, enriched, { eventID: eventId }]);
+  } catch (err) {
+    console.warn('[Meta Pixel Custom Warning]:', err.message);
   }
 
   // Dispara no TikTok Pixel (se inicializado)

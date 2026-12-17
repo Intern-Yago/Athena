@@ -548,14 +548,15 @@ export default function ProductDetailPage({
         const prodSku = (product.sku && product.sku.trim()) || product.id;
         const brandName = brand?.name || 'Athena';
         const catName = category?.name || 'Equipamentos Automotivos';
-        trackMetaEvent('Lead', {
+        // Vai direto para o WhatsApp, sem formulário: conta como Contact (Lead fica só para formulário enviado)
+        trackMetaEvent('Contact', {
           descricao: `Redirecionamento direto p/ WhatsApp via Catálogo Meta: ${product.name} [${prodSku}] | Marca: ${brandName}`,
           content_ids: [String(prodSku)],
           content_name: product.name,
           brand_name: brandName,
           value: Number(product.price || product.preco_venda || 1.00),
           currency: 'BRL',
-          lead_source: 'whatsapp_marketplace_direct',
+          origem_clique: 'whatsapp_marketplace_direct',
           content_category: catName
         });
 
@@ -630,22 +631,6 @@ export default function ProductDetailPage({
     const carrierSummary = shipCarrier ? ` | Frete: ${shipCarrier}${shipPrice != null ? ` R$ ${shipPrice.toFixed(2)}` : ''}` : '';
     const descText = `Clicou no WhatsApp (Ficha do Produto): ${productTitleWithVariant} [${prodSku}] (${qtyNum} un) | Marca: ${brandName}${cepSummary}${carrierSummary}`;
 
-    trackMetaEvent('Lead', {
-      descricao: descText,
-      content_ids: [String(prodSku)],
-      content_name: productTitleWithVariant,
-      brand_name: brandName,
-      content_category: catName,
-      lead_source: 'product_page_whatsapp',
-      origem_clique: 'Ficha Técnica do Produto',
-      value: Number(activePrice || product.price || product.preco_venda || 1.00),
-      currency: 'BRL',
-      num_items: qtyNum,
-      shipping_cep: shipCep,
-      shipping_location: shipLoc,
-      shipping_carrier: shipCarrier,
-      shipping_price: shipPrice
-    });
     trackMetaEvent('Contact', {
       descricao: descText,
       content_ids: [String(prodSku)],

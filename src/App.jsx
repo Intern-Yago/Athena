@@ -61,6 +61,7 @@ import {
 
 import { normalizeProduct, normalizeBrand, isProductPublished } from './utils/imageUrl';
 import { trackMetaEvent, trackMetaCustom, pushGtmEvent } from './utils/metaPixel';
+import { createSearchTracker } from './utils/searchTracking';
 import { captureAndStoreUtmParams } from './utils/utmTracker';
 import { setPageSeo } from './utils/seoManager';
 
@@ -670,30 +671,53 @@ export default function App() {
     });
   }, [currentRoute]);
 
-  // Track Catalog Search Terms (debounced 900ms) on Meta Pixel & GA4
-  useEffect(() => {
-    const cleanSearch = (searchTerm || '').trim();
-    if (cleanSearch.length < 3) return;
-    const timer = setTimeout(() => {
-      const qLower = cleanSearch.toLowerCase();
-      const matched = (products || []).filter(p => {
-        if (!isProductPublished(p)) return false;
-        const nameMatch = (p.name || '').toLowerCase().includes(qLower);
-        const skuMatch = (p.sku || '').toLowerCase().includes(qLower);
-        const descMatch = (p.description || '').toLowerCase().includes(qLower);
-        return nameMatch || skuMatch || descMatch;
-      });
-      const sampleNames = matched.slice(0, 3).map(p => `${p.name}${p.sku ? ` [${p.sku}]` : ''}`).join(' | ');
+  // Track Catalog Search Terms on Meta Pixel & GA4: só o termo final de cada digitação,
+  // sem repetir termos já enviados (ver src/utils/searchTracking.js)
+  const searchProductsRef = useRef(products);
+  searchProductsRef.current = products;
+  const searchTrackerRef = useRef(null);
+  if (!searchTrackerRef.current) {
+    searchTrackerRef.current = createSearchTracker({
+      send: (cleanSearch) => {
+        const qLower = cleanSearch.toLowerCase();
+        const matched = (searchProductsRef.current || []).filter(p => {
+          if (!isProductPublished(p)) return false;
+          const nameMatch = (p.name || '').toLowerCase().includes(qLower);
+          const skuMatch = (p.sku || '').toLowerCase().includes(qLower);
+          const descMatch = (p.description || '').toLowerCase().includes(qLower);
+          return nameMatch || skuMatch || descMatch;
+        });
+        const sampleNames = matched.slice(0, 3).map(p => `${p.name}${p.sku ? ` [${p.sku}]` : ''}`).join(' | ');
 
-      trackMetaEvent('Search', {
-        descricao: `Pesquisou por "${cleanSearch}" no catálogo (${matched.length} equipamentos encontrados)`,
-        search_string: cleanSearch,
-        results_count: matched.length,
-        sample_results: sampleNames || 'Nenhum resultado direto'
-      });
-    }, 900);
-    return () => clearTimeout(timer);
+        trackMetaEvent('Search', {
+          descricao: `Pesquisou por "${cleanSearch}" no catálogo (${matched.length} equipamentos encontrados)`,
+          search_string: cleanSearch,
+          results_count: matched.length,
+          sample_results: sampleNames || 'Nenhum resultado direto'
+        });
+      }
+    });
+  }
+
+  useEffect(() => {
+    searchTrackerRef.current.update(searchTerm);
   }, [searchTerm]);
+
+  // Envia a busca pendente ao trocar de página (ex.: abriu um produto) ou esconder a aba
+  useEffect(() => {
+    searchTrackerRef.current.flush();
+  }, [currentRoute]);
+
+  useEffect(() => {
+    const flushSearch = () => searchTrackerRef.current.flush();
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flushSearch(); };
+    window.addEventListener('pagehide', flushSearch);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushSearch);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Load heavy data from IndexedDB on startup
   useEffect(() => {

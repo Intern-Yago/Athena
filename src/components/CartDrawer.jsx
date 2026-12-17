@@ -401,21 +401,6 @@ export function CartDrawer() {
                         }))
                       });
 
-                      trackMetaEvent('Lead', {
-                        descricao: descCart,
-                        content_ids: itemSkus,
-                        content_name: `Orçamento Carrinho (${totalItemCount} itens): ${itemsSummary.slice(0, 120)}`,
-                        itens_orcamento: itemsSummary,
-                        value: Number(subtotal || 1.00),
-                        currency: 'BRL',
-                        lead_source: 'cart_whatsapp_quote',
-                        origem_clique: 'Gaveta do Carrinho de Orçamento',
-                        shipping_cep: shipCep,
-                        shipping_location: shipLoc,
-                        shipping_carrier: shipCarrier,
-                        shipping_price: shipPrice
-                      });
-
                       trackMetaEvent('Contact', {
                         descricao: descCart,
                         content_ids: itemSkus,

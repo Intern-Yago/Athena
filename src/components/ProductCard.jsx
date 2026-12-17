@@ -71,18 +71,6 @@ export default function ProductCard({
     const catName = category?.name || 'Equipamentos Automotivos';
     const descText = `Clicou em Cotar no WhatsApp (Card do Catálogo): ${product.name} [${prodSku}] | Marca: ${brandName} | Cat: ${catName}`;
 
-    trackMetaEvent('Lead', {
-      descricao: descText,
-      content_ids: [prodSku],
-      content_name: product.name,
-      brand_name: brandName,
-      content_category: catName,
-      lead_source: 'catalog_card_whatsapp',
-      origem_clique: 'Card do Catálogo',
-      value: Number(product.price || product.preco_venda || 1.00),
-      currency: 'BRL'
-    });
-
     trackMetaEvent('Contact', {
       descricao: descText,
       content_ids: [prodSku],

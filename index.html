@@ -412,6 +412,10 @@
           fbq.disablePushState = true;
           fbq('init', '2181846082544846');
           fbq('init', '2198770257418355');
+          // Eventos disparados antes do pixel carregar (ex.: o primeiro PageView), com o eventID da CAPI
+          (window.__ATHENA_FBQ_PENDING__ || []).splice(0).forEach(function (args) {
+            try { fbq.apply(null, args); } catch (_) {}
+          });
         } catch (_) {}
 
         // TikTok Pixel

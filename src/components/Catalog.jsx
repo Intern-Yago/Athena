@@ -514,7 +514,7 @@ export default function Catalog({
                       href={`https://wa.me/5561983485671?text=${encodeURIComponent(`Olá! Procurei "${searchTerm.trim()}" no site da Athena e não encontrei. Vocês têm ou conseguem esse item?`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() => trackMetaEvent('Lead', { descricao: `Busca sem resultado: ${searchTerm.trim()}`, lead_source: 'catalog_empty_search', search_string: searchTerm.trim() })}
+                      onClick={() => trackMetaEvent('Contact', { descricao: `Busca sem resultado: ${searchTerm.trim()}`, origem_clique: 'catalog_empty_search', search_string: searchTerm.trim() })}
                       className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black py-2.5 px-4 rounded-xl"
                     >
                       Perguntar por "{searchTerm.trim()}" no WhatsApp
