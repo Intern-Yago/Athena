@@ -125,7 +125,7 @@ export const KITS = {
       { p: P.wash, size: '500 ml', h: [136, 200] },
       { p: P.mol, size: '5 L', h: [176, 256], big: true },
       { p: P.jetblack, size: '500 ml', h: [136, 200] },
-      { p: P.duon, size: '1,5 L', h: [128, 192] }
+      { p: P.duon, size: '500 ml', h: [128, 192] }
     ]
   }),
   oficina: makeKit({
@@ -133,7 +133,7 @@ export const KITS = {
     text: 'Motor, peças e chassi limpos com três produtos num pedido só.',
     items: [
       { p: P.motor, size: '500 ml', h: [140, 204] },
-      { p: P.molOficina, size: '1,5 L', h: [176, 256], big: true },
+      { p: P.molOficina, size: '5 L', h: [176, 256], big: true },
       { p: P.flash, size: '500 ml', h: [132, 192] }
     ]
   }),
