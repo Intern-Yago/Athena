@@ -4,7 +4,7 @@
 // - ao aceitar, a fila sai uma vez só, no navegador e na CAPI com o mesmo eventID;
 // - recusar descarta a fila; retirar o aceite para os envios e apaga _fbp, _fbc e _ttp;
 // - gclid/fbclid/ttclid só vão para o armazenamento depois do aceite;
-// (o servidor recusar eventos sem a confirmação está no commit seguinte, junto com capiRoutes.js)
+// - o servidor recusa eventos sem a confirmação de Marketing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -177,4 +177,18 @@ test('IDs de clique ficam só na memória até o aceite de Marketing', async () 
   consent.saveConsent({ analytics: true, marketing: false });
   assert.equal(JSON.parse(b.local.get('athena_utm_last_touch')).gclid, null);
   assert.equal(JSON.parse(b.local.get('athena_utm_first_touch')).fbclid, null);
+});
+
+test('servidor: recusa evento sem a confirmação de Marketing', async () => {
+  const { default: router } = await import('../../backend/routes/capiRoutes.js');
+  const layer = router.stack.find((l) => l.route && l.route.path === '/capi');
+  const handler = layer.route.stack[layer.route.stack.length - 1].handle;
+  const call = async (body) => {
+    let status = 200; let payload;
+    const res = { status(c) { status = c; return this; }, json(p) { payload = p; return this; } };
+    await handler({ body, headers: {}, socket: {} }, res);
+    return { status, payload };
+  };
+  assert.equal((await call({ eventName: 'PageView', eventId: 'x' })).status, 403);
+  assert.equal((await call({ eventName: 'PageView', eventId: 'x', consent: { marketing: false } })).status, 403);
 });

@@ -83,11 +83,18 @@ router.post('/capi', async (req, res) => {
       fbc,
       ttp,
       ttclid,
-      testEventCode
+      testEventCode,
+      consent
     } = req.body || {};
 
     if (!eventName) {
       return res.status(400).json({ ok: false, error: 'eventName é obrigatório.' });
+    }
+
+    // LGPD: Meta e TikTok só recebem eventos de quem aceitou cookies de Marketing no site.
+    // O navegador (src/utils/metaPixel.js) manda consent.marketing = true; sem isso o evento é descartado.
+    if (!consent || consent.marketing !== true) {
+      return res.status(403).json({ ok: false, error: 'Evento sem consentimento de marketing.' });
     }
 
     // Responde imediatamente ao navegador (202 Accepted) para zero impacto na latência do cliente
