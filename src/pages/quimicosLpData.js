@@ -102,7 +102,7 @@ export const P = {
   }
 };
 
-// Kit Lava-Jato: Wash 5L + Mol 5L + Jet Black 5L + Duon 1,5L (sem desconto por enquanto)
+// Kit Lava-Jato: Wash 5L + Mol 5L + Jet Black 5L + Duon 1,5L, com 7% de desconto (todo kit tem 7%, ordem do Yago em 17/12/2026)
 export const KIT_ITEMS = [
   { p: P.wash, size: '5 L' },
   { p: P.mol, size: '5 L' },
@@ -110,12 +110,14 @@ export const KIT_ITEMS = [
   { p: P.duon, size: '1,5 L' }
 ];
 export const priceOf = (p, size) => p.sizes.find(([s]) => s === size)[1];
+export const KIT_DISCOUNT = 0.07;
 export const KIT_TOTAL = KIT_ITEMS.reduce((sum, { p, size }) => sum + priceOf(p, size), 0);
-export const KIT_MESSAGE = 'Olá! Vi o Kit Lava-Jato (SGT-Wash 5L, SGT-Mol 5L, SGT-Jet Black 5L e SGT-Duon 1,5L) no site e quero uma cotação para minha empresa.';
+export const KIT_PRICE = Math.round(KIT_TOTAL * (1 - KIT_DISCOUNT) * 100) / 100;
+export const KIT_MESSAGE = 'Olá! Vi o Kit Lava-Jato com 7% de desconto (SGT-Wash 5L, SGT-Mol 5L, SGT-Jet Black 5L e SGT-Duon 1,5L) no site e quero uma cotação para minha empresa.';
 
 // Largura das fotos recortadas (altura 360 na versão pequena e 720 na -lg), para reservar o espaço
 export const IMG_W = {
-  wash: 236, mol: 232, duon: 140, jetblack: 236, motor: 147, flash: 124,
+  wash: 112, mol: 232, duon: 140, jetblack: 110, motor: 147, flash: 124,
   unico: 105, ceramiq: 134, hybridwax: 136, glaze: 107, backtoblack: 109
 };
 export const imgKey = (img) => img.split('/').pop();

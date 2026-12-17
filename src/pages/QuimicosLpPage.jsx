@@ -5,7 +5,7 @@ import { trackMetaEvent, trackMetaCustom } from '../utils/metaPixel';
 import {
   WHATSAPP_NUMBER, LP_NAME, MAP_EMBED, MAP_LINK, GENERIC_MESSAGE,
   LP_TITLE, LP_DESCRIPTION, LP_PATH, LP_OG_IMAGE, SITE_URL,
-  P, KIT_ITEMS, priceOf, KIT_TOTAL, KIT_MESSAGE, IMG_W, imgKey
+  P, KIT_ITEMS, priceOf, KIT_TOTAL, KIT_PRICE, KIT_DISCOUNT, KIT_MESSAGE, IMG_W, imgKey
 } from './quimicosLpData';
 import './quimicosLp.css';
 
@@ -252,14 +252,15 @@ function FaqItem({ f, open, onToggle, id }) {
 }
 
 // Vitrine do topo: galões atrás, sprays na frente
+// Galão de 5L só o SGT-Mol; Wash e Jet Black aparecem no frasco de 500 ml (fotos do catálogo)
 const HERO_LINEUP = [
-  { src: '/lp-quimicos/jetblack-lg.webp', w: 473, cls: 'h-[230px] xl:h-[260px] -mr-16', d: 120, z: 1 },
-  { src: '/lp-quimicos/mol-lg.webp', w: 465, cls: 'h-[300px] xl:h-[330px] -mr-14', d: 0, z: 2 },
-  { src: '/lp-quimicos/wash-lg.webp', w: 472, cls: 'h-[340px] xl:h-[380px]', d: 60, z: 3 },
-  { src: '/lp-quimicos/duon-lg.webp', w: 281, cls: 'h-[200px] xl:h-[220px] -ml-12', d: 200, z: 4 },
-  { src: '/lp-quimicos/ceramiq-lg.webp', w: 267, cls: 'h-[170px] xl:h-[190px] -ml-8', d: 260, z: 5 }
+  { src: '/lp-quimicos/jetblack-lg.webp', w: 221, cls: 'h-[250px] xl:h-[280px] -mr-3', d: 120, z: 3 },
+  { src: '/lp-quimicos/mol-lg.webp', w: 465, cls: 'h-[340px] xl:h-[380px]', d: 0, z: 2 },
+  { src: '/lp-quimicos/wash-lg.webp', w: 225, cls: 'h-[260px] xl:h-[290px] -ml-4', d: 60, z: 3 },
+  { src: '/lp-quimicos/duon-lg.webp', w: 281, cls: 'h-[200px] xl:h-[220px] -ml-3', d: 200, z: 4 },
+  { src: '/lp-quimicos/ceramiq-lg.webp', w: 267, cls: 'h-[170px] xl:h-[190px] -ml-2', d: 260, z: 5 }
 ];
-const HERO_MOBILE = ['mol', 'wash', 'jetblack', 'duon', 'ceramiq'];
+const HERO_MOBILE = ['wash', 'mol', 'jetblack', 'duon', 'ceramiq'];
 
 const SEGMENT_LINKS = [
   { id: 'lava-jato', label: 'Lava-jato' },
@@ -376,14 +377,14 @@ export default function QuimicosLpPage() {
                   key={k}
                   src={`/lp-quimicos/${k}.webp`}
                   srcSet={imgSrcSet(`/lp-quimicos/${k}`)}
-                  sizes={i === 1 ? imgSizes(`/lp-quimicos/${k}`, 140, 210) : i < 3 ? imgSizes(`/lp-quimicos/${k}`, 118, 180) : imgSizes(`/lp-quimicos/${k}`, 96, 140)}
+                  sizes={i === 1 ? imgSizes(`/lp-quimicos/${k}`, 140, 210) : i < 3 ? imgSizes(`/lp-quimicos/${k}`, 110, 170) : imgSizes(`/lp-quimicos/${k}`, 96, 140)}
                   width={IMG_W[k]}
                   height="360"
                   loading={i === 1 ? 'eager' : 'lazy'}
                   fetchpriority={i === 1 ? 'high' : undefined}
                   alt=""
                   decoding="async"
-                  className={`qlp-rise qlp-shadow relative w-auto object-contain ${i === 1 ? 'h-[140px] sm:h-[210px] z-10' : i < 3 ? 'h-[118px] sm:h-[180px] -mx-4 sm:-mx-6' : 'h-[96px] sm:h-[140px] -ml-2'}`}
+                  className={`qlp-rise qlp-shadow relative w-auto object-contain ${i === 1 ? 'h-[140px] sm:h-[210px] z-10' : i < 3 ? 'h-[110px] sm:h-[170px] -mx-0.5 sm:-mx-1' : 'h-[96px] sm:h-[140px] ml-0.5'}`}
                   style={{ '--d': `${i * 70}ms` }}
                 />
               ))}
@@ -513,20 +514,20 @@ export default function QuimicosLpPage() {
               <div className="qlp-hero lg:col-span-6 relative flex items-center justify-center px-4 py-10 sm:py-12 min-h-[280px] sm:min-h-[360px]" aria-hidden="true">
                 <div className="qlp-hero-grid absolute inset-0" />
                 <span className="qlp-floor absolute bottom-8 sm:bottom-10 inset-x-10 h-12" />
-                <span className="absolute top-5 left-5 qlp-tag px-3 py-1.5 text-sm font-extrabold">4 produtos, 1 pedido</span>
+                <span className="absolute top-5 left-5 qlp-tag px-3 py-1.5 text-sm font-extrabold">4 produtos com 7% de desconto</span>
                 <div className="relative flex items-end justify-center">
                   {KIT_ITEMS.map(({ p }, i) => (
                     <img
                       key={p.name}
                       src={`${p.img}.webp`}
                       srcSet={imgSrcSet(p.img)}
-                      sizes={i < 3 ? imgSizes(p.img, 176, 256) : imgSizes(p.img, 128, 192)}
+                      sizes={p.img.endsWith('/mol') ? imgSizes(p.img, 176, 256) : i < 3 ? imgSizes(p.img, 136, 200) : imgSizes(p.img, 128, 192)}
                       width={IMG_W[imgKey(p.img)]}
                       height="360"
                       alt=""
                       loading="lazy"
                       decoding="async"
-                      className={`qlp-kit-img qlp-shadow relative object-contain w-auto ${i < 3 ? 'h-44 sm:h-64 -mx-3 sm:-mx-5' : 'h-32 sm:h-48 -ml-2'}`}
+                      className={`qlp-kit-img qlp-shadow relative object-contain w-auto ${p.img.endsWith('/mol') ? 'h-44 sm:h-64 -mx-1 sm:-mx-2' : i < 3 ? 'h-[136px] sm:h-[200px] mx-0.5' : 'h-32 sm:h-48 ml-1'}`}
                       style={{ zIndex: i === 1 ? 5 : 4 - i, '--r': `${(i - 1.5) * 2}deg`, transitionDelay: `${i * 40}ms` }}
                     />
                   ))}
@@ -545,8 +546,13 @@ export default function QuimicosLpPage() {
                   ))}
                 </dl>
                 <div className="mt-5 flex items-end justify-between gap-4">
-                  <span className="text-sm font-semibold text-slate-700 max-w-[14ch]">Soma dos preços atuais</span>
-                  <span className="qlp-wide qlp-num text-4xl sm:text-5xl tracking-[-0.02em]">{brl(KIT_TOTAL)}</span>
+                  <div className="text-sm leading-tight">
+                    <span className="inline-block rounded-md bg-amber-400 text-slate-950 font-extrabold px-2 py-1">{Math.round(KIT_DISCOUNT * 100)}% de desconto no kit</span>
+                    <p className="mt-2 text-slate-600">
+                      De <s className="qlp-num">{brl(KIT_TOTAL)}</s> por
+                    </p>
+                  </div>
+                  <span className="qlp-wide qlp-num text-4xl sm:text-5xl tracking-[-0.02em]">{brl(KIT_PRICE)}</span>
                 </div>
                 <WaLink origem="Kit Lava-Jato" produto="Kit Lava-Jato" text={KIT_MESSAGE} className="w-full mt-6 py-4 px-6 text-[17px]">
                   <WhatsAppIcon className="w-6 h-6" />
