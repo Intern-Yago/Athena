@@ -7,7 +7,6 @@ import {
   ChevronRight,
   UserPlus,
   MapPin,
-  Ticket,
 } from 'lucide-react';
 import {
   DIGITAL_CARD_CONFIG,
@@ -35,17 +34,6 @@ const NAVIGATION_CARDS = [
     icon: Instagram,
     isWhatsApp: false,
     ariaLabel: 'Instagram — Acompanhe nossas novidades (abre em nova aba)',
-  },
-  {
-    id: 'rifa',
-    profileMatch: null,
-    title: 'Grande Rifa do Elevador 4T',
-    description: 'Participe e concorra ao Elevador Mahovi',
-    href: 'https://rifa.athenaconsultoria.com.br',
-    icon: Ticket,
-    isWhatsApp: false,
-    badge: 'R$ 50 / Cota',
-    ariaLabel: 'Grande Rifa do Elevador 4T — Participe da campanha oficial (abre em nova aba)',
   },
   {
     id: 'commercial',
