@@ -5,7 +5,7 @@ import { trackMetaEvent, trackMetaCustom } from '../utils/metaPixel';
 import {
   WHATSAPP_NUMBER, LP_NAME, MAP_EMBED, MAP_LINK, GENERIC_MESSAGE,
   LP_TITLE, LP_DESCRIPTION, LP_PATH, LP_OG_IMAGE, SITE_URL,
-  P, KIT_ITEMS, priceOf, KIT_TOTAL, KIT_PRICE, KIT_DISCOUNT, KIT_MESSAGE, IMG_W, imgKey
+  P, KITS, priceOf, KIT_DISCOUNT, IMG_W, imgKey
 } from './quimicosLpData';
 import './quimicosLp.css';
 
@@ -252,6 +252,63 @@ function FaqItem({ f, open, onToggle, id }) {
 }
 
 // Vitrine do topo: galões atrás, sprays na frente
+// Bloco de kit com 7% de desconto (Lava-Jato, Oficina e Estética), dados em KITS (quimicosLpData.js)
+function KitPanel({ kit }) {
+  const mid = (kit.items.length - 1) / 2;
+  return (
+    <div className="qlp-kit qlp-reveal bg-white text-slate-950 rounded-2xl overflow-hidden grid lg:grid-cols-12">
+      <div className="qlp-hero lg:col-span-6 relative flex items-center justify-center px-4 py-10 sm:py-12 min-h-[280px] sm:min-h-[360px]" aria-hidden="true">
+        <div className="qlp-hero-grid absolute inset-0" />
+        <span className="qlp-floor absolute bottom-8 sm:bottom-10 inset-x-10 h-12" />
+        <span className="absolute top-5 left-5 qlp-tag px-3 py-1.5 text-sm font-extrabold">{kit.items.length} produtos com 7% de desconto</span>
+        <div className="relative flex items-end justify-center">
+          {kit.items.map(({ p, h, big }, i) => (
+            <img
+              key={p.name}
+              src={`${p.img}.webp`}
+              srcSet={imgSrcSet(p.img)}
+              sizes={imgSizes(p.img, h[0], h[1])}
+              width={IMG_W[imgKey(p.img)]}
+              height="360"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className={`qlp-kit-img qlp-shadow relative object-contain w-auto h-[var(--h)] sm:h-[var(--hd)] ${big ? '-mx-1 sm:-mx-2' : 'mx-0.5'}`}
+              style={{ zIndex: big ? 6 : 5 - Math.abs(i - mid), '--h': `${h[0]}px`, '--hd': `${h[1]}px`, '--r': `${(i - mid) * 2}deg`, transitionDelay: `${i * 40}ms` }}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="lg:col-span-6 p-6 sm:p-10">
+        <h2 className="qlp-display text-[34px] sm:text-5xl">{kit.name}</h2>
+        <p className="mt-2 text-base text-slate-700">{kit.text}</p>
+        <dl className="mt-5 text-[15px]">
+          {kit.items.map(({ p, size }) => (
+            <div key={p.name} className="qlp-row py-2 border-b border-slate-200">
+              <dt className="font-semibold">{p.name} {size}</dt>
+              <span className="qlp-leader" aria-hidden="true" />
+              <dd className="qlp-num font-bold">{brl(priceOf(p, size))}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <div className="text-sm leading-tight">
+            <span className="inline-block whitespace-nowrap rounded-md bg-amber-400 text-slate-950 font-extrabold px-2 py-1">{Math.round(KIT_DISCOUNT * 100)}% de desconto no kit</span>
+            <p className="mt-2 text-slate-600">
+              De <s className="qlp-num">{brl(kit.total)}</s> por
+            </p>
+          </div>
+          <span className="qlp-wide qlp-num text-4xl sm:text-5xl tracking-[-0.02em]">{brl(kit.price)}</span>
+        </div>
+        <WaLink origem={kit.name} produto={kit.name} text={kit.message} className="w-full mt-6 py-4 px-6 text-[17px]">
+          <WhatsAppIcon className="w-6 h-6" />
+          <span>Quero o kit</span>
+        </WaLink>
+      </div>
+    </div>
+  );
+}
+
 // Galão de 5L só o SGT-Mol; Wash e Jet Black aparecem no frasco de 500 ml (fotos do catálogo)
 const HERO_LINEUP = [
   { src: '/lp-quimicos/jetblack-lg.webp', w: 221, cls: 'h-[250px] xl:h-[280px] -mr-3', d: 120, z: 3 },
@@ -510,56 +567,7 @@ export default function QuimicosLpPage() {
         {/* 4. Kit Lava-Jato */}
         <section className="pb-12 sm:pb-20 bg-slate-100">
           <div className="max-w-6xl mx-auto px-4">
-            <div className="qlp-kit qlp-reveal bg-white text-slate-950 rounded-2xl overflow-hidden grid lg:grid-cols-12">
-              <div className="qlp-hero lg:col-span-6 relative flex items-center justify-center px-4 py-10 sm:py-12 min-h-[280px] sm:min-h-[360px]" aria-hidden="true">
-                <div className="qlp-hero-grid absolute inset-0" />
-                <span className="qlp-floor absolute bottom-8 sm:bottom-10 inset-x-10 h-12" />
-                <span className="absolute top-5 left-5 qlp-tag px-3 py-1.5 text-sm font-extrabold">4 produtos com 7% de desconto</span>
-                <div className="relative flex items-end justify-center">
-                  {KIT_ITEMS.map(({ p }, i) => (
-                    <img
-                      key={p.name}
-                      src={`${p.img}.webp`}
-                      srcSet={imgSrcSet(p.img)}
-                      sizes={p.img.endsWith('/mol') ? imgSizes(p.img, 176, 256) : i < 3 ? imgSizes(p.img, 136, 200) : imgSizes(p.img, 128, 192)}
-                      width={IMG_W[imgKey(p.img)]}
-                      height="360"
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      className={`qlp-kit-img qlp-shadow relative object-contain w-auto ${p.img.endsWith('/mol') ? 'h-44 sm:h-64 -mx-1 sm:-mx-2' : i < 3 ? 'h-[136px] sm:h-[200px] mx-0.5' : 'h-32 sm:h-48 ml-1'}`}
-                      style={{ zIndex: i === 1 ? 5 : 4 - i, '--r': `${(i - 1.5) * 2}deg`, transitionDelay: `${i * 40}ms` }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="lg:col-span-6 p-6 sm:p-10">
-                <h2 className="qlp-display text-[34px] sm:text-5xl">Kit Lava-Jato</h2>
-                <p className="mt-2 text-base text-slate-700">Os quatro produtos da lavagem num pedido só.</p>
-                <dl className="mt-5 text-[15px]">
-                  {KIT_ITEMS.map(({ p, size }) => (
-                    <div key={p.name} className="qlp-row py-2 border-b border-slate-200">
-                      <dt className="font-semibold">{p.name} {size}</dt>
-                      <span className="qlp-leader" aria-hidden="true" />
-                      <dd className="qlp-num font-bold">{brl(priceOf(p, size))}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="mt-5 flex items-end justify-between gap-4">
-                  <div className="text-sm leading-tight">
-                    <span className="inline-block rounded-md bg-amber-400 text-slate-950 font-extrabold px-2 py-1">{Math.round(KIT_DISCOUNT * 100)}% de desconto no kit</span>
-                    <p className="mt-2 text-slate-600">
-                      De <s className="qlp-num">{brl(KIT_TOTAL)}</s> por
-                    </p>
-                  </div>
-                  <span className="qlp-wide qlp-num text-4xl sm:text-5xl tracking-[-0.02em]">{brl(KIT_PRICE)}</span>
-                </div>
-                <WaLink origem="Kit Lava-Jato" produto="Kit Lava-Jato" text={KIT_MESSAGE} className="w-full mt-6 py-4 px-6 text-[17px]">
-                  <WhatsAppIcon className="w-6 h-6" />
-                  <span>Quero o kit</span>
-                </WaLink>
-              </div>
-            </div>
+            <KitPanel kit={KITS.lavajato} />
           </div>
         </section>
 
@@ -575,6 +583,9 @@ export default function QuimicosLpPage() {
               <LabelPanel p={P.motor} origem="Oficina" i={0} />
               <LabelPanel p={P.flash} origem="Oficina" i={1} />
               <LabelPanel p={P.molOficina} origem="Oficina" i={2} />
+            </div>
+            <div className="mt-10 sm:mt-14">
+              <KitPanel kit={KITS.oficina} />
             </div>
           </div>
         </section>
@@ -593,6 +604,9 @@ export default function QuimicosLpPage() {
               <LabelPanel p={P.hybridwax} origem="Estetica" tone="light" i={2} />
               <LabelPanel p={P.glaze} origem="Estetica" tone="light" i={3} />
               <LabelPanel p={P.backtoblack} origem="Estetica" tone="light" i={4} />
+            </div>
+            <div className="mt-10 sm:mt-14">
+              <KitPanel kit={KITS.estetica} />
             </div>
           </div>
         </section>

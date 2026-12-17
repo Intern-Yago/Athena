@@ -102,18 +102,53 @@ export const P = {
   }
 };
 
-// Kit Lava-Jato: Wash 500 ml + Mol 5L + Jet Black 500 ml + Duon 1,5L, com 7% de desconto (todo kit tem 7%, ordem do Yago em 17/12/2026)
-export const KIT_ITEMS = [
-  { p: P.wash, size: '500 ml' },
-  { p: P.mol, size: '5 L' },
-  { p: P.jetblack, size: '500 ml' },
-  { p: P.duon, size: '1,5 L' }
-];
-export const priceOf = (p, size) => p.sizes.find(([s]) => s === size)[1];
+// Kits com 7% de desconto sobre a soma dos preços atuais (todo kit tem 7%, ordem do Yago em 17/12/2026).
+// h = altura da foto no celular e no computador; o primeiro "big" fica no meio e maior.
 export const KIT_DISCOUNT = 0.07;
-export const KIT_TOTAL = KIT_ITEMS.reduce((sum, { p, size }) => sum + priceOf(p, size), 0);
-export const KIT_PRICE = Math.round(KIT_TOTAL * (1 - KIT_DISCOUNT) * 100) / 100;
-export const KIT_MESSAGE = 'Olá! Vi o Kit Lava-Jato com 7% de desconto (SGT-Wash 500 ml, SGT-Mol 5L, SGT-Jet Black 500 ml e SGT-Duon 1,5L) no site e quero uma cotação para minha empresa.';
+export const priceOf = (p, size) => p.sizes.find(([s]) => s === size)[1];
+const makeKit = (kit) => {
+  const total = kit.items.reduce((sum, { p, size }) => sum + priceOf(p, size), 0);
+  const list = kit.items.map(({ p, size }) => `${p.name} ${size.replace(' L', 'L')}`);
+  const joined = `${list.slice(0, -1).join(', ')} e ${list[list.length - 1]}`;
+  return {
+    ...kit,
+    total,
+    price: Math.round(total * (1 - KIT_DISCOUNT) * 100) / 100,
+    message: `Olá! Vi o ${kit.name} com 7% de desconto (${joined}) no site e quero uma cotação para minha empresa.`
+  };
+};
+export const KITS = {
+  lavajato: makeKit({
+    name: 'Kit Lava-Jato',
+    text: 'Os quatro produtos da lavagem num pedido só.',
+    items: [
+      { p: P.wash, size: '500 ml', h: [136, 200] },
+      { p: P.mol, size: '5 L', h: [176, 256], big: true },
+      { p: P.jetblack, size: '500 ml', h: [136, 200] },
+      { p: P.duon, size: '1,5 L', h: [128, 192] }
+    ]
+  }),
+  oficina: makeKit({
+    name: 'Kit Oficina',
+    text: 'Motor, peças e chassi limpos com três produtos num pedido só.',
+    items: [
+      { p: P.motor, size: '500 ml', h: [140, 204] },
+      { p: P.molOficina, size: '1,5 L', h: [176, 256], big: true },
+      { p: P.flash, size: '500 ml', h: [132, 192] }
+    ]
+  }),
+  estetica: makeKit({
+    name: 'Kit Estética',
+    text: 'Polimento, proteção e acabamento de pneus e plásticos num pedido só.',
+    items: [
+      { p: P.ceramiq, size: '500 ml', h: [124, 184] },
+      { p: P.hybridwax, size: '500 ml', h: [128, 188] },
+      { p: P.unico, size: '500 g', h: [140, 204], big: true },
+      { p: P.glaze, size: '500 ml', h: [128, 188] },
+      { p: P.backtoblack, size: '500 ml', h: [124, 184] }
+    ]
+  })
+};
 
 // Largura das fotos recortadas (altura 360 na versão pequena e 720 na -lg), para reservar o espaço
 export const IMG_W = {
