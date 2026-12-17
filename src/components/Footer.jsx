@@ -2,6 +2,7 @@ import React from 'react';
 import { PhoneCall, Mail, MapPin, Instagram, ExternalLink, ArrowUp, Youtube } from 'lucide-react';
 import { trackMetaEvent } from '../utils/metaPixel';
 import { openCookiePreferences } from '../utils/cookieConsent';
+import AppLink from './AppLink';
 
 export default function Footer({ setActiveTab, currentUser }) {
   const scrollToTop = () => {
@@ -77,29 +78,29 @@ export default function Footer({ setActiveTab, currentUser }) {
             <h4 className="text-xs font-bold text-white uppercase tracking-wider">Navegação</h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <button onClick={() => { setActiveTab('catalog'); scrollToTop(); }} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="catalogo" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Catálogo de Equipamentos
-                </button>
+                </AppLink>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('categories'); scrollToTop(); }} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="categorias" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Categorias de Produtos
-                </button>
+                </AppLink>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('brands'); scrollToTop(); }} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="marcas" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Marcas Parceiras
-                </button>
+                </AppLink>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('about'); scrollToTop(); }} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="sobre" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Sobre a Empresa
-                </button>
+                </AppLink>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('blog'); scrollToTop(); }} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="blog" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Blog & Artigos Técnicos
-                </button>
+                </AppLink>
               </li>
               <li>
                 <button onClick={() => { setActiveTab('faq'); scrollToTop(); }} className="hover:text-amber-400 transition-colors cursor-pointer flex items-center gap-1.5 text-amber-200">

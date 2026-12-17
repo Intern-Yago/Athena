@@ -92,6 +92,9 @@ export function formatSeoProductTitle(rawTitle) {
 
 export function normalizeCanonicalPath(rawPath) {
   if (!rawPath || typeof rawPath !== 'string') return '/';
+  // Só o ?pagina=N (N > 1) da paginação de categorias e marcas fica no canonical; o resto da query sai
+  const pageMatch = rawPath.split('#')[0].match(/[?&]pagina=(\d+)/);
+  const pageSuffix = pageMatch && Number(pageMatch[1]) > 1 ? `?pagina=${Number(pageMatch[1])}` : '';
   let clean = rawPath.split('?')[0].split('#')[0].trim();
   if (!clean.startsWith('/')) clean = `/${clean}`;
   if (clean === '/catalog' || clean === '/catalogo' || clean === '/inicio' || clean === '/home') {
@@ -101,7 +104,7 @@ export function normalizeCanonicalPath(rawPath) {
   if (clean.length > 1 && clean.endsWith('/')) {
     clean = clean.slice(0, -1);
   }
-  return clean;
+  return `${clean}${pageSuffix}`;
 }
 
 export function setPageSeo({

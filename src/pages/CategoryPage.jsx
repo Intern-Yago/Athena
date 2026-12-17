@@ -8,6 +8,7 @@ import { sortProducts } from '../utils/productSorting';
 import { buildProductRelationsMap, matchProductWithRelations } from '../utils/productSearch';
 import { isProductPublished } from '../utils/imageUrl';
 import { setPageSeo } from '../utils/seoManager';
+import { useListingPage, pageHref, seedFromString } from '../utils/listingPage';
 
 export default function CategoryPage({ 
   categoryId, 
@@ -23,13 +24,18 @@ export default function CategoryPage({
   onToggleComparison,
   initialPriorityQuery = ''
 }) {
-  const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(12);
   const [sortBy, setSortBy] = useState('featured');
   const [searchTerm, setSearchTerm] = useState('');
   const [priorityQuery, setPriorityQuery] = useState(initialPriorityQuery || '');
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
-  const [shuffleSeed, setShuffleSeed] = useState(() => Math.floor(Math.random() * 1000000));
+  // Ordem "destaque" fixa por categoria (antes era aleatória a cada visita): a página 2 mostra sempre os mesmos itens
+  const [shuffleSeed, setShuffleSeed] = useState(() => seedFromString(categoryId));
+  useEffect(() => {
+    setShuffleSeed(seedFromString(categoryId));
+  }, [categoryId]);
+  // Página atual na URL (?pagina=N), com link próprio e canonical da própria página
+  const [currentPage, setCurrentPage] = useListingPage(categoryId, [searchTerm, sortBy, itemsPerPage]);
 
   useEffect(() => {
     setPriorityQuery(initialPriorityQuery || '');
@@ -37,10 +43,6 @@ export default function CategoryPage({
 
   const category = (categories || []).find((c) => c.id === categoryId || c.slug === categoryId);
 
-  // Reset to page 1 when category, search, sort or shuffle changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [categoryId, searchTerm, sortBy, itemsPerPage, shuffleSeed]);
 
   const rawCategoryProducts = (products || []).filter((p) => category && p.categoryId === category.id && isProductPublished(p));
 
@@ -70,16 +72,16 @@ export default function CategoryPage({
       : desc;
 
     setPageSeo({
-      title: customCatTitle,
+      title: currentPage > 1 ? `${customCatTitle} - Página ${currentPage}` : customCatTitle,
       description: customCatDesc,
-      canonicalPath: category ? canonicalPath : slugFromUrl,
+      canonicalPath: category ? pageHref(canonicalPath, currentPage) : slugFromUrl,
       schemaId: 'category-page-json-ld',
       schemaData: {
         "@context": "https://schema.org",
         "@type": "CollectionPage",
         "name": customCatTitle,
         "description": customCatDesc,
-        "url": `https://www.athenaconsultoria.com.br${category ? canonicalPath : slugFromUrl}`,
+        "url": `https://www.athenaconsultoria.com.br${category ? pageHref(canonicalPath, currentPage) : slugFromUrl}`,
         "mainEntity": {
           "@type": "ItemList",
           "numberOfItems": rawCategoryProducts.length,
@@ -87,7 +89,7 @@ export default function CategoryPage({
         }
       }
     });
-  }, [category, categoryId, rawCategoryProducts.length]);
+  }, [category, categoryId, rawCategoryProducts.length, currentPage]);
 
   const normalizeText = (text) => {
     if (!text) return '';
@@ -151,13 +153,14 @@ export default function CategoryPage({
 
   // Pagination calculation
   const totalPages = Math.ceil(sortedProducts.length / itemsPerPage);
+  const safePage = Math.min(currentPage, Math.max(totalPages, 1));
   const paginatedProducts = sortedProducts.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    (safePage - 1) * itemsPerPage,
+    safePage * itemsPerPage
   );
 
   const goToPage = (pageNumber) => {
-    setCurrentPage(pageNumber);
+    setCurrentPage(pageNumber, { push: true });
     window.scrollTo({ top: 200, behavior: 'smooth' });
   };
 
@@ -337,8 +340,9 @@ export default function CategoryPage({
 
               {/* Pagination Controls */}
               <Pagination
-                currentPage={currentPage}
+                currentPage={safePage}
                 totalPages={totalPages}
+                getPageHref={(n) => pageHref(`/categoria/${category.slug || category.id}`, n)}
                 totalItems={sortedProducts.length}
                 itemsPerPage={itemsPerPage}
                 onPageChange={goToPage}

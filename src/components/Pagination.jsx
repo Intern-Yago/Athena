@@ -1,5 +1,29 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { isPlainLeftClick } from '../utils/links';
+
+function PageControl({ page, disabled, getPageHref, onPageChange, children, ...rest }) {
+  if (getPageHref && !disabled) {
+    return (
+      <a
+        href={getPageHref(page)}
+        onClick={(e) => {
+          if (!isPlainLeftClick(e)) return;
+          e.preventDefault();
+          onPageChange(page);
+        }}
+        {...rest}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <button type="button" disabled={disabled} onClick={() => onPageChange(page)} {...rest}>
+      {children}
+    </button>
+  );
+}
 
 /**
  * Calculates sliding window pagination items with ellipses.
@@ -55,7 +79,9 @@ export default function Pagination({
   totalItems = 0,
   itemsPerPage = 20,
   onPageChange,
-  siblingCount = 1
+  siblingCount = 1,
+  // Opcional: (n) => URL da página n. Com ele, os controles viram <a href> (buscadores seguem a paginação)
+  getPageHref = null
 }) {
   if (totalPages <= 1 && totalItems <= itemsPerPage) {
     return null;
@@ -68,25 +94,25 @@ export default function Pagination({
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 w-full">
         {/* First Page Button */}
-        <button
-          onClick={() => onPageChange(1)}
+        <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
+          page={1}
           disabled={currentPage === 1}
           title="Primeira Página"
           className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronsLeft className="w-4 h-4" />
-        </button>
+        </PageControl>
 
         {/* Previous Page Button */}
-        <button
-          onClick={() => onPageChange(currentPage - 1)}
+        <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
+          page={currentPage - 1}
           disabled={currentPage === 1}
           title="Página Anterior"
           className="btn-secondary py-1.5 px-2.5 sm:px-3 text-xs gap-1 disabled:opacity-30 disabled:cursor-not-allowed font-bold"
         >
           <ChevronLeft className="w-4 h-4" />
           <span className="hidden xs:inline sm:inline">Anterior</span>
-        </button>
+        </PageControl>
 
         {/* Dynamic Page Range with Ellipses */}
         <div className="flex items-center gap-1 sm:gap-1.5">
@@ -94,30 +120,30 @@ export default function Pagination({
             if (pageItem === 'LEFT_DOTS') {
               const jumpTarget = Math.max(1, currentPage - 5);
               return (
-                <button
+                <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
                   key={`left-dots-${index}`}
-                  onClick={() => onPageChange(jumpTarget)}
+                  page={jumpTarget}
                   title={`Voltar 5 páginas (Pág. ${jumpTarget})`}
                   className="group w-8 h-8 rounded-xl font-bold text-xs flex items-center justify-center text-slate-400 hover:text-amber-700 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-all cursor-pointer"
                 >
                   <span className="group-hover:hidden tracking-tighter font-extrabold text-sm">...</span>
                   <ChevronsLeft className="w-4 h-4 hidden group-hover:block text-amber-600" />
-                </button>
+                </PageControl>
               );
             }
 
             if (pageItem === 'RIGHT_DOTS') {
               const jumpTarget = Math.min(totalPages, currentPage + 5);
               return (
-                <button
+                <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
                   key={`right-dots-${index}`}
-                  onClick={() => onPageChange(jumpTarget)}
+                  page={jumpTarget}
                   title={`Avançar 5 páginas (Pág. ${jumpTarget})`}
                   className="group w-8 h-8 rounded-xl font-bold text-xs flex items-center justify-center text-slate-400 hover:text-amber-700 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-all cursor-pointer"
                 >
                   <span className="group-hover:hidden tracking-tighter font-extrabold text-sm">...</span>
                   <ChevronsRight className="w-4 h-4 hidden group-hover:block text-amber-600" />
-                </button>
+                </PageControl>
               );
             }
 
@@ -125,9 +151,9 @@ export default function Pagination({
             const isActive = currentPage === pageNumber;
 
             return (
-              <button
+              <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
                 key={pageNumber}
-                onClick={() => onPageChange(pageNumber)}
+                page={pageNumber}
                 aria-current={isActive ? 'page' : undefined}
                 className={`w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-xl font-extrabold text-xs transition-all flex items-center justify-center cursor-pointer ${
                   isActive
@@ -136,31 +162,31 @@ export default function Pagination({
                 }`}
               >
                 {pageNumber}
-              </button>
+              </PageControl>
             );
           })}
         </div>
 
         {/* Next Page Button */}
-        <button
-          onClick={() => onPageChange(currentPage + 1)}
+        <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
+          page={currentPage + 1}
           disabled={currentPage === totalPages}
           title="Próxima Página"
           className="btn-secondary py-1.5 px-2.5 sm:px-3 text-xs gap-1 disabled:opacity-30 disabled:cursor-not-allowed font-bold"
         >
           <span className="hidden xs:inline sm:inline">Próxima</span>
           <ChevronRight className="w-4 h-4" />
-        </button>
+        </PageControl>
 
         {/* Last Page Button */}
-        <button
-          onClick={() => onPageChange(totalPages)}
+        <PageControl getPageHref={getPageHref} onPageChange={onPageChange}
+          page={totalPages}
           disabled={currentPage === totalPages}
           title="Última Página"
           className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronsRight className="w-4 h-4" />
-        </button>
+        </PageControl>
       </div>
     </div>
   );

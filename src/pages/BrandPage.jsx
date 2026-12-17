@@ -8,6 +8,7 @@ import { sortProducts } from '../utils/productSorting';
 import { buildProductRelationsMap, matchProductWithRelations } from '../utils/productSearch';
 import { isProductPublished } from '../utils/imageUrl';
 import { setPageSeo } from '../utils/seoManager';
+import { useListingPage, pageHref, seedFromString } from '../utils/listingPage';
 
 export default function BrandPage({
   brandId,
@@ -22,12 +23,17 @@ export default function BrandPage({
   comparisonList,
   onToggleComparison
 }) {
-  const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(12);
   const [sortBy, setSortBy] = useState('featured');
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
-  const [shuffleSeed, setShuffleSeed] = useState(() => Math.floor(Math.random() * 1000000));
+  // Ordem "destaque" fixa por marca (antes era aleatória a cada visita): a página 2 mostra sempre os mesmos itens
+  const [shuffleSeed, setShuffleSeed] = useState(() => seedFromString(brandId));
+  useEffect(() => {
+    setShuffleSeed(seedFromString(brandId));
+  }, [brandId]);
+  // Página atual na URL (?pagina=N), com link próprio e canonical da própria página
+  const [currentPage, setCurrentPage] = useListingPage(brandId, [searchTerm, sortBy, itemsPerPage]);
 
   const brand = useMemo(() => {
     if (!brands || brands.length === 0) return null;
@@ -39,10 +45,6 @@ export default function BrandPage({
     ) || null;
   }, [brands, brandId]);
 
-  // Reset to page 1 when brand, search, sort or shuffle changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [brandId, searchTerm, sortBy, itemsPerPage, shuffleSeed]);
 
   const rawBrandProducts = (products || []).filter((p) => brand && p.brandId === brand.id && isProductPublished(p));
 
@@ -76,7 +78,7 @@ export default function BrandPage({
         "@type": "CollectionPage",
         "name": customTitle,
         "description": desc,
-        "url": `https://www.athenaconsultoria.com.br${brand ? canonicalPath : slugFromUrl}`,
+        "url": `https://www.athenaconsultoria.com.br${brand ? pageHref(canonicalPath, currentPage) : slugFromUrl}`,
         "mainEntity": {
           "@type": "ItemList",
           "numberOfItems": rawBrandProducts.length,
@@ -110,9 +112,9 @@ export default function BrandPage({
     }
 
     setPageSeo({
-      title: customTitle,
+      title: currentPage > 1 ? `${customTitle} - Página ${currentPage}` : customTitle,
       description: desc,
-      canonicalPath: brand ? canonicalPath : slugFromUrl,
+      canonicalPath: brand ? pageHref(canonicalPath, currentPage) : slugFromUrl,
       image: brand?.logo,
       schemaId: 'brand-page-json-ld',
       schemaData: {
@@ -120,7 +122,7 @@ export default function BrandPage({
         "@graph": schemaGraph
       }
     });
-  }, [brand, brandId, rawBrandProducts.length]);
+  }, [brand, brandId, rawBrandProducts.length, currentPage]);
 
   const normalizeText = (text) => {
     if (!text) return '';
@@ -169,13 +171,14 @@ export default function BrandPage({
 
   // Pagination calculation
   const totalPages = Math.ceil(sortedProducts.length / itemsPerPage);
+  const safePage = Math.min(currentPage, Math.max(totalPages, 1));
   const paginatedProducts = sortedProducts.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    (safePage - 1) * itemsPerPage,
+    safePage * itemsPerPage
   );
 
   const goToPage = (pageNumber) => {
-    setCurrentPage(pageNumber);
+    setCurrentPage(pageNumber, { push: true });
     window.scrollTo({ top: 200, behavior: 'smooth' });
   };
   if (!brand) {
@@ -390,8 +393,9 @@ export default function BrandPage({
 
               {/* Pagination Controls */}
               <Pagination
-                currentPage={currentPage}
+                currentPage={safePage}
                 totalPages={totalPages}
+                getPageHref={(n) => pageHref(`/marca/${brand.slug || brand.id}`, n)}
                 totalItems={sortedProducts.length}
                 itemsPerPage={itemsPerPage}
                 onPageChange={goToPage}

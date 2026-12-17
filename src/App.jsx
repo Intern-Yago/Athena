@@ -37,6 +37,7 @@ import APointsBanner from './components/APointsBanner';
 import EmailVerificationModal from './components/EmailVerificationModal';
 import ForceChangePasswordModal from './components/ForceChangePasswordModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
+import AppLink from './components/AppLink';
 import PromoPopupModal from './components/PromoPopupModal';
 import { CartProvider, useCart } from './context/CartContext';
 
@@ -1742,9 +1743,10 @@ export default function App() {
                 .map((cat) => {
                 const catProducts = (publicProducts || []).filter((p) => p.categoryId === cat.id);
                 return (
-                  <div 
-                    key={cat.id} 
-                    onClick={() => navigateTo(`categoria/${cat.slug || cat.id}`)}
+                  <AppLink
+                    key={cat.id}
+                    to={`categoria/${cat.slug || cat.id}`}
+                    onNavigate={navigateTo}
                     className="card p-5 bg-white border border-slate-200/90 hover:border-amber-400 cursor-pointer flex flex-col justify-between space-y-3 group shadow-2xs hover:shadow-md transition-all rounded-2xl"
                   >
                     <div className="space-y-2.5">
@@ -1769,7 +1771,7 @@ export default function App() {
                         Ver página <ArrowRight className="w-3.5 h-3.5 text-amber-600 group-hover:translate-x-0.5 transition-transform" />
                       </span>
                     </div>
-                  </div>
+                  </AppLink>
                 );
               })}
             </div>
@@ -1802,9 +1804,10 @@ export default function App() {
               {brandsToShow.map((b) => {
                 const brandProducts = (publicProducts || []).filter((p) => p.brandId === b.id);
                 return (
-                  <div 
+                  <AppLink
                     key={b.id}
-                    onClick={() => navigateTo(`marca/${b.slug || b.id}`)}
+                    to={`marca/${b.slug || b.id}`}
+                    onNavigate={navigateTo}
                     className="card p-6 bg-white border-slate-200 hover:border-sky-400 cursor-pointer flex flex-col justify-between space-y-4 group shadow-xs hover:shadow-md transition-all"
                   >
                     <div className="space-y-3">
@@ -1835,7 +1838,7 @@ export default function App() {
                         Ver página <ArrowRight className="w-3.5 h-3.5 text-sky-600 group-hover:translate-x-1 transition-transform" />
                       </span>
                     </div>
-                  </div>
+                  </AppLink>
                 );
               })}
             </div>

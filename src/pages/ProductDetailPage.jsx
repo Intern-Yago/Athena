@@ -48,6 +48,7 @@ import {
   Ruler
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import AppLink from '../components/AppLink';
 import { isProductQuoteOnly, getVariantAvailability, isVariantActiveForSale, getVariantGalleryImages } from '../utils/productVariants';
 
 export function getVideoEmbedInfo(url) {
@@ -870,25 +871,25 @@ export default function ProductDetailPage({
         {/* Category & Brand Pills + Badges */}
         <div className="flex flex-wrap items-center gap-2">
           {category && (
-            <button 
-              type="button"
-              onClick={() => onNavigate(`categoria/${category.slug || category.id}`)}
+            <AppLink
+              to={`categoria/${category.slug || category.id}`}
+              onNavigate={onNavigate}
               className="badge badge-gray hover:bg-slate-200 cursor-pointer"
             >
               <Layers className="w-3 h-3 text-amber-600" />
               {category.name}
-            </button>
+            </AppLink>
           )}
 
           {brand && (
-            <button 
-              type="button"
-              onClick={() => onNavigate(`marca/${brand.slug || brand.id}`)}
+            <AppLink
+              to={`marca/${brand.slug || brand.id}`}
+              onNavigate={onNavigate}
               className="badge badge-blue hover:bg-sky-100 cursor-pointer"
             >
               <Tag className="w-3 h-3 text-sky-600" />
               {brand.name}
-            </button>
+            </AppLink>
           )}
 
           {/* Selo de Marca Autorizada (Pacote B - Governança) */}
@@ -1126,20 +1127,18 @@ export default function ProductDetailPage({
           </button>
 
           <div className="flex items-center gap-2 text-slate-500 font-medium hidden sm:flex">
-            <span 
-              onClick={() => onNavigate('catalog')} 
-              className="hover:text-amber-600 cursor-pointer"
-            >
+            <AppLink to="catalogo" onNavigate={onNavigate} className="hover:text-amber-600 cursor-pointer">
               Catálogo
-            </span>
+            </AppLink>
             <span>/</span>
             {category && (
-              <span 
-                onClick={() => onNavigate(`categoria/${category.slug || category.id}`)} 
+              <AppLink
+                to={`categoria/${category.slug || category.id}`}
+                onNavigate={onNavigate}
                 className="hover:text-amber-600 cursor-pointer"
               >
                 {category.name}
-              </span>
+              </AppLink>
             )}
             <span>/</span>
             <span className="text-slate-900 font-bold truncate max-w-xs">{product.name}</span>
@@ -2038,9 +2037,10 @@ export default function ProductDetailPage({
                   : (relBadge?.label || 'Sob Consulta');
 
                 return (
-                  <div 
+                  <AppLink
                     key={relProduct.id}
-                    onClick={() => onNavigate(`produto/${relProduct.slug || relProduct.id}`)}
+                    to={`produto/${relProduct.slug || relProduct.id}`}
+                    onNavigate={onNavigate}
                     className="group bg-white border border-slate-200 hover:border-amber-400 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
                   >
                     <div>
@@ -2088,12 +2088,12 @@ export default function ProductDetailPage({
                           </span>
                         )}
                       </div>
-                      <button className="w-full py-1.5 rounded-lg bg-slate-100 group-hover:bg-amber-600 group-hover:text-white text-slate-700 text-[10px] font-bold transition-colors flex items-center justify-center gap-1">
+                      <span className="w-full py-1.5 rounded-lg bg-slate-100 group-hover:bg-amber-600 group-hover:text-white text-slate-700 text-[10px] font-bold transition-colors flex items-center justify-center gap-1">
                         <span>Ver Ficha</span>
                         <ArrowRight className="w-3 h-3" />
-                      </button>
+                      </span>
                     </div>
-                  </div>
+                  </AppLink>
                 );
               })}
             </div>

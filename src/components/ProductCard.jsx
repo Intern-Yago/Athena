@@ -8,6 +8,7 @@ import { isProductPublished } from '../utils/imageUrl';
 import { isVariantVisibleInCatalog } from '../utils/productVariants';
 import { trackMetaEvent } from '../utils/metaPixel';
 import ProductVariantSelectModal from './ProductVariantSelectModal';
+import { isPlainLeftClick } from '../utils/links';
 
 export default function ProductCard({ 
   product, 
@@ -22,6 +23,14 @@ export default function ProductCard({
   viewMode = 'grid'
 }) {
   const [activePreviewImage, setActivePreviewImage] = useState(null);
+  // Link real para o produto (buscadores e "abrir em nova aba"); clique comum segue a navegação rápida da SPA
+  const productHref = `/produto/${product.slug || product.id}`;
+  const handleProductLinkClick = (e) => {
+    e.stopPropagation();
+    if (!isPlainLeftClick(e)) return;
+    e.preventDefault();
+    onSelectProduct(product);
+  };
   const [isVariantModalOpen, setIsVariantModalOpen] = useState(false);
   const { addToCart, openDirectCheckout, requireVerification } = useCart();
   
@@ -102,22 +111,24 @@ export default function ProductCard({
           className="relative w-full md:w-80 h-64 md:h-auto bg-gradient-to-b from-slate-50 to-slate-100 flex items-center justify-center p-4 cursor-pointer shrink-0 border-b md:border-b-0 md:border-r border-slate-200/80 overflow-hidden"
           onClick={() => onSelectProduct(product)}
         >
-          {currentCardImage ? (
-            <img 
-              src={currentCardImage} 
-              alt={product.altText || product.name}
-              loading="lazy"
-              decoding="async"
-              width="320"
-              height="256"
-              className="w-full h-full max-h-56 object-contain group-hover:scale-105 transition-transform duration-300"
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center text-slate-300 select-none">
-              <Package className="w-12 h-12 stroke-[1.5]" />
-              <span className="text-[10px] text-slate-400 font-semibold mt-1">Sem foto cadastrada</span>
-            </div>
-          )}
+          <a href={productHref} onClick={handleProductLinkClick} tabIndex={-1} aria-hidden="true" className="w-full h-full flex items-center justify-center">
+            {currentCardImage ? (
+              <img 
+                src={currentCardImage} 
+                alt={product.altText || product.name}
+                loading="lazy"
+                decoding="async"
+                width="320"
+                height="256"
+                className="w-full h-full max-h-56 object-contain group-hover:scale-105 transition-transform duration-300"
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center text-slate-300 select-none">
+                <Package className="w-12 h-12 stroke-[1.5]" />
+                <span className="text-[10px] text-slate-400 font-semibold mt-1">Sem foto cadastrada</span>
+              </div>
+            )}
+          </a>
 
           {/* Badges Overlay - Somente selo promocional (ex: Lançamento) ou Rascunho para admin */}
           <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10 pointer-events-none">
@@ -254,11 +265,10 @@ export default function ProductCard({
               )}
             </div>
 
-            <h3 
-              onClick={() => onSelectProduct(product)}
-              className="text-base sm:text-lg font-bold text-slate-900 hover:text-amber-600 cursor-pointer transition-colors leading-snug"
-            >
-              {product.name}
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 hover:text-amber-600 cursor-pointer transition-colors leading-snug">
+              <a href={productHref} onClick={handleProductLinkClick}>
+                {product.name}
+              </a>
             </h3>
 
             <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
@@ -406,22 +416,24 @@ export default function ProductCard({
         className="relative h-64 sm:h-72 w-full bg-gradient-to-b from-slate-50 to-slate-100/70 flex items-center justify-center p-4 cursor-pointer overflow-hidden border-b border-slate-100" 
         onClick={() => onSelectProduct(product)}
       >
-        {currentCardImage ? (
-          <img 
-            src={currentCardImage} 
-            alt={product.altText || product.name}
-            loading="lazy"
-            decoding="async"
-            width="320"
-            height="288"
-            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-          />
-        ) : (
-          <div className="flex flex-col items-center justify-center text-slate-300 select-none">
-            <Package className="w-14 h-14 stroke-[1.5]" />
-            <span className="text-[10px] text-slate-400 font-semibold mt-1.5">Sem foto cadastrada</span>
-          </div>
-        )}
+        <a href={productHref} onClick={handleProductLinkClick} tabIndex={-1} aria-hidden="true" className="w-full h-full flex items-center justify-center">
+          {currentCardImage ? (
+            <img 
+              src={currentCardImage} 
+              alt={product.altText || product.name}
+              loading="lazy"
+              decoding="async"
+              width="320"
+              height="288"
+              className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center text-slate-300 select-none">
+              <Package className="w-14 h-14 stroke-[1.5]" />
+              <span className="text-[10px] text-slate-400 font-semibold mt-1.5">Sem foto cadastrada</span>
+            </div>
+          )}
+        </a>
 
         {/* Top Badges (Category & Custom Badges) */}
         <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none z-10">
@@ -544,11 +556,10 @@ export default function ProductCard({
           </div>
 
           {/* Title */}
-          <h3 
-            onClick={() => onSelectProduct(product)}
-            className="text-sm sm:text-base font-extrabold text-slate-900 line-clamp-2 hover:text-amber-600 cursor-pointer transition-colors leading-snug"
-          >
-            {product.name}
+          <h3 className="text-sm sm:text-base font-extrabold text-slate-900 line-clamp-2 hover:text-amber-600 cursor-pointer transition-colors leading-snug">
+            <a href={productHref} onClick={handleProductLinkClick}>
+              {product.name}
+            </a>
           </h3>
 
           {/* Short Description */}

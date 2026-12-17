@@ -18,6 +18,7 @@ import {
 import { MACRO_DEPARTMENTS, getCategoriesForDepartment } from '../data/departmentsData';
 import { isProductPublished } from '../utils/imageUrl';
 import { buildProductRelationsMap, matchProductWithRelations, normalizeSearchText } from '../utils/productSearch';
+import AppLink from './AppLink';
 
 // Icon resolver map for macro departments
 const DEPT_ICONS = {
@@ -185,12 +186,11 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                 return listToRender.map((b) => {
                   const count = (products || []).filter(p => p.brandId === b.id && isProductPublished(p)).length;
                   return (
-                    <div
+                    <AppLink
                       key={b.id}
-                      onClick={() => {
-                        onNavigate(`marca/${b.slug || b.id}`);
-                        onClose();
-                      }}
+                      to={`marca/${b.slug || b.id}`}
+                      onNavigate={onNavigate}
+                      onClick={onClose}
                       className="p-3.5 rounded-xl border border-slate-200 hover:border-sky-400 bg-slate-50 hover:bg-sky-50/60 cursor-pointer transition-colors flex items-center justify-between group"
                     >
                       <div className="space-y-0.5">
@@ -202,7 +202,7 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                         </span>
                       </div>
                       <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-600" />
-                    </div>
+                    </AppLink>
                   );
                 });
               })()}
@@ -430,12 +430,11 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                     {currentDept.categories.map((cat) => {
                       const count = categoryCounts.get(cat.id) || 0;
                       return (
-                        <div
+                        <AppLink
                           key={cat.id}
-                          onClick={() => {
-                            onNavigate(`categoria/${cat.slug || cat.id}`);
-                            onClose();
-                          }}
+                          to={`categoria/${cat.slug || cat.id}`}
+                          onNavigate={onNavigate}
+                          onClick={onClose}
                           className="p-3 rounded-xl border border-slate-200/90 hover:border-amber-500 bg-white hover:bg-amber-50/40 cursor-pointer transition-all flex items-center justify-between group shadow-2xs hover:shadow-xs"
                         >
                           <div className="space-y-0.5 min-w-0 pr-2">
@@ -447,7 +446,7 @@ export default function MegaMenu({ type, categories, brands, products, onNavigat
                             </span>
                           </div>
                           <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-amber-600 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                        </div>
+                        </AppLink>
                       );
                     })}
                   </div>
