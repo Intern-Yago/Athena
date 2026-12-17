@@ -4,7 +4,9 @@
  * Server-Side Telemetry Gateway: Meta Conversions API (CAPI) + TikTok Events API (v1.3).
  *
  * Envia eventos de conversão e navegação diretamente do servidor Node.js para:
- * 1. Graph API da Meta (v19.0) nos dois Datasets (`2181846082544846` e `2198770257418355`).
+ * 1. Graph API da Meta (v19.0) no Dataset `2181846082544846` (pixel "Site" do business da Athena).
+ *    O segundo pixel (`2198770257418355`) saiu do site em 17/12/2026: não era usado por
+ *    nenhum público, catálogo ou campanha e tinha regras automáticas que duplicavam eventos.
  * 2. TikTok Events API (`/open_api/v1.3/event/track/`) no Pixel (`DBCEG2JC77UASCMGEM1G`).
  *
  * Contorna bloqueadores de anúncio (AdBlock / ITP Safari) e realiza desduplicação nativa
@@ -19,7 +21,7 @@ const { isAnalyticsIgnoredIp } = require('../utils/network');
 
 const router = express.Router();
 
-const DEFAULT_META_DATASET_IDS = ['2181846082544846', '2198770257418355'];
+const DEFAULT_META_DATASET_ID = '2181846082544846';
 const DEFAULT_TIKTOK_PIXEL_ID = 'DBCEG2JC77UASCMGEM1G';
 
 function sha256Hash(value) {
@@ -133,14 +135,13 @@ router.post('/capi', async (req, res) => {
     const tasks = [];
 
     // =========================================================================
-    // 1. DISPARO META CONVERSIONS API (CAPI) - 2 DATASETS
+    // 1. DISPARO META CONVERSIONS API (CAPI)
     // =========================================================================
     const primaryMetaToken =
       process.env.META_CAPI_ACCESS_TOKEN ||
       process.env.META_CAPI_TOKEN ||
       process.env.FACEBOOK_CAPI_TOKEN ||
       '';
-    const secondaryMetaToken = process.env.META_CAPI_TOKEN_SECONDARY || primaryMetaToken;
 
     if (primaryMetaToken) {
       const metaUserPayload = {
@@ -168,10 +169,7 @@ router.post('/capi', async (req, res) => {
         custom_data: customData
       };
 
-      const metaTargets = [
-        { datasetId: DEFAULT_META_DATASET_IDS[0], token: primaryMetaToken },
-        { datasetId: DEFAULT_META_DATASET_IDS[1], token: secondaryMetaToken }
-      ].filter(t => Boolean(t.token));
+      const metaTargets = [{ datasetId: DEFAULT_META_DATASET_ID, token: primaryMetaToken }];
 
       metaTargets.forEach(({ datasetId, token }) => {
         const body = {

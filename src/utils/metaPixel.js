@@ -14,14 +14,14 @@
  *    - Anexa automaticamente em TODOS os eventos os campos `descricao`, `diretorio`, `secao`,
  *      `url_completa`, `pagina_anterior` e `titulo_pagina` para facilitar a leitura humana no
  *      Gerenciador de Eventos da Meta e no Google Analytics 4.
- * 3. Disparo Duplo Sincronizado (Dual-Dispatch + CAPI):
- *    - Envia eventos padrão e personalizados simultaneamente para os 2 Datasets do Meta Pixel (`fbq`),
+ * 3. Disparo Sincronizado (Navegador + CAPI):
+ *    - Envia eventos padrão e personalizados para o Dataset do Meta Pixel (`fbq`),
  *      para a API de Conversões Server-Side (`/api/analytics/capi` com desduplicação `eventID`)
  *      e para a camada de dados do Google Tag Manager / GA4 (`window.dataLayer`).
  */
 
 export const META_PIXEL_ID = '2181846082544846';
-export const META_PIXEL_IDS = ['2181846082544846', '2198770257418355'];
+export const META_PIXEL_IDS = ['2181846082544846'];
 export const TIKTOK_PIXEL_ID = 'DBCEG2JC77UASCMGEM1G';
 export const GA4_MEASUREMENT_ID = 'G-8LBCQ5SBNR';
 export const GOOGLE_ADS_ID = 'AW-18529036413';
@@ -427,7 +427,7 @@ function getCookieValue(cookieName) {
 
 /**
  * Envia o evento em segundo plano para a API de Conversões (CAPI) no servidor Node.js,
- * utilizando o mesmo `eventId` para desduplicação automática na Meta nos 2 Datasets.
+ * utilizando o mesmo `eventId` para desduplicação automática na Meta.
  */
 function sendServerCapiEvent(eventName, eventId, params = {}) {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return;
@@ -558,7 +558,7 @@ function callBrowserPixel(args) {
 }
 
 /**
- * Dispara um Evento Padrão (Standard Event) nos 2 Conjuntos de Dados do Meta Pixel
+ * Dispara um Evento Padrão (Standard Event) no Conjunto de Dados do Meta Pixel
  * (via Browser + CAPI Server-Side com desduplicação), no TikTok Pixel e espelha automaticamente no GA4/GTM.
  * Ignora automaticamente caso o usuário logado seja Staff/Admin.
  *
@@ -572,7 +572,7 @@ export function trackMetaEvent(eventName, params = {}) {
   const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   try {
-    // Dispara automaticamente para todos os Datasets inicializados (2181846082544846 e 2198770257418355)
+    // Dispara para o Dataset inicializado (2181846082544846)
     callBrowserPixel(['track', eventName, enriched, { eventID: eventId }]);
   } catch (err) {
     console.warn('[Meta Pixel Warning]:', err.message);
@@ -581,7 +581,7 @@ export function trackMetaEvent(eventName, params = {}) {
   // Dispara no TikTok Pixel (se inicializado)
   dispatchTikTokEvent(eventName, enriched, eventId);
 
-  // Envia via Server-Side CAPI com o mesmo eventID (desduplicado nos 2 Datasets)
+  // Envia via Server-Side CAPI com o mesmo eventID (desduplicado)
   sendServerCapiEvent(eventName, eventId, enriched);
 
   // Para PageView, o App.jsx já gerencia o push dedicado de virtual_page_view com path/title
@@ -602,7 +602,7 @@ export function trackMetaEvent(eventName, params = {}) {
 }
 
 /**
- * Dispara um Evento Personalizado (Custom Event) nos 2 Conjuntos de Dados do Meta Pixel
+ * Dispara um Evento Personalizado (Custom Event) no Conjunto de Dados do Meta Pixel
  * (`fbq('trackCustom', ...)` + CAPI Server-Side), no TikTok Pixel e espelha no Google Tag Manager / GA4 (`window.dataLayer`).
  * Ignora automaticamente caso o usuário logado seja Staff/Admin.
  *
@@ -616,7 +616,7 @@ export function trackMetaCustom(eventName, params = {}) {
   const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   try {
-    // Dispara automaticamente para todos os Datasets inicializados (2181846082544846 e 2198770257418355)
+    // Dispara para o Dataset inicializado (2181846082544846)
     callBrowserPixel(['trackCustom', eventName, enriched, { eventID: eventId }]);
   } catch (err) {
     console.warn('[Meta Pixel Custom Warning]:', err.message);
@@ -625,7 +625,7 @@ export function trackMetaCustom(eventName, params = {}) {
   // Dispara no TikTok Pixel (se inicializado)
   dispatchTikTokEvent(eventName, enriched, eventId);
 
-  // Envia via Server-Side CAPI com o mesmo eventID (desduplicado nos 2 Datasets)
+  // Envia via Server-Side CAPI com o mesmo eventID (desduplicado)
   sendServerCapiEvent(eventName, eventId, enriched);
 
   const gaSnakeName = String(eventName)
