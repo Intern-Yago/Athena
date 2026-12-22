@@ -1905,6 +1905,44 @@ router.get('/catalog/products', async (req, res) => {
   }
 });
 
+// Descrição curta, fotos e especificações do produto, como estão no site (aberto ao clicar no nome no catálogo).
+const stripMarkdown = (t) => String(t || '')
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/\*\*|__|`/g, '')
+  .replace(/^#+\s*/gm, '')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/[ \t]+/g, ' ')
+  .trim();
+
+router.get('/catalog/products/:id/details', async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT id, name, slug, status, image, images, description, specs FROM products WHERE id = $1 AND status <> 'deleted'`,
+      [req.params.id]
+    );
+    const p = rows[0];
+    if (!p) return res.status(404).json({ success: false, error: 'Produto não encontrado' });
+    const paragraphs = stripMarkdown(p.description).split(/\n\s*\n/).map((s) => s.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
+    let resumo = paragraphs.slice(0, 2).join('\n\n');
+    if (resumo.length > 700) resumo = `${resumo.slice(0, 700).replace(/\s+\S*$/, '')}…`;
+    const images = [...new Set([p.image, ...(Array.isArray(p.images) ? p.images : [])].filter((u) => typeof u === 'string' && u))];
+    const specs = (Array.isArray(p.specs) ? p.specs : []).map(stripMarkdown).filter(Boolean).slice(0, 12);
+    res.json({
+      success: true,
+      data: {
+        id: p.id,
+        name: p.name,
+        resumo,
+        images,
+        specs,
+        url: p.status === 'published' && p.slug ? `https://www.athenaconsultoria.com.br/produto/${p.slug}` : null,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/orders', async (req, res) => {
   try {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
@@ -2163,6 +2201,29 @@ router.post('/whatsapp-reader/connect', async (req, res) => {
     await whatsappReader.start();
     recordAuditLog({ actor: { id: req.crmUser?.id, name: req.crmUser?.name, email: req.crmUser?.email, role: req.crmUser?.role }, action: 'whatsapp_reader_connect' });
     res.json({ success: true, data: await whatsappReader.getStatus() });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+// Leitura das conversas guardadas pelo leitor (só admin; cada leitura fica no log de auditoria)
+const waReadActor = (req) => ({ id: req.crmUser?.id, name: req.crmUser?.name, email: req.crmUser?.email, role: req.crmUser?.role });
+router.get('/whatsapp-reader/conversations', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin lê as conversas do WhatsApp.' });
+  try {
+    const { search, days, limit } = req.query;
+    const data = await whatsappReader.listConversations({ search, days, limit });
+    recordAuditLog({ actor: waReadActor(req), action: 'whatsapp_reader_list', targetName: String(search || '').slice(0, 80) || 'todas', details: { count: data.length } });
+    res.json({ success: true, data });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.get('/whatsapp-reader/messages', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin lê as conversas do WhatsApp.' });
+  const phone = String(req.query.phone || '').replace(/\D/g, '');
+  if (phone.length < 8) return res.status(400).json({ success: false, error: 'Informe o telefone (com DDD).' });
+  try {
+    const days = Math.min(Math.max(Number(req.query.days) || 60, 1), 365);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 250, 1), 1000);
+    const data = await whatsappReader.getMessagesForPhone(phone, { days, limit });
+    recordAuditLog({ actor: waReadActor(req), action: 'whatsapp_reader_read', targetName: phone, details: { count: data.length, days } });
+    res.json({ success: true, data });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 router.post('/whatsapp-reader/disconnect', async (req, res) => {

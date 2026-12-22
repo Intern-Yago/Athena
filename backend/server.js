@@ -42,6 +42,7 @@ const feedRoutes = require('./routes/feedRoutes');
 const { generateAndSyncCatalogToR2 } = feedRoutes;
 const capiRoutes = require('./routes/capiRoutes');
 const telegramWebhookRoutes = require('./routes/telegramWebhookRoutes');
+const { mountMcp, isMcpPublicPath } = require('./mcp');
 const orderService = require('./services/orderService');
 const { calculateShipping, cleanCep } = require('./services/melhorEnvioService');
 
@@ -589,6 +590,7 @@ if (ATHENA_ORIGIN_SECRET) {
       req.path.startsWith('/api/telegram') ||
       req.path.startsWith('/api/feeds/') ||
       req.headers['user-agent']?.includes('Render/') ||
+      isMcpPublicPath(req.path) ||
       isPublicCrawler
     ) {
       return next();
@@ -1213,6 +1215,22 @@ async function checkPasswordAsync(inputPassword, storedPassword) {
     return false;
   }
 }
+
+// -------------------------------------------------------------
+// MCP REMOTO (Claude, ChatGPT e outros clientes de IA) — site + CRM com login OAuth do CRM
+// -------------------------------------------------------------
+mountMcp(app, {
+  pool,
+  port: PORT,
+  generateToken,
+  checkPassword: checkPasswordAsync,
+  signingSecret: JWT_SECRET,
+  logSecurityEvent: (event) => logSecurityEvent(event),
+  getClientIp,
+  loginLimiter,
+  loginSlowDown,
+  originSecret: process.env.ATHENA_ORIGIN_SECRET,
+});
 
 async function initDb() {
   if (pool) {

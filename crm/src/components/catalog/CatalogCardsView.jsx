@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, ChevronLeft, ChevronRight, Package, Barcode, Printer, Check, X, Tag, ChevronDown } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Package, Barcode, Printer, Check, X, Tag, ChevronDown, ExternalLink, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { barcodeSvg } from './barcodeSvg';
@@ -90,8 +90,84 @@ function PriceTables({ tabelas, isDark }) {
   );
 }
 
+// Detalhes do site (descrição, fotos, especificações), buscados só quando alguém clica: guardados para não buscar de novo.
+const detailsCache = new Map();
+function useProductDetails() {
+  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  return React.useCallback((id) => {
+    if (!detailsCache.has(id)) {
+      const pr = fetch(`${API_BASE_URL}/crm/catalog/products/${encodeURIComponent(id)}/details`, { headers: getAuthHeaders() })
+        .then((r) => r.json())
+        .then((j) => { if (!j.success) throw new Error(j.error || 'Erro ao buscar a descrição'); return j.data; })
+        .catch((e) => { detailsCache.delete(id); throw e; });
+      detailsCache.set(id, pr);
+    }
+    return detailsCache.get(id);
+  }, [API_BASE_URL, getAuthHeaders]);
+}
+
+/** Foto em tela cheia, com as outras fotos do produto. Esc ou clique fora fecha; setas trocam. */
+function ImageLightbox({ name, images, index, onIndex, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight') onIndex((index + 1) % images.length);
+      else if (e.key === 'ArrowLeft') onIndex((index - 1 + images.length) % images.length);
+    };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [index, images.length, onIndex, onClose]);
+  const many = images.length > 1;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/90 flex flex-col" role="dialog" aria-modal="true" aria-label={`Foto: ${name}`} onClick={onClose}>
+      <div className="flex items-center justify-between gap-3 px-4 py-3 text-white" onClick={(e) => e.stopPropagation()}>
+        <p className="text-sm font-semibold truncate">{name}</p>
+        <div className="flex items-center gap-3 shrink-0">
+          {many && <span className="text-xs text-white/70 tabular-nums">{index + 1} / {images.length}</span>}
+          <button type="button" onClick={onClose} aria-label="Fechar foto" className="p-2 rounded-lg hover:bg-white/10 cursor-pointer"><X className="w-5 h-5" /></button>
+        </div>
+      </div>
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-4 pb-4">
+        <img src={images[index]} alt={name} className="max-w-full max-h-full object-contain rounded-xl bg-white" onClick={(e) => e.stopPropagation()} />
+        {many && (
+          <>
+            <button type="button" aria-label="Foto anterior" onClick={(e) => { e.stopPropagation(); onIndex((index - 1 + images.length) % images.length); }} className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"><ChevronLeft className="w-6 h-6" /></button>
+            <button type="button" aria-label="Próxima foto" onClick={(e) => { e.stopPropagation(); onIndex((index + 1) % images.length); }} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"><ChevronRight className="w-6 h-6" /></button>
+          </>
+        )}
+      </div>
+      {many && (
+        <div className="flex gap-2 justify-center px-4 pb-4 overflow-x-auto" onClick={(e) => e.stopPropagation()}>
+          {images.map((src, i) => (
+            <button key={src} type="button" onClick={() => onIndex(i)} aria-label={`Foto ${i + 1}`} className={`w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-white border-2 cursor-pointer ${i === index ? 'border-amber-500' : 'border-transparent opacity-70'}`}>
+              <img src={src} alt="" className="w-full h-full object-contain" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProductCard({ p, isDark, selected, onToggle }) {
   const [openOpt, setOpenOpt] = useState(null);
+  const getDetails = useProductDetails();
+  const [details, setDetails] = useState(null);
+  const [detailsError, setDetailsError] = useState('');
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [lightbox, setLightbox] = useState(null); // índice da foto aberta
+  const loadDetails = () => {
+    if (details || loadingDetails) return;
+    setLoadingDetails(true);
+    setDetailsError('');
+    getDetails(p.id).then(setDetails).catch((e) => setDetailsError(e.message)).finally(() => setLoadingDetails(false));
+  };
+  const openImage = () => { setLightbox(0); loadDetails(); };
+  const toggleInfo = () => { setShowInfo((v) => !v); loadDetails(); };
+  const gallery = details?.images?.length ? details.images : p.image ? [p.image] : [];
   const pt = p.price_tables || {};
   const hasTables = (pt.tabelas || []).length > 0 || (pt.opcoes || []).length > 0;
   const surface = isDark ? 'bg-slate-900/90 border-slate-800/80' : 'bg-white border-slate-200';
@@ -101,7 +177,9 @@ function ProductCard({ p, isDark, selected, onToggle }) {
       <div className="flex gap-3">
         <div className={`w-20 h-20 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
           {p.image ? (
-            <img src={p.image} alt="" loading="lazy" className="w-full h-full object-contain p-1" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            <button type="button" onClick={openImage} aria-label={`Ampliar foto de ${p.name}`} title="Ampliar foto" className="w-full h-full cursor-zoom-in">
+              <img src={p.image} alt="" loading="lazy" className="w-full h-full object-contain p-1" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            </button>
           ) : (
             <Package className="w-8 h-8 text-slate-500/40" />
           )}
@@ -114,13 +192,47 @@ function ProductCard({ p, isDark, selected, onToggle }) {
             {p.brand_name && <span className="text-[10px] px-2 py-0.5 rounded-md font-semibold bg-slate-500/10 text-slate-400">{p.brand_name}</span>}
             {p.status !== 'published' && <span className="text-[10px] px-2 py-0.5 rounded-md font-semibold bg-slate-500/10 text-slate-500">rascunho</span>}
           </div>
-          <h2 className={`font-bold text-sm leading-tight line-clamp-2 ${isDark ? 'text-white' : 'text-slate-900'}`} title={p.name}>{p.name}</h2>
+          <h2 className="text-sm leading-tight">
+            <button
+              type="button"
+              onClick={toggleInfo}
+              aria-expanded={showInfo}
+              title="Ver descrição do produto"
+              className={`text-left font-bold line-clamp-2 cursor-pointer hover:text-amber-500 hover:underline underline-offset-2 ${isDark ? 'text-white' : 'text-slate-900'}`}
+            >
+              {p.name}
+            </button>
+          </h2>
           <div className="mt-1 text-[11px] text-slate-400 flex flex-wrap gap-x-3">
             <span>Estoque Omie: <strong className="tabular-nums">{p.estoque_quantidade ?? '—'}</strong></span>
             {p.crm_stock != null && <span>Estoque CRM: <strong className="tabular-nums">{p.crm_stock}</strong></span>}
           </div>
         </div>
       </div>
+
+      {showInfo && (
+        <div className={`rounded-xl border p-3 text-xs space-y-2 ${isDark ? 'bg-slate-950/70 border-slate-800/80 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+          {loadingDetails && <p className="flex items-center gap-1.5 text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Buscando a descrição do site…</p>}
+          {detailsError && <p className="text-rose-400">{detailsError}</p>}
+          {details && (
+            <>
+              {details.resumo
+                ? details.resumo.split('\n\n').map((par, i) => <p key={i} className="leading-relaxed">{par}</p>)
+                : <p className="italic text-slate-400">Este produto ainda não tem descrição no site.</p>}
+              {details.specs?.length > 0 && (
+                <ul className="space-y-0.5 text-[11px] text-slate-400">
+                  {details.specs.slice(0, 6).map((sp) => <li key={sp}>• {sp}</li>)}
+                </ul>
+              )}
+              {details.url && (
+                <a href={details.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-amber-500 hover:underline">
+                  Ver no site <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       <div className={`rounded-xl border p-2.5 space-y-2 ${isDark ? 'bg-slate-950/70 border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
         <div className="flex items-baseline justify-between gap-2">
@@ -176,6 +288,9 @@ function ProductCard({ p, isDark, selected, onToggle }) {
           {selected ? 'Na etiqueta' : 'Etiqueta'}
         </button>
       </div>
+      {lightbox != null && gallery.length > 0 && (
+        <ImageLightbox name={p.name} images={gallery} index={Math.min(lightbox, gallery.length - 1)} onIndex={setLightbox} onClose={() => setLightbox(null)} />
+      )}
     </article>
   );
 }
