@@ -145,7 +145,7 @@
     }
   ],
   "redirects": [
-    { "source": "/produto/tire-o-qr-code-o-texto-descricao-e-redimensione-para-1200x1200-mahovi-mah-6004", "destination": "/produto/balanceadora-de-rodas-computadorizada-linha-leve-mahovi-mah-6004", "permanent": true }
+    { "source": "/produto/tire-o-qr-code-o-texto-descricao-e-redimensione-para-1200x1200-mahovi-mah-6004", "destination": "/produto/balanceadora-de-rodas-computadorizada-linha-leve-mahovi-mah-6004", "statusCode": 301 }
   ],
   "rewrites": [
     {
