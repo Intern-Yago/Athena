@@ -5,6 +5,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const db = require('../services/db');
 const crmService = require('./crmService');
+const { loadPriceTables } = require('./catalogPriceTables');
 const { lookupCustomerByDoc } = require('./customerLookupService');
 const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, CONFIGURABLE_PERMISSION_KEYS, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable, crmPool, recordAuditLog } = require('./db');
@@ -1833,16 +1834,22 @@ router.get('/catalog/products', async (req, res) => {
     const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 30));
     const page = Math.max(1, Number(req.query.page) || 1);
     const offset = (page - 1) * limit;
+    const brand = String(req.query.brand || '').trim();
     const params = [];
     let where = "WHERE p.status <> 'deleted'";
+    if (brand) {
+      params.push(brand);
+      where += ` AND p.brand_id = $${params.length}`;
+    }
     if (search) {
       params.push(`%${search}%`);
-      where += ` AND (p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length} OR COALESCE(b.name,'') ILIKE $${params.length})`;
+      where += ` AND (p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length} OR COALESCE(b.name,'') ILIKE $${params.length} OR COALESCE(p.ean,'') ILIKE $${params.length})`;
     }
     params.push(limit, offset);
-    const [rowsRes, cntRes] = await Promise.all([
+    const [rowsRes, cntRes, brandsRes] = await Promise.all([
       db.query(
-        `SELECT p.id, p.sku, p.name, p.price, p.estoque_quantidade, p.status, p.is_price_visible, b.name AS brand_name
+        `SELECT p.id, p.sku, p.name, p.price, p.estoque_quantidade, p.status, p.is_price_visible, p.image, p.ean,
+                p.variants, p.brand_id, b.name AS brand_name
          FROM products p
          LEFT JOIN brands b ON b.id = p.brand_id
          ${where}
@@ -1854,8 +1861,45 @@ router.get('/catalog/products', async (req, res) => {
         `SELECT COUNT(*) AS total FROM products p LEFT JOIN brands b ON b.id = p.brand_id ${where}`,
         params.slice(0, params.length - 2)
       ),
+      db.query(
+        `SELECT b.id, b.name, COUNT(*)::int AS total
+         FROM products p JOIN brands b ON b.id = p.brand_id
+         WHERE p.status <> 'deleted'
+         GROUP BY b.id, b.name ORDER BY total DESC`
+      ).catch(() => ({ rows: [] })),
     ]);
-    res.json({ success: true, data: rowsRes.rows, total: Number(cntRes.rows[0]?.total || 0), page, limit });
+
+    // Códigos de barras bipados no estoque do CRM (crm_stock_barcodes), além do EAN do catálogo.
+    const ids = rowsRes.rows.map((r) => r.id);
+    const stockByProduct = new Map();
+    if (ids.length) {
+      const st = await db.query(
+        `SELECT s.product_id, s.quantity,
+                COALESCE((SELECT json_agg(bc.code ORDER BY bc.created_at) FROM crm_stock_barcodes bc WHERE bc.item_id = s.id), '[]'::json) AS barcodes
+         FROM crm_stock_items s
+         WHERE s.active AND s.product_id = ANY($1)`,
+        [ids]
+      ).catch(() => ({ rows: [] }));
+      for (const r of st.rows) {
+        const cur = stockByProduct.get(r.product_id) || { quantity: 0, barcodes: [] };
+        cur.quantity += Number(r.quantity || 0);
+        cur.barcodes.push(...(Array.isArray(r.barcodes) ? r.barcodes : []));
+        stockByProduct.set(r.product_id, cur);
+      }
+    }
+
+    const { priceTablesFor } = await loadPriceTables(db);
+    const data = rowsRes.rows.map(({ variants, ...p }) => {
+      const st = stockByProduct.get(p.id);
+      const barcodes = [...new Set([p.ean, ...(st?.barcodes || [])].map((c) => String(c || '').trim()).filter(Boolean))];
+      return {
+        ...p,
+        barcodes,
+        crm_stock: st ? st.quantity : null,
+        price_tables: priceTablesFor({ ...p, variants }),
+      };
+    });
+    res.json({ success: true, data, total: Number(cntRes.rows[0]?.total || 0), page, limit, brands: brandsRes.rows });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

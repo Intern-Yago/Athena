@@ -9,7 +9,6 @@ import FunnelsListPage from './components/FunnelsListPage';
 import KanbanBoard from './components/KanbanBoard';
 import RadarView from './components/RadarView';
 import CustomersView from './components/CustomersView';
-import EquipmentsView from './components/EquipmentsView';
 import AgendaView from './components/AgendaView';
 import LeadModal from './components/LeadModal';
 import ImportSpreadsheetModal from './components/ImportSpreadsheetModal';
@@ -159,6 +158,13 @@ function CRMContent() {
     const can = screenAccess(user, crmPermissions);
     void isTech; void isAdminFin;
 
+    // A aba "Equipamentos e valores" foi unificada no Catálogo de Produtos e vendas (22/12/2026).
+    if (currentPath.startsWith('/equipamentos')) {
+      window.history.replaceState({}, '', '/produtos');
+      setCurrentPath('/produtos');
+      return;
+    }
+
     let blocked = false;
     if (currentPath === '/agentes' && !can.ai) blocked = true;
     else if (currentPath === '/equipe' && !isAdmin) blocked = true;
@@ -168,7 +174,6 @@ function CRMContent() {
     else if (currentPath.startsWith('/funil') && !can.funnels) blocked = true;
     else if (currentPath === '/radar' && !can.radar) blocked = true;
     else if (currentPath.startsWith('/produtos') && !can.products) blocked = true;
-    else if (currentPath.startsWith('/equipamentos') && !can.equipment) blocked = true;
 
     if (blocked) {
       window.history.replaceState({}, '', '/');
@@ -715,7 +720,6 @@ function CRMContent() {
     if (currentPath === '/tarefas') return 'Central de Tarefas & Pós-Venda';
     if (currentPath === '/tarefas-equipe') return 'Tarefas da Equipe';
     if (currentPath.startsWith('/produtos')) return 'Produtos & Vendas';
-    if (currentPath === '/equipamentos') return 'Equipamentos & Valores';
     if (currentPath === '/agenda') return 'Agenda Comercial';
     if (currentPath.startsWith('/clientes')) return 'Clientes';
     if (currentPath === '/agentes') return 'Agência de Agentes IA';
@@ -806,8 +810,6 @@ function CRMContent() {
           <TasksCenterView />
         ) : currentPath.startsWith('/clientes') ? (
           <CustomersView />
-        ) : currentPath === '/equipamentos' ? (
-          <EquipmentsView />
         ) : currentPath.startsWith('/assinaturas') ? (
           <SubscriptionsView
             currentPath={currentPath}
