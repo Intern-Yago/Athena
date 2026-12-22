@@ -31,8 +31,11 @@ export default function StockScannerView() {
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
   const field = `rounded-xl border outline-none ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-white border-slate-300'}`;
 
-  // Mantém o foco no campo do leitor (leitor USB = teclado que digita o código e aperta Enter)
+  // Mantém o foco no campo do leitor (leitor USB = teclado que digita o código e aperta Enter).
+  // Só em computador (mouse): no celular o foco abre o teclado por cima da tela e da câmera.
+  const finePointer = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches, []);
   const refocus = useCallback(() => {
+    if (!finePointer) return;
     setTimeout(() => {
       const a = document.activeElement;
       const typing = a && a !== inputRef.current && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
@@ -40,7 +43,7 @@ export default function StockScannerView() {
       const modalOpen = [...document.querySelectorAll('.fixed.inset-0')].some((el) => el.offsetParent !== null || getComputedStyle(el).display !== 'none');
       if (!typing && !modalOpen) inputRef.current?.focus();
     }, 50);
-  }, []);
+  }, [finePointer]);
   useEffect(() => { refocus(); }, [mode, refocus]);
 
   const qty = Math.max(0.01, Number(perBeep) || 1);
@@ -197,10 +200,10 @@ export default function StockScannerView() {
             )}
             <button
               type="button"
-              onClick={() => setCamera((v) => !v)}
-              className={`px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border ${camera ? 'bg-amber-500 text-slate-950 border-amber-500' : `${surface}`}`}
+              onClick={() => setCamera(true)}
+              className={`px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border ${surface}`}
             >
-              <Camera className="w-4 h-4" /> {camera ? 'Fechar câmera' : 'Usar câmera'}
+              <Camera className="w-4 h-4" /> Usar câmera
             </button>
           </div>
 
@@ -217,7 +220,7 @@ export default function StockScannerView() {
             </div>
           )}
 
-          {unknown && (
+          {unknown && !camera && (
             <UnknownCodePanel
               code={unknown.code}
               api={api}
@@ -234,7 +237,17 @@ export default function StockScannerView() {
             lastRead={message?.text || ''}
             onCode={enqueue}
             onClose={() => { setCamera(false); refocus(); }}
-          />
+          >
+            {unknown && (
+              <UnknownCodePanel
+                code={unknown.code}
+                api={api}
+                isDark
+                onDone={(c) => { setUnknown(null); handleCode(c, { fromLink: true }); }}
+                onCancel={() => setUnknown(null)}
+              />
+            )}
+          </CameraScanner>
         )}
 
         {current && (
