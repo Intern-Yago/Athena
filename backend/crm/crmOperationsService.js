@@ -515,7 +515,7 @@ function getTaskOperationalGuidance(taskType = '', taskCategory = '') {
   const map = {
     regua_24h: 'Apresente o canal de pós-vendas, valide {{telefone_posvenda}} e {{nome_comercial}} no texto e confirme ao cliente que acompanhará o pedido.',
     regua_3d: 'Confira antes se o pedido já saiu ou foi entregue. Se o cliente confirmar recebimento, salve a Data Real de Entrega abaixo para liberar os passos +7d e +15d.',
-    confirmar_entrega: 'Tarefa interna (não envia WhatsApp automático): confirme com expedição/cliente a data real em que o produto chegou e preencha "Data Real de Entrega" abaixo.',
+    confirmar_entrega: 'Tarefa interna (não envia WhatsApp automático): confirme com expedição/cliente a data real em que o produto chegou e preencha "Data Real de Entrega" abaixo. Se concluir sem preencher, vale a data de hoje.',
     instalacao_montagem: 'Chamado do Setor Assistência & Montagem: defina a data da montagem com o cliente e, ao finalizar na oficina, conclua o chamado para liberar o pós-instalação (+1d).',
     regua_instalacao: 'Disparado 1 dia após o técnico concluir a montagem/instalação. Confirme se o equipamento já está operando normalmente na oficina.',
     regua_entrega7: '7 dias após a entrega confirmada: valide satisfação inicial e tire dúvidas de operação. Se houver qualquer falha, registre como Pendência (P0).',
@@ -1953,6 +1953,17 @@ async function updateTask(id, { status, outcome, result_type, script_sent, next_
       ).catch(() => {});
       await generateReguaTasks().catch(() => {});
     }
+  }
+
+  // Concluir "Confirmar data real de entrega" sem informar a data: vale o dia da conclusão (pedido do Yago, 22/12/2026).
+  // Sem isso o pedido ficava sem entrega e os passos de 7 e 15 dias pós-entrega nunca nasciam.
+  if (status === 'concluida' && task.task_type === 'confirmar_entrega' && task.order_id) {
+    const filled = await crmPool.query(
+      `UPDATE crm_orders SET delivery_date = $2::date, updated_at = NOW()
+       WHERE id = $1 AND delivery_date IS NULL`,
+      [task.order_id, spDate(new Date())]
+    ).catch((e) => { console.warn('[CRM] data de entrega não preenchida:', e.message); return { rowCount: 0 }; });
+    if (filled.rowCount > 0) await generateReguaTasks().catch(() => {});
   }
 
   if (status === 'concluida' || outcome || assigned_to) {

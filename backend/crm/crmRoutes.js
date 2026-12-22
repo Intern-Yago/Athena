@@ -1905,6 +1905,44 @@ router.get('/catalog/products', async (req, res) => {
   }
 });
 
+// Descrição curta, fotos e especificações do produto, como estão no site (aberto ao clicar no nome no catálogo).
+const stripMarkdown = (t) => String(t || '')
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/\*\*|__|`/g, '')
+  .replace(/^#+\s*/gm, '')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/[ \t]+/g, ' ')
+  .trim();
+
+router.get('/catalog/products/:id/details', async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT id, name, slug, status, image, images, description, specs FROM products WHERE id = $1 AND status <> 'deleted'`,
+      [req.params.id]
+    );
+    const p = rows[0];
+    if (!p) return res.status(404).json({ success: false, error: 'Produto não encontrado' });
+    const paragraphs = stripMarkdown(p.description).split(/\n\s*\n/).map((s) => s.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
+    let resumo = paragraphs.slice(0, 2).join('\n\n');
+    if (resumo.length > 700) resumo = `${resumo.slice(0, 700).replace(/\s+\S*$/, '')}…`;
+    const images = [...new Set([p.image, ...(Array.isArray(p.images) ? p.images : [])].filter((u) => typeof u === 'string' && u))];
+    const specs = (Array.isArray(p.specs) ? p.specs : []).map(stripMarkdown).filter(Boolean).slice(0, 12);
+    res.json({
+      success: true,
+      data: {
+        id: p.id,
+        name: p.name,
+        resumo,
+        images,
+        specs,
+        url: p.status === 'published' && p.slug ? `https://www.athenaconsultoria.com.br/produto/${p.slug}` : null,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/orders', async (req, res) => {
   try {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));

@@ -30,6 +30,8 @@ out/
 
 # 4. Local Database & State Files
 backend/data/
+# banco de teste local do CRM (PGlite) e usuários/senhas de teste
+backend/.crm2-local/
 **/data/*.json
 *.sqlite
 *.sqlite3
