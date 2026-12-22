@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treinamento do CRM Athena</title>
+<meta name="claude:search" content="Manual de treinamento passo a passo de um CRM de vendas e pós-venda, com roteiro de aula, capturas de tela, exercícios práticos e folha de consulta rápida. Cobre login, central de tarefas, régua de pós-venda, reativação de carteira, radar de oficinas, agenda de visitas, venda cruzada, indicadores e configurações. Visual de apostila técnica em branco, grafite e dourado.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE trabalho: apostila de treinamento interno, direta, para vendedores
+   IDEA o manual de bancada de uma oficina: passos numerados ao lado da peça (a tela) e um cartão plastificado de consulta
+   PICTURE a "rotina do dia" desenhada como uma linha única com 5 paradas, do login ao resultado registrado
+   COLOUR branco/grafite da marca Athena, dourado #F59E0B como cor de ação, verde só para "concluído"
+   TYPE Inter Tight 800 nos títulos + Inter no texto (tipografia oficial da marca)
+   LAYOUT faixa grafite no topo com a rotina; seções com texto à esquerda e tela à direita; no celular tudo empilha */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1120);--ink:light-dark(#0f172a,#e2e8f0);--mut:light-dark(#475569,#94a3b8);--line:light-dark(#e2e8f0,#1e293b);--soft:light-dark(#f8fafc,#0f172a);--gold:#f59e0b;--gold-ink:light-dark(#92400e,#fbbf24);--gold-bg:light-dark(#fef3c7,#2a1d06);--ok:light-dark(#059669,#34d399);--bad:light-dark(#b91c1c,#f87171)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800;margin:0 0 12px}
+h2{font-size:clamp(26px,3.4vw,34px);font-weight:800;margin:0 0 10px}
+h3{font-size:19px;font-weight:600;margin:26px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:var(--gold-ink)}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:#0f172a;color:#f1f5f9}
+.top p{color:#cbd5e1;font-size:18px}
+.top .lead{color:#fff;font-weight:600}
+.route{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:34px 0 8px;position:relative}
+.route::before{content:"";position:absolute;left:10%;right:10%;top:27px;height:8px;border-radius:8px;background:linear-gradient(90deg,#fbbf24,#f59e0b 60%,#10b981)}
+.stop{position:relative;text-align:center;padding:0 8px}
+.stop b{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 12px;border-radius:50%;background:#0f172a;border:6px solid #f59e0b;color:#fff;font:800 22px "Inter Tight",sans-serif}
+.stop:last-child b{border-color:#10b981}
+.stop strong{display:block;color:#fff;font-size:16px}
+.stop span{display:block;color:#94a3b8;font-size:14px;line-height:1.4}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav.toc .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);overflow-x:auto;scrollbar-width:thin}
+nav.toc a{flex:none;padding:8px 12px;border-radius:8px;text-decoration:none;color:var(--mut);font-size:14px;font-weight:600}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--gold-bg);color:var(--gold-ink)}
+section.band{border-bottom:1px solid var(--line)}
+section.alt{background:var(--soft)}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,44px);align-items:start;margin-top:18px}
+.two.rev{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);box-shadow:0 10px 30px -18px rgba(2,6,23,.6)}
+figcaption{font-size:14px;color:var(--mut);margin-top:8px}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:8px 0 16px}
+ol.steps>li{counter-increment:s;position:relative;padding:0 0 12px 44px}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--gold);color:#020617;font:700 15px Inter,sans-serif;display:grid;place-items:center}
+ul{padding-left:20px;margin:6px 0 14px}li{margin:3px 0}
+.btn{display:inline-block;padding:1px 8px;border-radius:6px;background:var(--gold);color:#020617;font-weight:700;font-size:14px;white-space:nowrap}
+.btn.g{background:#10b981}.btn.v{background:#a78bfa}.btn.o{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.note{border:1px solid color-mix(in srgb,var(--gold) 55%,transparent);background:var(--gold-bg);padding:12px 16px;border-radius:10px;margin:14px 0;max-width:70ch}
+.note.bad{border-color:color-mix(in srgb,var(--bad) 55%,transparent);background:light-dark(#fef2f2,#2a0f12)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0 18px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:700;background:var(--soft)}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ex{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--bg)}
+.exs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-top:16px}
+.ex h3{margin:0 0 6px}.ex .ok{color:var(--ok);font-weight:600}
+.cheat{border:2px solid var(--ink);border-radius:14px;padding:22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 26px;font-size:14.5px;line-height:1.45;background:var(--bg)}
+.cheat h3{margin:0 0 6px;font-size:17px}.cheat ul{margin:0;padding-left:18px}
+.cheat .hd{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--gold);padding-bottom:10px}
+.cheat .hd strong{font:800 22px "Inter Tight",sans-serif}
+.small{font-size:14px;color:var(--mut)}
+@media(max-width:900px){.two,.two.rev{grid-template-columns:minmax(0,1fr)}.cheat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.route{grid-template-columns:minmax(0,1fr);gap:14px}.route::before{left:30px;right:auto;top:20px;bottom:20px;width:8px;height:auto;background:linear-gradient(180deg,#fbbf24,#f59e0b 60%,#10b981)}.stop{display:grid;grid-template-columns:62px minmax(0,1fr);gap:14px;text-align:left;align-items:center}.stop b{margin:0}.cheat{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font-weight:600;flex:none;max-width:45%}}
+@media print{nav.toc{display:none}.top{background:#fff;color:#000}section.band{break-inside:avoid-page}}
+</style>
+</head>
+<body>
+
+<header class="band top">
+ <div class="wrap">
+  <h1>Treinamento do CRM Athena</h1>
+  <p class="lead">Todo dia: abrir a Central de Tarefas, trabalhar a fila de cima para baixo e concluir cada tarefa com o resultado do contato. O resto do sistema existe para essa fila andar.</p>
+  <p>Guia para o Yago ensinar a equipe a usar o CRM (Central de Tarefas): passo a passo de cada tela, roteiro de aula de cerca de 2 horas, exercícios práticos e uma folha de consulta rápida no final.</p>
+  <div class="route" role="img" aria-label="Rotina do dia em cinco paradas: entrar, ver o Início, abrir a Central, falar com o cliente, concluir com resultado">
+   <div class="stop"><b>1</b><div><strong>Entrar</strong><span>e-mail e senha</span></div></div>
+   <div class="stop"><b>2</b><div><strong>Início</strong><span>quantas tarefas e quais atrasadas</span></div></div>
+   <div class="stop"><b>3</b><div><strong>Central</strong><span>fila ativa, mais urgente primeiro</span></div></div>
+   <div class="stop"><b>4</b><div><strong>Falar com o cliente</strong><span>roteiro pronto no WhatsApp</span></div></div>
+   <div class="stop"><b>5</b><div><strong>Concluir</strong><span>com o resultado, sempre</span></div></div>
+  </div>
+ </div>
+</header>
+
+<nav class="toc" aria-label="Seções"><div class="scroll">
+ <a href="#aula">Roteiro da aula</a><a href="#perfis">Quem vê o quê</a><a href="#login">Login e menu</a><a href="#inicio">Início</a><a href="#central">Central de Tarefas</a><a href="#concluir">Concluir tarefa</a><a href="#regua">Régua e Reconecta</a><a href="#cruzada">Venda cruzada</a><a href="#radar">Radar DF</a><a href="#agenda">Agenda</a><a href="#indicadores">Indicadores</a><a href="#config">Configurações</a><a href="#exercicios">Exercícios</a><a href="#duvidas">Dúvidas comuns</a><a href="#folha">Folha rápida</a>
+</div></nav>
+
+<section class="band" id="aula"><div class="wrap">
+ <h2>Roteiro da aula: duas horas, uma tela por vez</h2>
+ <p>Projete este guia, faça cada passo ao vivo e deixe a equipe repetir no próprio computador logo em seguida. A parte de gestão (indicadores e Configurações) pode ser dada só para quem é admin ou gestor.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Tempo</th><th>Bloco</th><th>O que mostrar</th><th>Prática</th></tr></thead>
+  <tbody>
+   <tr><td class="n" data-l="Tempo">0:00–0:10</td><td data-l="Bloco">Por que o CRM</td><td data-l="O que mostrar">A rotina do dia (as 5 paradas acima). Tudo que não for registrado no CRM some: o próximo colega não sabe o que foi falado.</td><td data-l="Prática">—</td></tr>
+   <tr><td class="n" data-l="Tempo">0:10–0:20</td><td data-l="Bloco">Login, menu e sino</td><td data-l="O que mostrar">Entrar, trocar a senha inicial, menu lateral, sino de avisos, busca com Ctrl+K, Sair.</td><td data-l="Prática">Exercício 1</td></tr>
+   <tr><td class="n" data-l="Tempo">0:20–0:55</td><td data-l="Bloco">Central de Tarefas</td><td data-l="O que mostrar">Números do topo, filtros, a fila, a área da tarefa, roteiro com campos a preencher, Abrir WhatsApp, Concluir com resultado, Adiar, Enviar para o funil.</td><td data-l="Prática">Exercícios 2, 3 e 4</td></tr>
+   <tr><td class="n" data-l="Tempo">0:55–1:10</td><td data-l="Bloco">Régua e Reconecta</td><td data-l="O que mostrar">De onde vêm as tarefas sozinhas: régua pós-venda (24 h a 365 dias) e Operação Reconecta (clientes parados).</td><td data-l="Prática">Exercício 5</td></tr>
+   <tr><td class="n" data-l="Tempo">1:10–1:20</td><td data-l="Bloco">Venda cruzada</td><td data-l="O que mostrar">Sugestão dentro da tarefa e como transformar em oportunidade.</td><td data-l="Prática">Exercício 6</td></tr>
+   <tr><td class="n" data-l="Tempo">1:20–1:40</td><td data-l="Bloco">Radar DF e Agenda</td><td data-l="O que mostrar">Achar oficina, mudar status, marcar Visita Agendada, ver na Agenda, conectar o Google Agenda.</td><td data-l="Prática">Exercício 7</td></tr>
+   <tr><td class="n" data-l="Tempo">1:40–1:55</td><td data-l="Bloco">Gestão (admin e gestor)</td><td data-l="O que mostrar">Indicadores com filtros, tarefas por colaborador, Nova Tarefa, Configurações e "Pedir sugestões à IA".</td><td data-l="Prática">Exercício 8</td></tr>
+   <tr><td class="n" data-l="Tempo">1:55–2:00</td><td data-l="Bloco">Fechamento</td><td data-l="O que mostrar">Entregar a folha de consulta rápida e combinar: toda tarefa do dia concluída com resultado.</td><td data-l="Prática">—</td></tr>
+  </tbody>
+ </table></div>
+ <div class="note"><strong>Antes da aula:</strong> o CRM não tem ambiente de treino separado. Nos exercícios, mexa em tarefas reais do próprio dia, com você ao lado; onde o exercício diz "não envie", só copie o texto. As telas deste guia usam clientes fictícios marcados "(demo)".</div>
+</div></section>
+
+<section class="band alt" id="perfis"><div class="wrap">
+ <h2>Cada perfil vê só o que precisa</h2>
+ <p>O menu muda conforme o perfil de quem entra. Esse é o padrão do sistema; o admin pode liberar ou bloquear acessos de cada pessoa na tela <strong>Equipe</strong>.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Perfil</th><th>Vê no menu</th><th>Na Central de Tarefas</th></tr></thead>
+  <tbody>
+   <tr><td data-l="Perfil"><strong>Admin</strong></td><td data-l="Vê no menu">Tudo, incluindo Agentes IA e Equipe</td><td data-l="Na Central">Tarefas de todos, filtro por colaborador, Nova Tarefa, aba Configurações</td></tr>
+   <tr><td data-l="Perfil"><strong>Gestor</strong></td><td data-l="Vê no menu">Como o comercial</td><td data-l="Na Central">Tarefas de todos, Nova Tarefa, aba Configurações</td></tr>
+   <tr><td data-l="Perfil"><strong>Comercial / vendedor</strong></td><td data-l="Vê no menu">Início, Central, Clientes, Produtos, Equipamentos, Funis, Assinaturas, Agenda, Radar DF</td><td data-l="Na Central">Só as próprias tarefas</td></tr>
+   <tr><td data-l="Perfil"><strong>Administrativo / financeiro</strong> (pós-venda)</td><td data-l="Vê no menu">Como o comercial, sem a Agenda</td><td data-l="Na Central">Só as próprias tarefas</td></tr>
+   <tr><td data-l="Perfil"><strong>Técnico</strong></td><td data-l="Vê no menu">Início, Central, Clientes, Assinaturas, Agenda (sem funis e sem radar)</td><td data-l="Na Central">Abre direto na aba Assistência &amp; Montagem</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="login"><div class="wrap">
+ <h2>Entrar, achar as coisas e sair</h2>
+ <div class="two">
+  <div>
+   <h3>Login</h3>
+   <ol class="steps">
+    <li>Abra o endereço do CRM que o Yago passar.</li>
+    <li>Digite o <strong>e-mail</strong> e a <strong>senha</strong> e clique em <span class="btn">Entrar no CRM</span>.</li>
+    <li>No primeiro acesso, o sistema obriga a trocar a senha inicial. Crie uma senha só sua e não a passe para ninguém.</li>
+   </ol>
+   <h3>O que fica sempre na tela</h3>
+   <ul>
+    <li><strong>Menu lateral</strong> à esquerda. O número ao lado de "Central de Tarefas" é quantas tarefas você tem pendentes; fica vermelho quando há uma P0.</li>
+    <li><strong>Sino</strong> no alto: avisos de tarefas que vencem hoje, atrasadas e tarefas passadas para você. Clicar leva à Central; o X dispensa o aviso.</li>
+    <li><strong>Seu nome</strong> no canto direito: "Conta e senha", para trocar a senha.</li>
+    <li><strong>Ctrl+K</strong> (Cmd+K no Mac) abre a busca geral.</li>
+    <li>No rodapé do menu: tema claro/escuro, atalho para a Loja e <strong>Sair</strong>. Saia sempre em computador compartilhado.</li>
+   </ul>
+  </div>
+  <div>
+   <figure><img src="img/01-login.png" alt="Tela de login do Athena CRM com campos de e-mail e senha" loading="lazy" width="1440" height="900"><figcaption>Tela de login.</figcaption></figure>
+   <figure style="margin-top:18px"><img src="img/05-sino.png" alt="Sino aberto com avisos de tarefas que vencem hoje e atrasadas" loading="lazy" width="1440" height="900"><figcaption>O sino mostra os avisos do dia.</figcaption></figure>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="inicio"><div class="wrap">
+ <h2>O Início mostra o tamanho do seu dia</h2>
+ <div class="two rev">
+  <figure><img src="img/03-inicio-nathalia.png" alt="Página inicial de uma colaboradora com minhas pendentes, P0, atrasadas e concluídas, e lista das tarefas" loading="lazy" width="1440" height="900"><figcaption>Início de quem trabalha a fila: só as suas tarefas.</figcaption></figure>
+  <div>
+   <p>Para quem não é admin, o Início é pessoal:</p>
+   <ul>
+    <li><strong>Central de alertas comerciais</strong>: clientes estratégicos aguardando contato, tarefas de pós-vendas pendentes e oportunidades perto da data prevista de compra. Clique no alerta para ver os nomes; "Ver lista filtrada" abre Clientes ou a Central já filtrada.</li>
+    <li><strong>Minha rotina | seu nome</strong>: o que vence até hoje e o que você concluiu hoje, com Pendentes, Concluídas e Progresso. Cada tarefa mostra a ação (agradecer nova compra, confirmar entrega...), o cliente, o prazo da régua (24h, 3 dias...) e <strong>por qual celular enviar</strong> (pós-vendas, Comercial ou interno). Clique no círculo, escolha o resultado (respondeu, satisfeito, sem resposta, recusou) e a barra anda. Pendência ou nova necessidade: use "abrir na Central", que pede os detalhes.</li>
+    <li><strong>Funil de atendimento</strong> do mês escolhido (Mês e Ano): leads em tratativa, pendentes, agendamentos, finalizados, aguardando faturamento, vendas faturadas, conversão, gráfico de novos leads por dia, tarefas do dia e atrasadas, e os contatos movimentados com status e atendente.</li>
+    <li><strong>Minhas pendentes, Prioridade P0, Atrasadas, Concluídas (hoje / total).</strong></li>
+    <li><strong>Suas tarefas pendentes</strong>: as primeiras da fila. "Ver todas" abre a Central.</li>
+    <li><strong>Progresso da sua fila</strong>: a barra enche conforme você conclui.</li>
+    <li><strong>Módulos disponíveis</strong>: atalhos para as outras telas.</li>
+   </ul>
+   <p>O botão <span class="btn">Abrir central de tarefas</span> leva direto ao trabalho. O Início do admin é diferente: veja <a href="#indicadores">Indicadores</a>.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="central"><div class="wrap">
+ <h2>Central de Tarefas: a fila à esquerda, o trabalho à direita</h2>
+ <p>É a tela principal. Menu → <strong>Central de Tarefas</strong>. A aba <strong>Pós-Venda &amp; Reconecta</strong> já abre na <strong>Fila ativa</strong>: tudo que está pendente ou esperando resposta do cliente.</p>
+ <figure><img src="img/11-central-nathalia.png" alt="Central de tarefas com números no topo, filtros, fila de tarefas à esquerda e a tarefa selecionada à direita" loading="lazy" width="1440" height="900"><figcaption>Em cima, os números; no meio, os filtros; embaixo, a fila (esquerda) e a tarefa aberta (direita).</figcaption></figure>
+ <div class="two">
+  <div>
+   <h3>Os números do topo</h3>
+   <ul>
+    <li><strong>Pendentes</strong>: o que falta fazer.</li>
+    <li><strong>Prioridade P0</strong>: crítico, faça primeiro (fica vermelho).</li>
+    <li><strong>Atrasadas</strong>: venceram antes de hoje.</li>
+    <li><strong>Concluídas hoje</strong>: a meta é terminar o dia com as pendentes de hoje zeradas.</li>
+   </ul>
+   <h3>Os filtros</h3>
+   <ul>
+    <li><strong>Status</strong>: Fila ativa, Só pendentes/não enviadas, Enviadas/aguardando resposta, Concluídas, Todos.</li>
+    <li><strong>Prioridade</strong>: P0 (crítico), P1 (alto), P2 (médio), P3.</li>
+    <li><strong>Tipo</strong>: Operação Reconecta, Régua 24h–365d, Comercial, Só contato com cliente, Só acompanhamento interno.</li>
+    <li><strong>Vencimento</strong>: Atrasadas, Vencem hoje, Próximos 7 dias, Futuras.</li>
+    <li><strong>Campanha</strong>: Reconecta, Régua pós-venda, Handoff, Tratativa de pendência, Retorno pós-pendência.</li>
+    <li><strong>Buscar cliente ou telefone</strong>.</li>
+    <li>Admin e gestor têm mais um: <strong>colaborador</strong> (Todos, Minhas tarefas ou uma pessoa).</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Cada cartão da fila mostra</h3>
+   <ul>
+    <li>Prioridade (P0 a P3) e Curva do cliente (A, B, C). Curva A é cliente estratégico.</li>
+    <li>"Enviada · Aguardando" quando a mensagem já saiu.</li>
+    <li>Data de vencimento, nome do cliente, o passo (ex.: "3 dias (Acompanhar Entrega)") e o responsável.</li>
+    <li>"Disponível (livre p/ pegar)" quando a tarefa não tem dono.</li>
+   </ul>
+   <h3>Ao clicar numa tarefa, à direita aparecem</h3>
+   <ul>
+    <li>Cliente, telefone, cidade, item comprado, dias sem compra e <strong>Total histórico</strong>.</li>
+    <li><strong>Orientação da etapa</strong>: o que fazer neste passo.</li>
+    <li><strong>Confirmação de entrega/instalação</strong> quando a tarefa é de um pedido (ver abaixo).</li>
+    <li><strong>Roteiro WhatsApp</strong>, editável.</li>
+    <li>Os botões de ação, a <strong>Venda cruzada</strong>, o <strong>Histórico da tarefa</strong> e as <strong>Últimas compras</strong> do cliente (clique num pedido para ver os itens).</li>
+   </ul>
+   <div class="note bad"><strong>Alerta vermelho de pendência:</strong> se o cliente tem reclamação aberta, aparece "ofertas comerciais suspensas". Não ofereça nada: resolva primeiro em <span class="btn o">Resolver Pendência</span> → descreva a solução → <span class="btn g">Confirmar Resolução</span>. O CRM agenda sozinho um retorno em 2 dias.</div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="concluir"><div class="wrap">
+ <h2>Uma tarefa do começo ao fim</h2>
+ <div class="two">
+  <div>
+   <ol class="steps">
+    <li><strong>Leia a orientação da etapa</strong> (quadro azul).</li>
+    <li><strong>Preencha o roteiro.</strong> Tudo que estiver entre chaves, como <code>{{telefone_posvenda}}</code> ou <code>{{nome_comercial}}</code>, precisa ser trocado pelo dado real. Enquanto houver chaves, o quadro fica amarelo e o CRM não deixa abrir o WhatsApp nem concluir.</li>
+    <li>Clique em <span class="btn g">Abrir WhatsApp</span>. Abre a conversa com o cliente e o texto pronto; você só confere e envia. A tarefa vira <strong>"Enviada · Aguardando resposta"</strong> e continua na fila ativa.<br><span class="small">Sem telefone cadastrado, o botão não aparece: use <span class="btn o">Copiar</span> e mande por outro canal.</span></li>
+    <li>Quando o cliente responder (ou não), clique em <span class="btn">Concluir c/ Resultado</span>, escolha o resultado, escreva um resumo curto e, se houver, a <strong>próxima ação</strong> com data: ela vira uma nova tarefa para você.</li>
+    <li><span class="btn g">Confirmar e Concluir</span>.</li>
+   </ol>
+   <p class="small">Tarefa enviada que fica 7 dias sem resposta é concluída sozinha como "Sem resposta".</p>
+  </div>
+  <figure><img src="img/12-tarefa-completa.png" alt="Tarefa aberta com orientação, confirmação de entrega, roteiro com campos entre chaves destacados em amarelo e botões de ação" loading="lazy" width="1440" height="1900"><figcaption>O quadro amarelo avisa que ainda há campos entre chaves no roteiro.</figcaption></figure>
+ </div>
+ <h3>Qual resultado escolher</h3>
+ <div class="two">
+  <div class="scroll"><table class="stack">
+   <thead><tr><th>Resultado</th><th>O que o CRM faz</th></tr></thead>
+   <tbody>
+    <tr><td data-l="Resultado">Cliente respondeu</td><td data-l="O que faz">Segue a cadência normal (na Reconecta, os contatos de 30 a 180 dias)</td></tr>
+    <tr><td data-l="Resultado">Cliente satisfeito</td><td data-l="O que faz">Registra que está tudo certo, sem pendência</td></tr>
+    <tr><td data-l="Resultado">Sem resposta</td><td data-l="O que faz">Agenda a 2ª tentativa em 7 dias ou pausa o cliente por 90 dias</td></tr>
+    <tr><td data-l="Resultado">Nova necessidade / interesse comercial</td><td data-l="O que faz">Abre na hora o envio para o funil (handoff)</td></tr>
+    <tr><td data-l="Resultado">Reclamação / pendência</td><td data-l="O que faz">Cria tarefa P0 e suspende ofertas. O resumo é obrigatório</td></tr>
+    <tr><td data-l="Resultado">Recusou contato</td><td data-l="O que faz">Marca "Não contatar" e cancela a fila do cliente</td></tr>
+   </tbody>
+  </table></div>
+  <figure><img src="img/14-concluir-modal.png" alt="Janela Registrar resultado da tarefa com resultado do contato, resumo, próxima ação e data" loading="lazy" width="1440" height="900"><figcaption>Janela de conclusão.</figcaption></figure>
+ </div>
+ <h3>Outros botões da tarefa</h3>
+ <ul>
+  <li><span class="btn o">Copiar</span>: copia o roteiro.</li>
+  <li><span class="btn o">Adiar +3d</span>: empurra o vencimento 3 dias. Use com moderação; o motivo fica no histórico.</li>
+  <li><span class="btn v">Enviar p/ Funil</span>: o cliente quer comprar algo. Escolha o funil (Distribuidora, Representação ou Assistência), o produto, a quantidade, o prazo, o orçamento e o contexto, e clique em <span class="btn v">Enviar Handoff</span>. O CRM cria o card no funil, a oportunidade e a tarefa para a gestora comercial.</li>
+  <li><strong>Pegar visita p/ mim</strong>: aparece em tarefa sem dono. Admin e gestor também têm <strong>Assumir p/ mim</strong> e <strong>Reatribuir para...</strong></li>
+  <li><strong>Confirmação de entrega/instalação</strong>: informe a <strong>Data real de entrega</strong> e, se houver, a <strong>Data de instalação</strong>, e clique em <span class="btn">Salvar Datas / Montagem</span>. Os passos pós-entrega só começam a contar daí. Se o equipamento ainda precisa ser montado, marque <strong>Aguardando instalação / montagem</strong>: vai um chamado para Assistência &amp; Montagem.</li>
+  <li>Num pedido aberto em "Últimas compras" dá para mudar o status para <strong>Cancelado</strong> ou <strong>Devolvido</strong>; isso cancela a régua daquele pedido.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="regua"><div class="wrap">
+ <h2>As tarefas aparecem sozinhas: régua pós-venda e Operação Reconecta</h2>
+ <p>Ninguém precisa criar essas tarefas. Todo dia útil o CRM monta a fila a partir das vendas (do Omie e do CRM).</p>
+ <div class="two">
+  <div>
+   <h3>Régua pós-venda</h3>
+   <p>Cada venda gera contatos em datas fixas. Os prazos contam a partir da venda, da entrega ou da instalação:</p>
+   <div class="scroll"><table>
+    <thead><tr><th>Quando</th><th>Passo</th></tr></thead>
+    <tbody>
+     <tr><td class="n">venda +1 dia</td><td>Agradecimento</td></tr>
+     <tr><td class="n">venda +3 dias</td><td>Acompanhar entrega</td></tr>
+     <tr><td class="n">instalação +1 dia</td><td>Pós-instalação (só se teve montagem)</td></tr>
+     <tr><td class="n">entrega +7 dias</td><td>Satisfação</td></tr>
+     <tr><td class="n">entrega +15 dias</td><td>Avaliação (0 a 10) e indicação</td></tr>
+     <tr><td class="n">venda +30 dias</td><td>Complemento</td></tr>
+     <tr><td class="n">venda +45 dias</td><td>Mapear necessidades</td></tr>
+     <tr><td class="n">venda +60 dias</td><td>Oportunidade / preventiva</td></tr>
+     <tr><td class="n">venda +90 dias</td><td>Relacionamento / visita</td></tr>
+     <tr><td class="n">venda +120 dias</td><td>Reativação</td></tr>
+     <tr><td class="n">venda +180 dias</td><td>Planejamento</td></tr>
+     <tr><td class="n">venda +365 dias</td><td>Aniversário de compra</td></tr>
+    </tbody>
+   </table></div>
+   <p class="small">Venda sem data de entrega gera antes a tarefa interna "Confirmar data real de entrega". Cliente que volta a comprar sai da Reconecta e entra na régua da compra nova.</p>
+  </div>
+  <div>
+   <h3>Operação Reconecta</h3>
+   <p>Clientes que pararam de comprar recebem uma abordagem de reativação. A cada dia útil o CRM escolhe alguns:</p>
+   <ul>
+    <li>Clientes <strong>Curva A</strong> (estratégicos) vão para a gestora comercial (ou para quem estiver escolhido em Configurações).</li>
+    <li>Os demais vão para a Nathália (pós-venda).</li>
+    <li>A quantidade por dia de cada fila é ajustada em Configurações.</li>
+    <li>Fica de fora quem tem pendência aberta, marcou "Não contatar" ou está pausado.</li>
+   </ul>
+   <figure><img src="img/17-reconecta.png" alt="Tarefa da Operação Reconecta de um cliente Curva B com 160 dias sem compra" loading="lazy" width="1440" height="900"><figcaption>Tarefa da Reconecta: mostra a curva, o código RFV e os dias sem compra.</figcaption></figure>
+   <h3>Roteiros Prontos</h3>
+   <p>A aba <strong>Roteiros Prontos</strong> guarda todos os textos (régua, Reconecta, comercial, handoff, avaliação Google), separados por categoria. Admin e gestor podem editá-los.</p>
+  </div>
+ </div>
+ <h3>Os funis Pós-vendas Athena e Reconecta Athena</h3>
+ <p>Os dois funis mostram em Kanban a situação de cada venda e de cada cliente da Reconecta. <strong>Ninguém precisa arrastar os cards:</strong> eles andam sozinhos quando você conclui a tarefa na Central, salva a data de entrega ou resolve uma pendência. O trabalho continua sendo feito na Central de Tarefas.</p>
+ <ul>
+  <li><strong>Pós-vendas Athena</strong>: um card por venda nova, passando por Nova venda → Aguardando entrega → Acompanhamento → Cliente satisfeito → Relacionamento contínuo. Uma pendência aberta leva o card para "Pendência de atendimento", e ele volta ao fluxo quando a pendência é resolvida.</li>
+  <li><strong>Reconecta Athena</strong>: um card por cliente selecionado, passando por Selecionado → Contato realizado / aguardando retorno → Reconectado → Necessidade mapeada → Oportunidade comercial. Duas tentativas sem resposta encerram o card como "sem resposta", e ele reabre se o cliente for selecionado de novo. "Recusou contato" encerra de vez. "Sem interesse" é marcado pela equipe, arrastando o card.</li>
+  <li>O card só avança. Se você arrastar um card para a frente, ele fica onde você deixou.</li>
+  <li>Nos funis <strong>Comercial Distribuidora</strong> e <strong>Comercial Representação</strong> entrou a etapa <strong>Qualificação</strong>, logo depois de Novo Lead / Handoff.</li>
+ </ul>
+</div></section>
+
+<section class="band alt" id="cruzada"><div class="wrap">
+ <h2>Venda cruzada: o CRM lembra o que falta no parque do cliente</h2>
+ <div class="two">
+  <div>
+   <p>Quem comprou (ou tem cadastrado) um equipamento costuma precisar dos complementos. Exemplo: quem tem elevador pode precisar de macaco de transmissão e cavaletes. Dentro da tarefa aparece o quadro <strong>Venda cruzada pelo parque</strong>.</p>
+   <ol class="steps">
+    <li>Na conversa, <strong>confirme a necessidade com o cliente</strong>. É sugestão, não oferta automática.</li>
+    <li>Se ele tiver interesse, clique no botão do item (ex.: <span class="btn o">+ Macaco de transmissão</span>).</li>
+    <li>Abre o envio para o funil já com o produto preenchido. Complete quantidade, prazo, orçamento e contexto e clique em <span class="btn v">Enviar Handoff</span>.</li>
+   </ol>
+   <p>O quadro também mostra <strong>Athena Evoluiu</strong>: quem só compra da distribuição própria (Sigma) pode conhecer a representação (equipamentos), e o contrário.</p>
+   <p class="small">Com pendência aberta ou cliente "Não contatar", o quadro avisa e não sugere nada.</p>
+  </div>
+  <div>
+   <figure><img src="img/15-venda-cruzada.png" alt="Quadro de venda cruzada sugerindo macaco de transmissão e cavaletes para quem tem elevador" loading="lazy" width="670" height="230"><figcaption>Sugestão dentro da tarefa.</figcaption></figure>
+   <figure style="margin-top:18px"><img src="img/16-enviar-funil.png" alt="Janela de handoff com funil de destino, produto, quantidade, prazo, orçamento e contexto" loading="lazy" width="1440" height="900"><figcaption>Clicar na sugestão abre o envio para o funil.</figcaption></figure>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="radar"><div class="wrap">
+ <h2>Radar DF: as 9.211 oficinas do DF e onde já estivemos</h2>
+ <p>Menu → <strong>Radar DF</strong>. É o mapa de prospecção. Tudo que muda aqui vai para o funil <strong>Expansão de Oficinas DF</strong> (selo "Sincronizado ao Funil de Expansão").</p>
+ <figure><img src="img/20-radar.png" alt="Radar de Expansão DF com números de oficinas mapeadas, meta, faltam visitar, já visitadas e clientes, e gráficos por região" loading="lazy" width="1440" height="900"><figcaption>Aba "Painel e lista": números, meta de 50% por região e tipos de oficina.</figcaption></figure>
+ <div class="two">
+  <div>
+   <h3>Achar uma oficina</h3>
+   <ol class="steps">
+    <li>Na aba <strong>Painel e lista</strong>, use a busca (nome, CNPJ, telefone ou endereço), a região (R.A.) e a categoria.</li>
+    <li>Use as abas de status: Todos, Faltam Visitar, Já Visitados, Clientes Athena.</li>
+    <li>Em cada linha: botão <strong>Whats</strong>, <strong>Abrir no Google Maps</strong>, o status e os botões editar e excluir.</li>
+   </ol>
+   <h3>Mudar o status da visita</h3>
+   <p>Na coluna Status escolha: Não Visitado, <strong>Visita Agendada</strong>, Já Visitado, Cliente Athena ou Sem Interesse.</p>
+   <h3>Editar a oficina</h3>
+   <p>O botão de lápis abre "Editar Informações da Oficina": nome, região, categoria, telefone, status, endereço e observações comerciais. A caixa <strong>Já é cliente Athena</strong> mantém o logo Athena no mapa qualquer que seja o status da visita.</p>
+   <h3>Outros recursos</h3>
+   <ul>
+    <li>Aba <strong>Mapa</strong>: pinos vermelhos (não visitado), azuis (agendada), verdes (visitado) e o logo Athena (cliente), com busca e filtro por região e status.</li>
+    <li><strong>Baixar Excel</strong> e <strong>Baixar CSV</strong>, <strong>Limpar Filtros</strong>, <strong>Restaurar Excluídos</strong>.</li>
+    <li>No alto: <strong>Recarregar</strong>, <strong>Tela Cheia</strong> e <strong>Nova aba</strong>.</li>
+   </ul>
+  </div>
+  <div>
+   <figure><img src="img/21-radar-lista.png" alt="Lista de oficinas com região, nome, categoria, telefone com botão Whats, endereço, status e ações" loading="lazy" width="1440" height="900"><figcaption>A lista com o status de cada oficina.</figcaption></figure>
+   <figure style="margin-top:18px"><img src="img/24-radar-mapa.png" alt="Mapa do Distrito Federal com pinos coloridos por status de visita" loading="lazy" width="1440" height="900"><figcaption>Aba Mapa.</figcaption></figure>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="agenda"><div class="wrap">
+ <h2>Marcar "Visita Agendada" já cria o compromisso na Agenda</h2>
+ <div class="two">
+  <div>
+   <ol class="steps">
+    <li>No Radar, mude o status da oficina para <strong>Visita Agendada</strong>.</li>
+    <li>Abre a janela <strong>Agendar Visita Comercial</strong> com o nome e o endereço da oficina.</li>
+    <li>Escolha <strong>data</strong>, <strong>horário de início</strong> e <strong>término</strong>, o <strong>tipo de visita</strong> (Visita Comercial Presencial, Apresentação de Equipamentos, Demonstração Elevador/Rampa, Diagnóstico &amp; Pós-Venda, Fechamento de Proposta), o <strong>responsável</strong> e a <strong>pauta</strong>.</li>
+    <li>Clique em <span class="btn">Confirmar e Agendar na Agenda</span>. O compromisso entra na Agenda do CRM com o link do Google Maps; se você conectou o Google Agenda, vai para lá também.</li>
+   </ol>
+   <p>Sem data ainda? Use <strong>Mover para Agendado sem Definir Data Agora</strong>. Fechou a janela pelo X sem agendar? O status volta ao que era.</p>
+   <h3>A tela Agenda</h3>
+   <ul>
+    <li>Menu → <strong>Agenda</strong>. Visões <strong>Mensal</strong>, <strong>Semanal</strong> e <strong>Diário</strong>; <strong>Hoje</strong> e as setas navegam.</li>
+    <li><span class="btn">Agendar Visita</span> cria um compromisso sem passar pelo Radar (também dá para clicar num dia).</li>
+    <li>Clique num compromisso para ver detalhes e abrir a ficha do cliente.</li>
+    <li><strong>Conectar Google Agenda</strong>: faça uma vez, entrando com a sua conta Google. Depois escolha se vão para o seu Google só as suas visitas ou as de toda a equipe. Dá para desconectar; o que já foi criado continua no Google.</li>
+   </ul>
+  </div>
+  <div>
+   <figure><img src="img/22-agendar-visita.png" alt="Janela Agendar Visita Comercial com oficina, data, horários, tipo de visita, responsável e pauta" loading="lazy" width="1440" height="900"><figcaption>A janela que abre ao marcar Visita Agendada no Radar.</figcaption></figure>
+   <figure style="margin-top:18px"><img src="img/25-agenda.png" alt="Agenda comercial na visão semanal com uma visita marcada na sexta-feira e o botão Conectar Google Agenda" loading="lazy" width="1440" height="900"><figcaption>A visita na Agenda (visão semanal).</figcaption></figure>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="indicadores"><div class="wrap">
+ <h2>Indicadores: o Início do admin, com filtros</h2>
+ <div class="two">
+  <div>
+   <p>Para o admin, o Início vira a <strong>Visão geral</strong> da empresa.</p>
+   <h3>Filtros (no topo)</h3>
+   <ul>
+    <li><strong>Período</strong>: Todo o histórico, Este mês, 30 dias, 90 dias, Este ano, Personalizado (escolha de/até).</li>
+    <li><strong>Modalidade</strong>: Distribuição + representação, Só distribuição, Só representação.</li>
+    <li><strong>Fornecedor</strong> e <strong>Responsável</strong>.</li>
+   </ul>
+   <p class="small">Período, modalidade e fornecedor valem para vendas, conversão e reativação; o responsável vale para conversão, demanda e execução. Recência, curva ABC e carteira em risco mostram sempre a situação de hoje.</p>
+   <h3>Os blocos</h3>
+   <ul>
+    <li><strong>Athena | Inteligência comercial</strong> (sempre o histórico completo, não muda com o período): volume histórico, ticket médio, compradores, taxa de recompra, clientes sem comprar há mais de 90 dias, clientes Curva A e as barras Distribuição × Representação. Vem dos pedidos da planilha de pós-venda e do Omie.</li>
+    <li><strong>Central de alertas</strong>, <strong>Rotina</strong> e <strong>Funil de atendimento</strong> (os mesmos da equipe). Ao escolher um <strong>Responsável</strong> no filtro, a rotina e o funil passam a ser dessa pessoa e "Ver todas" abre a Central filtrada por ela.</li>
+    <li><strong>Volume comercial</strong>, <strong>Distribuição própria</strong>, <strong>Representação (EAATA e Mahovi)</strong> e <strong>Carteira em risco</strong> (Curva A e B há mais de 90 dias sem comprar).</li>
+    <li>Tarefas: pendentes, P0, atrasadas, concluídas; atendimento Kommo; assinaturas.</li>
+    <li>Próximas tarefas da equipe, <strong>Carteira por curva ABC</strong>, <strong>Origem de aquisição</strong>, <strong>Tarefas por responsável</strong>.</li>
+    <li><strong>Conversão comercial</strong>, <strong>Clientes reativados</strong>, <strong>Vendas originadas no pós-vendas</strong>, <strong>Necessidades mapeadas</strong>.</li>
+    <li><strong>Execução operacional</strong> do mês, <strong>Demanda futura</strong>, <strong>Alertas gerenciais</strong>.</li>
+    <li><strong>Venda cruzada pelo parque</strong>, faturamento dos últimos 6 meses, <strong>Saúde da base por recência</strong>, Top 5 clientes e volume por fornecedor.</li>
+   </ul>
+   <div class="note">Quase todo número é clicável: abre a lista de Clientes ou a Central já filtrada (ex.: clicar em "Atrasadas" mostra só as atrasadas).</div>
+  </div>
+  <figure><img src="img/02b-inicio-gestora-inteiro.png" alt="Visão geral do admin com filtros de período, modalidade, fornecedor e responsável e todos os blocos de indicadores" loading="lazy" width="1440" height="2900"><figcaption>Visão geral do admin, inteira (dados fictícios).</figcaption></figure>
+ </div>
+</div></section>
+
+<section class="band alt" id="config"><div class="wrap">
+ <h2>Configurações: as regras mudam no painel, sem programador</h2>
+ <div class="two">
+  <div>
+   <p>Central de Tarefas → aba <strong>Configurações</strong>. Só admin e gestor veem. Depois de mudar, clique em <span class="btn">Salvar configurações</span>, no fim da página.</p>
+   <h3>Operação Reconecta</h3>
+   <ul>
+    <li><strong>Nathalia, por dia</strong> e <strong>Estratégicos, por dia</strong>: quantas abordagens novas por dia útil (0 pausa a fila).</li>
+    <li><strong>Quem assume os estratégicos</strong>: gestora comercial (automático) ou uma pessoa da equipe.</li>
+   </ul>
+   <h3>Avisos no sino</h3>
+   <ul><li>Liga ou desliga: tarefas que vencem hoje, atrasadas e tarefa ou oportunidade passada para a pessoa.</li></ul>
+   <h3>Venda cruzada pelo parque</h3>
+   <ul>
+    <li><strong>Suas regras</strong>: "Equipamento que o cliente tem", "Palavras para reconhecer" (como aparece no nome do produto) e "Sugerir" (um por linha, no formato <code>Nome: palavras</code>). <strong>Remover regra</strong>, adicionar regra e <strong>Padrão</strong> (volta às regras de fábrica).</li>
+    <li><span class="btn">Pedir sugestões à IA</span>: a IA lê o catálogo e o que os clientes compram juntos e propõe regras. Cada sugestão vem com o motivo e os botões <span class="btn g">Aceitar</span>, <strong>Editar</strong> e <strong>Recusar</strong>. Nada entra sem alguém aceitar.</li>
+    <li><strong>Deixar a IA sugerir sozinha a cada N dias</strong> (salve para valer).</li>
+   </ul>
+   <h3>Nova Tarefa / Mensagem</h3>
+   <p>Botão verde no alto da Central (admin e gestor): escolha o responsável, título, prioridade, vencimento e a instrução. Aparece na Central da pessoa.</p>
+  </div>
+  <div>
+   <figure><img src="img/30-configuracoes.png" alt="Aba Configurações com Operação Reconecta, Avisos no sino e Venda cruzada com sugestão da IA aguardando decisão" loading="lazy" width="1440" height="1900"><figcaption>Configurações, com uma sugestão da IA esperando decisão.</figcaption></figure>
+   <figure style="margin-top:18px"><img src="img/31-nova-tarefa.png" alt="Janela de nova tarefa ou mensagem para um colaborador" loading="lazy" width="1440" height="900"><figcaption>Nova Tarefa / Mensagem.</figcaption></figure>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="exercicios"><div class="wrap">
+ <h2>Exercícios práticos</h2>
+ <p>Cada pessoa faz no próprio computador. Confira o resultado esperado antes de seguir.</p>
+ <div class="exs">
+  <div class="ex"><h3>1. Primeiro acesso</h3><p>Entre com o e-mail e a senha inicial, troque a senha, abra o sino e saia do sistema.</p><p class="ok">Esperado: entrou de novo com a senha nova.</p></div>
+  <div class="ex"><h3>2. Achar a tarefa certa</h3><p>Na Central, filtre Vencimento = "Atrasadas" e depois Prioridade = "P0". Volte para "Qualquer vencimento". Busque um cliente pelo telefone.</p><p class="ok">Esperado: sabe dizer quantas atrasadas tem e qual é a primeira da fila.</p></div>
+  <div class="ex"><h3>3. Preparar o roteiro (não envie)</h3><p>Abra uma tarefa com roteiro, troque todos os campos entre chaves pelos dados reais e clique em Copiar.</p><p class="ok">Esperado: quadro do roteiro sem amarelo e o aviso "Roteiro copiado!".</p></div>
+  <div class="ex"><h3>4. Concluir com resultado</h3><p>Pegue uma tarefa real que você já resolveu hoje, clique em Concluir c/ Resultado, escolha o resultado certo, escreva o resumo e uma próxima ação com data.</p><p class="ok">Esperado: tarefa some da fila ativa, "Concluídas hoje" sobe 1 e a próxima ação aparece na sua fila na data escolhida.</p></div>
+  <div class="ex"><h3>5. Régua ou Reconecta?</h3><p>Filtre Tipo = "Régua" e depois "Operação Reconecta". Para uma tarefa de cada, diga o passo e por que ela nasceu.</p><p class="ok">Esperado: explica "venda + 3 dias = acompanhar entrega" e "cliente parado há X dias".</p></div>
+  <div class="ex"><h3>6. Do contato à oportunidade</h3><p>Numa tarefa com venda cruzada, simule que o cliente quer o item: clique na sugestão, preencha o envio para o funil. Instrutor: confirme junto se a oportunidade é real antes de enviar.</p><p class="ok">Esperado: card no funil escolhido e tarefa na Central da gestora.</p></div>
+  <div class="ex"><h3>7. Radar e Agenda</h3><p>No Radar, busque uma oficina da sua região, mude para Visita Agendada, preencha data, hora e pauta e confirme. Abra a Agenda na visão semanal.</p><p class="ok">Esperado: a visita aparece no dia certo; com Google conectado, também no celular.</p></div>
+  <div class="ex"><h3>8. Gestão (admin e gestor)</h3><p>No Início, escolha "30 dias" e um responsável; clique em "Atrasadas". Na Central, filtre por colaborador e reatribua uma tarefa. Em Configurações, clique em Pedir sugestões à IA e aceite ou recuse uma.</p><p class="ok">Esperado: a tarefa aparece na Central da outra pessoa e a regra aceita aparece em "Suas regras".</p></div>
+ </div>
+</div></section>
+
+<section class="band alt" id="duvidas"><div class="wrap">
+ <h2>Dúvidas comuns</h2>
+ <div class="two">
+  <div>
+   <h3>"O botão Abrir WhatsApp não funciona."</h3>
+   <p>Ainda há campo entre chaves no roteiro (o aviso aparece no alto), ou o cliente não tem telefone (o botão nem aparece). Preencha ou use Copiar.</p>
+   <h3>"A tarefa sumiu da minha fila."</h3>
+   <p>Ela foi concluída, adiada para uma data futura, reatribuída, ou o pedido foi cancelado/devolvido. Troque o filtro de status para "Todos os status" e busque o cliente.</p>
+   <h3>"Minha fila está vazia."</h3>
+   <p>A régua e a Reconecta são geradas todo dia útil. Confira os filtros; se continuar vazia, fale com a gestora.</p>
+  </div>
+  <div>
+   <h3>"Posso oferecer produto para cliente com pendência?"</h3>
+   <p>Não. Com o alerta vermelho, resolva a reclamação primeiro.</p>
+   <h3>"Marquei Visita Agendada e não apareceu na Agenda."</h3>
+   <p>A janela foi fechada sem confirmar (o status volta sozinho) ou foi usado "Mover sem definir data". Marque de novo e confirme.</p>
+   <h3>"Quero mudar quantos clientes da Reconecta vêm por dia."</h3>
+   <p>Admin ou gestor: Central → Configurações → Operação Reconecta.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="folha"><div class="wrap">
+ <h2>Folha de consulta rápida</h2>
+ <p class="small">Uma página para imprimir e deixar ao lado do computador. Também está sozinha em <a href="folha.html">folha.html</a>, pronta para imprimir em A4 (Ctrl+P).</p>
+ <div class="cheat">
+  <div class="hd"><strong>CRM Athena · consulta rápida</strong><span>Dúvida? Fale com a gestora comercial.</span></div>
+  <div><h3>Rotina do dia</h3><ul><li>Entrar → Início: ver pendentes, P0, atrasadas.</li><li>Central de Tarefas → Fila ativa.</li><li>Ordem: P0 → atrasadas → vencem hoje.</li><li>Todo contato termina em <strong>Concluir c/ Resultado</strong>.</li></ul></div>
+  <div><h3>Trabalhar uma tarefa</h3><ul><li>Ler a orientação (quadro azul).</li><li>Trocar tudo que está entre <code>{{chaves}}</code>.</li><li>Abrir WhatsApp → enviar → fica "Aguardando".</li><li>Resposta veio? Concluir + resumo + próxima ação com data.</li></ul></div>
+  <div><h3>Resultados</h3><ul><li><strong>Respondeu / Satisfeito</strong>: segue a régua.</li><li><strong>Sem resposta</strong>: 2ª tentativa em 7 dias.</li><li><strong>Nova necessidade</strong>: abre o envio ao funil.</li><li><strong>Pendência</strong>: vira P0, sem ofertas.</li><li><strong>Recusou</strong>: "Não contatar".</li></ul></div>
+  <div><h3>Botões</h3><ul><li><strong>Copiar</strong>: copia o roteiro.</li><li><strong>Adiar +3d</strong>: só com motivo.</li><li><strong>Enviar p/ Funil</strong>: cliente quer comprar.</li><li><strong>Salvar Datas / Montagem</strong>: entrega real.</li><li><strong>Pegar p/ mim</strong>: tarefa sem dono.</li></ul></div>
+  <div><h3>Venda cruzada</h3><ul><li>Quadro "Venda cruzada pelo parque" na tarefa.</li><li>Confirmar a necessidade antes de ofertar.</li><li>Clicar no item → Enviar Handoff.</li><li>Alerta vermelho = não ofertar.</li></ul></div>
+  <div><h3>Radar e Agenda</h3><ul><li>Radar DF → buscar oficina → Status.</li><li><strong>Visita Agendada</strong> → data, hora, pauta → Confirmar.</li><li>Fechar sem confirmar = status volta.</li><li>Agenda → Conectar Google Agenda (uma vez).</li></ul></div>
+  <div><h3>Prioridades</h3><ul><li><strong>P0</strong> crítico · <strong>P1</strong> alto · <strong>P2</strong> médio · <strong>P3</strong> normal.</li><li><strong>Curva A</strong> = cliente estratégico.</li></ul></div>
+  <div><h3>Atalhos</h3><ul><li><strong>Ctrl+K</strong>: busca geral.</li><li>Sino: avisos do dia.</li><li>Seu nome → Conta e senha.</li><li>Sair no fim do dia.</li></ul></div>
+  <div><h3>Admin e gestor</h3><ul><li>Início: filtros de período, modalidade, fornecedor, responsável.</li><li>Central: filtro por colaborador, Nova Tarefa, Reatribuir.</li><li>Configurações: Reconecta, sino, regras e IA.</li></ul></div>
+ </div>
+</div></section>
+
+<footer class="band"><div class="wrap small">Telas capturadas em 10/12/2026 de uma cópia local do CRM com clientes fictícios marcados "(demo)". Funções descritas a partir do código da Central de Tarefas; o módulo separado CRM 2.0 não faz parte deste treinamento.</div></footer>
+</body>
+</html>
