@@ -5,16 +5,17 @@ import { useStockApi, beep, fmtQty, fmtDelta } from './stockApi';
 import CameraScanner from './CameraScanner';
 
 const MODES = [
+  { id: 'consulta', label: 'Consulta', icon: Search, hint: 'Só mostra o produto e o saldo, sem mexer no estoque.' },
   { id: 'entrada', label: 'Entrada', icon: PackagePlus, hint: 'Cada bipe soma ao estoque.' },
   { id: 'saida', label: 'Saída', icon: PackageMinus, hint: 'Cada bipe tira do estoque.' },
   { id: 'contagem', label: 'Contagem', icon: ClipboardList, hint: 'Bipe tudo o que está na prateleira e aplique a contagem no fim: o saldo vira o contado.' },
-  { id: 'consulta', label: 'Consulta', icon: Search, hint: 'Só mostra o produto e o saldo, sem mexer no estoque.' },
 ];
 
 export default function StockScannerView() {
   const { isDark } = useTheme();
   const api = useStockApi();
-  const [mode, setMode] = useState('entrada');
+  // abre só consultando: entrada e saída só quando a pessoa escolher
+  const [mode, setMode] = useState('consulta');
   const [perBeep, setPerBeep] = useState(1);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
