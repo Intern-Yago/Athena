@@ -426,6 +426,17 @@ function requireStaff(req, res, next) {
   next();
 }
 
+// Equipe logada (token válido, cargo interno, fora do Magic Link): pode ver rascunhos e marcas ocultas no catálogo.
+// Antes bastava mandar qualquer cabeçalho Authorization (dez/2026: rascunhos vazavam pela API pública).
+function isStaffRequest(req) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : null;
+  if (!token) return false;
+  const user = verifyToken(token);
+  if (!user || user.isMagicLinkSession) return false;
+  return ['admin', 'vendedor', 'comercial', 'administrativo', 'financeiro', 'tecnico', 'staff', 'operacoes', 'editor', 'edicao'].includes(String(user.role || '').toLowerCase());
+}
+
 // Disable Express fingerprinting header
 app.disable('x-powered-by');
 
@@ -9870,7 +9881,9 @@ app.get(['/api/catalog/version', '/api/catalogo/versao'], async (req, res) => {
 
 // 3. PRODUCTS
 app.get(['/api/products', '/api/produtos'], async (req, res) => {
-  const isPublicCatalog = !req.headers.authorization && (!req.query.status || req.query.status === 'published');
+  const isStaff = isStaffRequest(req);
+  // Fora da equipe, o catálogo é sempre só de publicados (o ?status= é ignorado)
+  const isPublicCatalog = !isStaff;
   if (isPublicCatalog) {
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
   } else {
@@ -9885,10 +9898,10 @@ app.get(['/api/products', '/api/produtos'], async (req, res) => {
       let paramIdx = 1;
 
       // Status filter (bounded to 50 chars); public unauthenticated requests default to published only
-      if (req.query.status && typeof req.query.status === 'string') {
+      if (isStaff && req.query.status && typeof req.query.status === 'string') {
         conditions.push(`p.status = $${paramIdx++}`);
         values.push(req.query.status.trim().slice(0, 50));
-      } else if (!req.headers.authorization) {
+      } else if (isPublicCatalog) {
         conditions.push(`p.status = $${paramIdx++}`);
         values.push('published');
       }
@@ -10020,12 +10033,16 @@ app.get(['/api/products', '/api/produtos'], async (req, res) => {
       }
     } catch (e) {
       console.error('Erro ao buscar produtos no PostgreSQL:', e.message);
+      // Banco fora: 503 (o navegador mantém o catálogo que já tem). O db.json é antigo e tem rascunhos.
+      res.set('Cache-Control', 'no-store');
+      res.set('Retry-After', '30');
+      return res.status(503).json({ error: 'Catálogo temporariamente indisponível.' });
     }
   }
 
-  // Fallback to local JSON DB
+  // Fallback to local JSON DB (só sem banco configurado, ex.: desenvolvimento local)
   const db = readDbJson();
-  let products = db.products || [];
+  let products = (db.products || []).filter((p) => isStaff || (p.status || 'published') === 'published');
 
   if (req.query.category || req.query.categoryId) {
     const cat = String(req.query.category || req.query.categoryId).toLowerCase();
@@ -10035,7 +10052,7 @@ app.get(['/api/products', '/api/produtos'], async (req, res) => {
     const br = String(req.query.brand || req.query.brandId).toLowerCase();
     products = products.filter(p => (p.brandId || p.brand_id || '').toLowerCase() === br);
   }
-  if (req.query.status) {
+  if (isStaff && req.query.status) {
     products = products.filter(p => (p.status || 'published') === req.query.status);
   }
   if (req.query.search) {
@@ -10063,7 +10080,7 @@ app.get(['/api/products', '/api/produtos'], async (req, res) => {
 });
 
 app.get(['/api/products/:identifier', '/api/produtos/:identifier'], async (req, res) => {
-  const isPublicCatalog = !req.headers.authorization;
+  const isPublicCatalog = !isStaffRequest(req);
   if (isPublicCatalog) {
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
   } else {
@@ -10137,19 +10154,28 @@ app.get(['/api/products/:identifier', '/api/produtos/:identifier'], async (req, 
            OR p.id = (SELECT target_product_id FROM product_slug_aliases WHERE old_slug = $1 LIMIT 1)
            OR ($1 = 'kit-funil-para-oleo-de-motor-15-pecas-sigma-tools-0699990106' AND p.id = 'prod_1790612867800'))
           AND NOT ($2::boolean AND COALESCE(b.is_hidden, false))
+          AND NOT ($2::boolean AND COALESCE(p.status, 'published') <> 'published')
         LIMIT 1
       `, [cleanId, isPublicCatalog]);
 
       if (result.rows.length > 0) {
         return res.json(result.rows[0]);
       }
+      // Não existe, é rascunho ou é de marca oculta: 404 de verdade (sem cair no db.json antigo)
+      res.set('Cache-Control', isPublicCatalog ? 'public, max-age=60, s-maxage=300' : 'private, no-store');
+      return res.status(404).json({ error: 'Equipamento não encontrado.' });
     } catch (e) {
       console.error('Erro ao buscar produto unitário no PostgreSQL:', e.message);
+      // Banco fora: 503, nunca 404 (um 404 falso tiraria a página do Google)
+      res.set('Cache-Control', 'no-store');
+      res.set('Retry-After', '30');
+      return res.status(503).json({ error: 'Catálogo temporariamente indisponível.' });
     }
   }
 
+  // Só sem banco configurado (desenvolvimento local)
   const db = readDbJson();
-  const prod = (db.products || []).find(p => p.id === cleanId || p.slug === cleanId);
+  const prod = (db.products || []).find(p => (p.id === cleanId || p.slug === cleanId) && (!isPublicCatalog || (p.status || 'published') === 'published'));
   if (prod) {
     const cat = (db.categories || []).find(c => c.id === prod.categoryId);
     const br = (db.brands || []).find(b => b.id === prod.brandId);
@@ -10208,7 +10234,10 @@ app.get(['/api/share/product/:identifier', '/api/share/produto/:identifier'], as
         FROM products p
         LEFT JOIN categories c ON p.category_id = c.id
         LEFT JOIN brands b ON p.brand_id = b.id
-        WHERE p.slug = $1 OR p.id = $1
+        WHERE (p.slug = $1 OR p.id = $1
+           OR p.id = (SELECT target_product_id FROM product_slug_aliases WHERE old_slug = $1 LIMIT 1))
+          AND COALESCE(p.status, 'published') = 'published'
+          AND NOT COALESCE(b.is_hidden, false)
         LIMIT 1
       `, [cleanId]);
       if (result.rows.length > 0) {
@@ -10216,12 +10245,16 @@ app.get(['/api/share/product/:identifier', '/api/share/produto/:identifier'], as
       }
     } catch (e) {
       console.warn('[Social Share OG DB Error]:', e.message);
+      // Banco fora: 503 (nunca a página de "não encontrado")
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Retry-After', '30');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.status(503).send('Temporariamente indisponível.');
     }
-  }
-
-  if (!product) {
+  } else {
+    // Só sem banco configurado (desenvolvimento local); rascunho nunca aparece
     const db = readDbJson();
-    product = (db.products || []).find(p => p.slug === cleanId || p.id === cleanId) || null;
+    product = (db.products || []).find(p => (p.slug === cleanId || p.id === cleanId) && (p.status || 'published') === 'published') || null;
   }
 
   const siteUrl = 'https://www.athenaconsultoria.com.br';
