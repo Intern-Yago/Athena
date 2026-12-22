@@ -1660,6 +1660,56 @@ function commentPostRule(post = {}, cfg = {}) {
   return { enabled: true, reason: 'padrão' };
 }
 
+const normalizeCtaText = (s) => String(s || '')
+  .normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// Palavras que aparecem depois de "comente" mas não são palavra-chave ("Comente sua dúvida e...").
+const CTA_STOPWORDS = new Set(['a', 'o', 'aqui', 'abaixo', 'ai', 'sua', 'seu', 'suas', 'seus', 'qual', 'quem', 'como', 'sobre', 'se', 'tambem', 'ja', 'eu', 'voce', 'nos', 'um', 'uma', 'com', 'no', 'na', 'nos', 'que', 'o que', 'sim', 'isso']);
+
+/**
+ * Lê na legenda chamadas do tipo "Comente 4001 para agendar uma visita" ou "Comente “EU QUERO” e receba...".
+ * Devolve [{ keyword, promise }]: a palavra que a pessoa deve comentar e o que a legenda promete em troca.
+ */
+function captionCommentCtas(caption = '') {
+  const text = String(caption || '')
+    .replace(/\*\*([^*\n]{1,40})\*\*/g, '"$1"') // **4001** vira "4001"
+    .replace(/[*_`]/g, '')
+    .replace(/[“”«»]/g, '"').replace(/[‘’]/g, "'");
+  const re = /coment(?:e|a|em|ar)\s+(?:(?:a\s+palavra|o\s+c[oó]digo|aqui|abaixo)\s*:?\s+)?(?:"([^"\n]{1,40})"|'([^'\n]{1,40})'|([\p{L}\p{N}#-]{2,30}))\s*,?\s*(?:para|pra|p\/|e)\s+([^\n.!?]{3,160})/giu;
+  const out = [];
+  let m;
+  while ((m = re.exec(text))) {
+    const keyword = String(m[1] || m[2] || m[3] || '').trim();
+    const norm = normalizeCtaText(keyword);
+    if (!norm || CTA_STOPWORDS.has(norm)) continue;
+    out.push({ keyword, promise: m[4].trim().replace(/[\s:;,-]+$/, '') });
+  }
+  return out;
+}
+
+/** Se o comentário é a palavra-chave pedida na legenda, devolve { keyword, promise }; senão null. */
+function matchCommentCta(caption = '', commentText = '') {
+  const comment = ` ${normalizeCtaText(commentText)} `;
+  if (!comment.trim()) return null;
+  return captionCommentCtas(caption).find((cta) => comment.includes(` ${normalizeCtaText(cta.keyword)} `)) || null;
+}
+
+const CTA_VISIT_RE = /agend|visita|demonstra|conhecer|showroom|test/i;
+
+function fallbackCtaReply(username, canDm) {
+  return canDm
+    ? `Oi, @${username}! Te chamei no Direct 😉`
+    : `Oi, @${username}! Chama a gente no Direct ou no WhatsApp (61) 98348-5671 que a gente resolve 😉`;
+}
+
+function fallbackCtaDm(username, cta) {
+  const ask = CTA_VISIT_RE.test(cta.promise)
+    ? 'Me conta qual o melhor dia e horário pra você, o nome da sua oficina e a cidade, que a gente já deixa tudo combinado.'
+    : 'Me conta um pouco mais sobre o que você precisa que eu te ajudo por aqui.';
+  return `Oi, @${username}! Vi que você comentou "${cta.keyword}" pra ${cta.promise} 😊 ${ask} Se preferir, é só chamar no WhatsApp (61) 98348-5671.`;
+}
+
 async function listCommentAgentPosts(agentId = 'ig_commenter', { limit = 12, after = '' } = {}) {
   const agent = await getAgent(agentId);
   if (!agent) throw new Error('Agente não encontrado.');
@@ -1772,9 +1822,20 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
         ? `\n\nRespostas recentes já enviadas/geradas (PROIBIDO repetir a mesma abertura, estrutura ou frases parecidas como "Muito obrigada pelo carinho" / "Que alegria contar com a sua torcida"):\n${recentReplies.slice(-8).map((r) => `- "${r}"`).join('\n')}`
         : '';
 
+      // Palavra-chave da legenda ("Comente 4001 para agendar uma visita"): a pessoa já disse o que quer.
+      const cta = matchCommentCta(post.caption, c.text);
+      const ctaBlock = cta
+        ? `\n\nPALAVRA-CHAVE DO POST: a legenda pede "Comente ${cta.keyword} para ${cta.promise}" e @${c.username} comentou a palavra-chave. A pessoa QUER exatamente isso: ${cta.promise}.
+- Defina intent = "keyword_cta" e should_reply = true. Preencha product_mentioned com o produto/código da legenda, se houver.
+- Se "DM privada disponível" = SIM: send_dm = true; reply_text = aviso curto e variado no comentário de que você chamou no Direct (sem detalhes no público); dm_text = entregue o que a legenda promete, citando o produto da legenda.
+  - Se a promessa for visita, demonstração ou agendamento: agradeça o interesse, diga que vai ser um prazer mostrar o produto funcionando, pergunte o melhor dia e horário, o nome da oficina e a cidade, e deixe o WhatsApp (61) 98348-5671. NÃO peça CPF/CNPJ e NÃO fale de preço ou frete.
+  - Só peça CPF/CNPJ e cidade/UF se a legenda prometer preço, valor ou orçamento.
+- Se "DM privada disponível" = NÃO: send_dm = false e reply_text convida a chamar no Direct ou WhatsApp (61) 98348-5671 para ${cta.promise}.`
+        : '';
+
       const aiRes = await runWithModelFallback({
         systemPrompt: agent.system_prompt,
-        userPrompt: `DM privada disponível (<= 7 dias): ${canPrivateReply ? 'SIM' : 'NÃO'}\nLegenda do post:\n${(post.caption || '(sem legenda)').slice(0, 600)}\n\nComentário de @${c.username}:\n"${c.text}"${antiRepeatBlock}\n\nCrie uma resposta única e específica para o que @${c.username} escreveu.`,
+        userPrompt: `DM privada disponível (<= 7 dias): ${canPrivateReply ? 'SIM' : 'NÃO'}\nLegenda do post:\n${(post.caption || '(sem legenda)').slice(0, 1500)}\n\nComentário de @${c.username}:\n"${c.text}"${ctaBlock}${antiRepeatBlock}\n\nCrie uma resposta única e específica para o que @${c.username} escreveu.`,
         modelChain: agent.model_chain,
         jsonMode: true,
         temperature: 0.75,
@@ -1785,6 +1846,16 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
         parsed = JSON.parse(aiRes.text);
       } catch (_) {
         parsed = { intent: 'ignore', should_reply: false, send_dm: false, reason: 'JSON inválido', reply_text: '', dm_text: '' };
+      }
+      if (cta) {
+        // Quem comentou a palavra-chave sempre recebe resposta (e DM, se ainda dá), mesmo se o modelo errar.
+        parsed.intent = 'keyword_cta';
+        parsed.keyword_cta = cta;
+        parsed.should_reply = true;
+        if (!parsed.reply_text) parsed.reply_text = fallbackCtaReply(c.username, canPrivateReply);
+        parsed.send_dm = canPrivateReply;
+        if (canPrivateReply && !parsed.dm_text) parsed.dm_text = fallbackCtaDm(c.username, cta);
+        if (!canPrivateReply) parsed.dm_text = '';
       }
       if (parsed.reply_text) {
         recentReplies.push(parsed.reply_text);
@@ -1831,7 +1902,7 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
       }
 
       // Save customer + equipment interest ("Outros" + "Pretende adquirir") in internal CRM
-      if (!isDryRun && parsed.intent === 'sales_question') {
+      if (!isDryRun && (parsed.intent === 'sales_question' || parsed.intent === 'keyword_cta')) {
         try {
           const igHandle = `@${c.username}`;
           const equipModel = parsed.product_mentioned || `Interesse IG (${post.permalink})`;
@@ -1866,7 +1937,7 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
             );
           } else {
             customerId = `cust_ig_${crypto.randomBytes(5).toString('hex')}`;
-            const initNotes = `Origem: Instagram ${igHandle}\nPost: ${post.permalink}\nComentário: "${c.text}"`;
+            const initNotes = `Origem: Instagram ${igHandle}\nPost: ${post.permalink}\nComentário: "${c.text}"${cta ? `\nPalavra-chave "${cta.keyword}": quer ${cta.promise}` : ''}`;
             await crmPool.query(
               `INSERT INTO crm_customers (id, name, pipeline_stage, notes, equipments, created_at, updated_at)
                VALUES ($1, $2, 'lead', $3, $4::jsonb, NOW(), NOW())`,
@@ -1881,12 +1952,13 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
             [
               `hist_ig_${c.id}`,
               customerId,
-              `Interesse Instagram: ${equipModel}`,
+              cta ? `Instagram (palavra-chave "${cta.keyword}"): quer ${cta.promise}` : `Interesse Instagram: ${equipModel}`,
               JSON.stringify({
                 username: igHandle,
                 comment: c.text,
                 permalink: post.permalink,
                 product_mentioned: parsed.product_mentioned || null,
+                keyword_cta: cta || null,
                 dm_sent: Boolean(metaDmId),
                 dm_text: parsed.dm_text || null,
               }),
@@ -1906,7 +1978,7 @@ async function runInstagramCommentAgent(agent, { triggerType = 'manual', dryRunO
           const originLine = parsed.product_mentioned
             ? `Produto/Código (legenda): ${parsed.product_mentioned}`
             : `Post/Reel de origem: ${post.permalink}`;
-          const noteText = `[Instagram @${c.username}]\n${originLine}\nComentário: "${c.text}"${parsed.dm_text ? `\nDM enviada: "${parsed.dm_text}"` : ''}`;
+          const noteText = `[Instagram @${c.username}]\n${originLine}\nComentário: "${c.text}"${cta ? `\nPalavra-chave "${cta.keyword}": quer ${cta.promise}` : ''}${parsed.dm_text ? `\nDM enviada: "${parsed.dm_text}"` : ''}`;
 
           if (matchedLeadId) {
             await fetch(`https://${tokens.subdomain}.kommo.com/api/v4/leads/${matchedLeadId}/notes`, {
@@ -2307,6 +2379,8 @@ function normalizeNegotiatedProductName(raw) {
 module.exports = {
   listAgents,
   commentPostRule,
+  captionCommentCtas,
+  matchCommentCta,
   listCommentAgentPosts,
   setCommentAgentPost,
   getAgent,
