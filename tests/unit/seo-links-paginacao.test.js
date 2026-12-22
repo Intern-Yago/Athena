@@ -44,3 +44,14 @@ test('links: clique comum fica na SPA; Ctrl, Cmd, Shift ou botão do meio abrem 
   assert.equal(routeHref('produto/abc'), '/produto/abc');
   assert.equal(routeHref('/categoria/x'), '/categoria/x');
 });
+
+test('links: spaNavigate avisa o App pelo evento athena:navigate, sem barra inicial', async () => {
+  const { spaNavigate, SPA_NAVIGATE_EVENT } = await import('../../src/utils/links.js');
+  const got = [];
+  globalThis.CustomEvent = globalThis.CustomEvent || class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } };
+  globalThis.window = { dispatchEvent: (ev) => { got.push(ev); return true; } };
+  spaNavigate('/categoria/elevadores');
+  assert.equal(got[0].type, SPA_NAVIGATE_EVENT);
+  assert.equal(got[0].detail, 'categoria/elevadores');
+  delete globalThis.window;
+});

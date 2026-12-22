@@ -4,6 +4,8 @@ import { useCart } from '../context/CartContext';
 import MegaMenu from './MegaMenu';
 import MobileDrawer from './MobileDrawer';
 import SearchBar from './SearchBar';
+import AppLink from './AppLink';
+import { isPlainLeftClick } from '../utils/links';
 
 export default function Header({ 
   activeTab, 
@@ -88,11 +90,11 @@ export default function Header({
 
             {/* Desktop Navigation Links */}
             <nav className="hidden md:flex items-center justify-center gap-1 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/90">
-              <button
-                onClick={() => {
-                  onNavigate('catalog');
-                  setActiveMegaMenu(null);
-                }}
+              <AppLink
+                to="catalog"
+                href="/"
+                onNavigate={onNavigate}
+                onClick={() => setActiveMegaMenu(null)}
                 className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                   activeTab === 'catalog' && !activeMegaMenu
                     ? 'bg-amber-600 text-white shadow-xs'
@@ -101,10 +103,17 @@ export default function Header({
               >
                 <PackageCheck className="w-4 h-4 shrink-0" />
                 <span>Catálogo</span>
-              </button>
+              </AppLink>
 
-              <button
-                onClick={() => toggleMegaMenu('categories')}
+              <a
+                href="/categorias"
+                aria-haspopup="true"
+                aria-expanded={activeMegaMenu === 'categories'}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  toggleMegaMenu('categories');
+                }}
                 className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                   activeMegaMenu === 'categories' || activeTab.startsWith('category')
                     ? 'bg-amber-600 text-white shadow-xs'
@@ -114,10 +123,17 @@ export default function Header({
                 <Layers className="w-4 h-4 shrink-0" />
                 <span>Categorias</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMegaMenu === 'categories' ? 'rotate-180' : ''}`} />
-              </button>
+              </a>
 
-              <button
-                onClick={() => toggleMegaMenu('brands')}
+              <a
+                href="/marcas"
+                aria-haspopup="true"
+                aria-expanded={activeMegaMenu === 'brands'}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  toggleMegaMenu('brands');
+                }}
                 className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                   activeMegaMenu === 'brands' || activeTab === 'brands' || activeTab === 'marcas' || activeTab.startsWith('brand') || activeTab.startsWith('marca')
                     ? 'bg-amber-600 text-white shadow-xs'
@@ -127,13 +143,13 @@ export default function Header({
                 <Tag className="w-4 h-4 shrink-0" />
                 <span>Marcas</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeMegaMenu === 'brands' ? 'rotate-180' : ''}`} />
-              </button>
+              </a>
 
-              <button
-                onClick={() => {
-                  onNavigate('about');
-                  setActiveMegaMenu(null);
-                }}
+              <AppLink
+                to="about"
+                href="/sobre"
+                onNavigate={onNavigate}
+                onClick={() => setActiveMegaMenu(null)}
                 className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                   activeTab === 'about'
                     ? 'bg-amber-600 text-white shadow-xs'
@@ -142,13 +158,13 @@ export default function Header({
               >
                 <Info className="w-4 h-4 shrink-0" />
                 <span>Sobre</span>
-              </button>
+              </AppLink>
 
-              <button
-                onClick={() => {
-                  onNavigate('blog');
-                  setActiveMegaMenu(null);
-                }}
+              <AppLink
+                to="blog"
+                href="/blog"
+                onNavigate={onNavigate}
+                onClick={() => setActiveMegaMenu(null)}
                 className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                   activeTab === 'blog' || (typeof activeTab === 'string' && activeTab.startsWith('blog/'))
                     ? 'bg-amber-600 text-white shadow-xs'
@@ -157,7 +173,7 @@ export default function Header({
               >
                 <BookOpen className="w-4 h-4 shrink-0" />
                 <span>Blog</span>
-              </button>
+              </AppLink>
             </nav>
 
             {/* Desktop Search Bar & Phone */}

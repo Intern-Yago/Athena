@@ -9,6 +9,7 @@ import { isVariantVisibleInCatalog } from '../utils/productVariants';
 import { trackMetaEvent } from '../utils/metaPixel';
 import ProductVariantSelectModal from './ProductVariantSelectModal';
 import { isPlainLeftClick } from '../utils/links';
+import AppLink from './AppLink';
 
 export default function ProductCard({ 
   product, 
@@ -198,15 +199,15 @@ export default function ProductCard({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 {brand && (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-200">
+                  <AppLink to={`marca/${brand.slug || brand.id}`} stopPropagation className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-200 hover:bg-amber-100">
                     <Tag className="w-3 h-3 text-amber-600" />
                     {brand.name}
-                  </span>
+                  </AppLink>
                 )}
                 {category && (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
+                  <AppLink to={`categoria/${category.slug || category.id}`} stopPropagation className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md hover:bg-slate-200">
                     {category.name}
-                  </span>
+                  </AppLink>
                 )}
 
                 {/* Variants Swatches / Badge in List View */}
@@ -456,9 +457,9 @@ export default function ProductCard({
           </div>
 
           {category && (
-            <span className="bg-slate-900/85 backdrop-blur-xs text-white text-[10px] sm:text-[11px] font-bold px-3 py-1 rounded-full shadow-xs border border-white/20 max-w-[170px] truncate">
+            <AppLink to={`categoria/${category.slug || category.id}`} stopPropagation className="bg-slate-900/85 backdrop-blur-xs text-white text-[10px] sm:text-[11px] font-bold px-3 py-1 rounded-full shadow-xs border border-white/20 max-w-[170px] truncate hover:bg-slate-900">
               {category.name}
-            </span>
+            </AppLink>
           )}
         </div>
 
@@ -518,7 +519,7 @@ export default function ProductCard({
             {brand && (
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500">
                 <Tag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span className="text-amber-700 font-extrabold uppercase tracking-wider">{brand.name}</span>
+                <AppLink to={`marca/${brand.slug || brand.id}`} stopPropagation className="text-amber-700 font-extrabold uppercase tracking-wider hover:underline">{brand.name}</AppLink>
               </div>
             )}
 

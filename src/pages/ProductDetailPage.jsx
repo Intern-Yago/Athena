@@ -1127,7 +1127,7 @@ export default function ProductDetailPage({
           </button>
 
           <div className="flex items-center gap-2 text-slate-500 font-medium hidden sm:flex">
-            <AppLink to="catalogo" onNavigate={onNavigate} className="hover:text-amber-600 cursor-pointer">
+            <AppLink to="catalog" href="/" onNavigate={onNavigate} className="hover:text-amber-600 cursor-pointer">
               Catálogo
             </AppLink>
             <span>/</span>

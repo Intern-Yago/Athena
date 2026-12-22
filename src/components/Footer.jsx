@@ -1,10 +1,25 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { PhoneCall, Mail, MapPin, Instagram, ExternalLink, ArrowUp, Youtube } from 'lucide-react';
 import { trackMetaEvent } from '../utils/metaPixel';
 import { openCookiePreferences } from '../utils/cookieConsent';
 import AppLink from './AppLink';
+import { isProductPublished } from '../utils/imageUrl';
 
-export default function Footer({ setActiveTab, currentUser }) {
+export default function Footer({ setActiveTab, currentUser, categories = [], brands = [], products = [] }) {
+  // Todas as categorias e marcas com produto publicado, como links visíveis (os buscadores chegam a todas
+  // a partir de qualquer página; o mega menu do cabeçalho só monta ao abrir)
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const { footerCategories, footerBrands } = useMemo(() => {
+    const published = (products || []).filter(isProductPublished);
+    const catIds = new Set(published.map((p) => p.categoryId));
+    const brandIds = new Set(published.map((p) => p.brandId));
+    const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR');
+    return {
+      footerCategories: (categories || []).filter((c) => catIds.has(c.id)).sort(byName),
+      footerBrands: (brands || []).filter((b) => !b?.isHidden && brandIds.has(b.id)).sort(byName)
+    };
+  }, [categories, brands, products]);
+
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -78,22 +93,22 @@ export default function Footer({ setActiveTab, currentUser }) {
             <h4 className="text-xs font-bold text-white uppercase tracking-wider">Navegação</h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <AppLink to="catalogo" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="catalog" href="/" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Catálogo de Equipamentos
                 </AppLink>
               </li>
               <li>
-                <AppLink to="categorias" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="categories" href="/categorias" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Categorias de Produtos
                 </AppLink>
               </li>
               <li>
-                <AppLink to="marcas" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="brands" href="/marcas" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Marcas Parceiras
                 </AppLink>
               </li>
               <li>
-                <AppLink to="sobre" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
+                <AppLink to="about" href="/sobre" onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors cursor-pointer">
                   Sobre a Empresa
                 </AppLink>
               </li>
@@ -221,6 +236,52 @@ export default function Footer({ setActiveTab, currentUser }) {
           </div>
 
         </div>
+
+        {/* Todas as marcas e categorias (links visíveis, compactos) */}
+        {(footerBrands.length > 0 || footerCategories.length > 0) && (
+          <nav aria-label="Marcas e categorias" className="pt-6 border-t border-slate-800 space-y-4">
+            {footerBrands.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider">Marcas</h4>
+                <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-slate-400">
+                  {footerBrands.map((b) => (
+                    <li key={b.id}>
+                      <AppLink to={`marca/${b.slug || b.id}`} onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors">
+                        {b.name}
+                      </AppLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {footerCategories.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Categorias</h4>
+                  {/* No celular a lista começa recolhida (os links continuam no HTML) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCategories((v) => !v)}
+                    aria-expanded={showAllCategories}
+                    aria-controls="rodape-categorias"
+                    className="sm:hidden text-[11px] font-bold text-amber-400 hover:text-amber-300"
+                  >
+                    {showAllCategories ? 'Recolher' : `Ver as ${footerCategories.length} categorias`}
+                  </button>
+                </div>
+                <ul id="rodape-categorias" className={`${showAllCategories ? 'block' : 'hidden'} sm:block columns-2 sm:columns-3 lg:columns-5 gap-x-6 text-[11px] text-slate-400`}>
+                  {footerCategories.map((c) => (
+                    <li key={c.id} className="break-inside-avoid py-0.5">
+                      <AppLink to={`categoria/${c.slug || c.id}`} onNavigate={setActiveTab} onClick={scrollToTop} className="hover:text-amber-400 transition-colors">
+                        {c.name}
+                      </AppLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </nav>
+        )}
 
         {/* Bottom Bar: Direitos, Termos & LGPD */}
         <div className="pt-6 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-400">

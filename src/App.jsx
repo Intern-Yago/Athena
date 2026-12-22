@@ -65,6 +65,7 @@ import { trackMetaEvent, trackMetaCustom, pushGtmEvent } from './utils/metaPixel
 import { createSearchTracker } from './utils/searchTracking';
 import { captureAndStoreUtmParams } from './utils/utmTracker';
 import { setPageSeo } from './utils/seoManager';
+import { SPA_NAVIGATE_EVENT } from './utils/links';
 
 const REMOTE_API_BASE_URL = typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !/^192\.168\./.test(window.location.hostname) && !/^127\./.test(window.location.hostname)
   ? '/api'
@@ -468,11 +469,14 @@ export default function App() {
 
     window.addEventListener('popstate', handleUrlChange);
     window.addEventListener('hashchange', handleUrlChange);
+    const handleSpaNavigate = (e) => { if (e?.detail) navigateTo(e.detail); };
+    window.addEventListener(SPA_NAVIGATE_EVENT, handleSpaNavigate);
     return () => {
       window.removeEventListener('popstate', handleUrlChange);
       window.removeEventListener('hashchange', handleUrlChange);
+      window.removeEventListener(SPA_NAVIGATE_EVENT, handleSpaNavigate);
     };
-  }, []);
+  }, [navigateTo]);
 
   // Synchronize Catalog Filters & Search with URL query parameters (Debounced & Clean)
   useEffect(() => {
@@ -2184,7 +2188,7 @@ export default function App() {
           {/* Footer (Oculto na LP institucional) */}
           {!isInstitutionalLp && (
             <div className="pb-14 md:pb-0">
-              <Footer setActiveTab={navigateTo} currentUser={currentUser} />
+              <Footer setActiveTab={navigateTo} currentUser={currentUser} categories={categories || []} brands={publicBrands} products={publicProducts || []} />
             </div>
           )}
 

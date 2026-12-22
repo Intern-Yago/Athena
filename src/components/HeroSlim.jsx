@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Layers } from 'lucide-react';
 import SearchBar from './SearchBar';
+import { isPlainLeftClick } from '../utils/links';
 
 export default function HeroSlim({ 
   searchTerm, 
@@ -90,10 +91,15 @@ export default function HeroSlim({
                 {(categories || [])
                   .filter((cat) => (products || []).some((p) => p.categoryId === cat.id) || selectedCategory === cat.id)
                   .map((cat) => (
-                  <button
+                  <a
                     key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat.id)}
+                    href={`/categoria/${cat.slug || cat.id}`}
+                    onClick={(e) => {
+                      // Clique comum filtra a lista aqui mesmo (como antes); Ctrl/Cmd/botão do meio abrem a página da categoria
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      setSelectedCategory(cat.id);
+                    }}
                     className={`px-4 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition-all border shrink-0 cursor-pointer ${
                       selectedCategory === cat.id
                         ? 'bg-amber-600 text-white border-amber-400 shadow-md scale-105'
@@ -101,7 +107,7 @@ export default function HeroSlim({
                     }`}
                   >
                     {cat.name}
-                  </button>
+                  </a>
                 ))}
               </div>
 
