@@ -1914,6 +1914,45 @@ const stripMarkdown = (t) => String(t || '')
   .replace(/[ \t]+/g, ' ')
   .trim();
 
+// Valores do produto ligado a um item do estoque (leitor do CRM): preço do catálogo e tabelas por marca.
+// Liga pelo product_id do item; sem ele, só por código idêntico (sku/omie_code). Nunca por nome.
+router.get('/catalog/stock-item/:itemId/prices', async (req, res) => {
+  try {
+    const { rows: [item] } = await db.query(
+      'SELECT id, product_id, sku, omie_code FROM crm_stock_items WHERE id = $1',
+      [req.params.itemId]
+    );
+    if (!item) return res.status(404).json({ success: false, error: 'Item do estoque não encontrado' });
+    const cols = `p.id, p.sku, p.name, p.price, p.status, p.is_price_visible, p.variants, p.brand_id, b.name AS brand_name`;
+    let product = null;
+    let ligacao = null;
+    if (item.product_id) {
+      const r = await db.query(`SELECT ${cols} FROM products p LEFT JOIN brands b ON b.id = p.brand_id WHERE p.id = $1 AND p.status <> 'deleted'`, [item.product_id]);
+      product = r.rows[0] || null;
+      if (product) ligacao = 'produto ligado';
+    }
+    if (!product) {
+      const codes = [item.sku, item.omie_code].map((c) => String(c || '').trim()).filter(Boolean);
+      if (codes.length) {
+        const r = await db.query(
+          `SELECT ${cols} FROM products p LEFT JOIN brands b ON b.id = p.brand_id
+           WHERE p.status <> 'deleted' AND (p.sku = ANY($1) OR p.omie_code = ANY($1))
+           ORDER BY (p.status = 'published') DESC LIMIT 2`,
+          [codes]
+        );
+        // dois produtos diferentes com o mesmo código: não escolhe
+        if (r.rows.length === 1) { product = r.rows[0]; ligacao = 'código igual'; }
+      }
+    }
+    if (!product) return res.json({ success: true, data: null });
+    const { priceTablesFor } = await loadPriceTables(db);
+    const { variants, ...p } = product;
+    res.json({ success: true, data: { ...p, ligacao, price_tables: priceTablesFor({ ...p, variants }) } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/catalog/products/:id/details', async (req, res) => {
   try {
     const { rows } = await db.query(

@@ -5,7 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { barcodeSvg } from './barcodeSvg';
 
 const PER_PAGE = 24;
-const BRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const BRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function boletoText(b) {
   if (!b) return '—';
@@ -50,7 +50,7 @@ function PriceTable({ tabela, isDark }) {
 const NUM = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 /** Colunas com nome curto (EAATA) viram uma tabela só: linhas = forma de pagamento, colunas = SP / fora SP... */
-function PriceTables({ tabelas, isDark }) {
+export function PriceTables({ tabelas, isDark }) {
   if (!tabelas?.length) return null;
   if (tabelas.length > 1 && tabelas.every((t) => t.curto)) {
     const rotulos = [...new Set(tabelas.flatMap((t) => t.valores.map((v) => v.rotulo)))];

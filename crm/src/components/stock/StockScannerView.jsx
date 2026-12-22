@@ -3,6 +3,8 @@ import { ScanBarcode, Camera, Undo2, PackagePlus, PackageMinus, ClipboardList, S
 import { useTheme } from '../../context/ThemeContext';
 import { useStockApi, beep, fmtQty, fmtDelta } from './stockApi';
 import CameraScanner from './CameraScanner';
+import { PriceTables, BRL } from '../catalog/CatalogCardsView';
+import { useAuth } from '../../context/AuthContext';
 
 const MODES = [
   { id: 'consulta', label: 'Consulta', icon: Search, hint: 'Só mostra o produto e o saldo, sem mexer no estoque.' },
@@ -26,6 +28,20 @@ export default function StockScannerView() {
   const [tally, setTally] = useState({}); // contagem: item_id -> { item, counted }
   const [unknown, setUnknown] = useState(null); // código sem produto
   const inputRef = useRef(null);
+  const { API_BASE_URL, getAuthHeaders } = useAuth();
+  const [prices, setPrices] = useState({ itemId: null, loading: false, data: null, error: '' });
+  // valores do produto do catálogo ligado ao item lido (preço do catálogo e tabelas por marca)
+  useEffect(() => {
+    const id = current?.id;
+    if (!id) return undefined;
+    let alive = true;
+    setPrices((p) => (p.itemId === id && p.data ? p : { itemId: id, loading: true, data: null, error: '' }));
+    fetch(`${API_BASE_URL}/crm/catalog/stock-item/${encodeURIComponent(id)}/prices`, { headers: getAuthHeaders() })
+      .then((r) => r.json())
+      .then((j) => { if (alive) setPrices({ itemId: id, loading: false, data: j.success ? j.data : null, error: j.success ? '' : (j.error || 'Erro ao buscar valores') }); })
+      .catch((e) => { if (alive) setPrices({ itemId: id, loading: false, data: null, error: e.message }); });
+    return () => { alive = false; };
+  }, [current?.id, API_BASE_URL, getAuthHeaders]);
   const queueRef = useRef(Promise.resolve());
 
   const surface = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
@@ -223,6 +239,8 @@ export default function StockScannerView() {
 
           {unknown && !camera && (
             <UnknownCodePanel
+                key={unknown.code}
+                quiet={mode === 'consulta'}
               code={unknown.code}
               api={api}
               isDark={isDark}
@@ -234,13 +252,15 @@ export default function StockScannerView() {
 
         {camera && (
           <CameraScanner
-            paused={Boolean(unknown)}
+            paused={Boolean(unknown) && mode !== 'consulta'}
             lastRead={message?.text || ''}
             onCode={enqueue}
             onClose={() => { setCamera(false); refocus(); }}
           >
             {unknown && (
               <UnknownCodePanel
+                key={unknown.code}
+                quiet={mode === 'consulta'}
                 code={unknown.code}
                 api={api}
                 isDark
@@ -265,6 +285,34 @@ export default function StockScannerView() {
                 {current.min_quantity != null && <p className={`text-[11px] ${muted}`}>mínimo {fmtQty(current.min_quantity)}</p>}
               </div>
             </div>
+            {prices.itemId === current.id && (
+              <div className={`mt-3 rounded-xl border p-2.5 space-y-2 ${isDark ? 'bg-slate-950/70 border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
+                {prices.loading && <p className={`text-[11px] ${muted}`}>Buscando valores…</p>}
+                {prices.error && <p className="text-[11px] text-rose-400">{prices.error}</p>}
+                {!prices.loading && !prices.error && !prices.data && (
+                  <p className="text-[11px] text-amber-500">Sem valores: este item do estoque não está ligado a um produto do catálogo.</p>
+                )}
+                {prices.data && (
+                  <>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Preço do catálogo</span>
+                      <strong className={`font-mono tabular-nums ${Number(prices.data.price) > 0 ? 'text-emerald-500' : 'text-rose-400'}`}>
+                        {Number(prices.data.price) > 0 ? BRL(prices.data.price) : 'sem preço'}
+                      </strong>
+                    </div>
+                    <PriceTables tabelas={prices.data.price_tables?.tabelas} isDark={isDark} />
+                    {(prices.data.price_tables?.opcoes || []).map((o) => (
+                      <div key={o.sku}>
+                        <p className="text-[11px] font-semibold mb-1">Opção: {o.nome}</p>
+                        <PriceTables tabelas={o.tabelas} isDark={isDark} />
+                      </div>
+                    ))}
+                    {prices.data.price_tables?.aviso && <p className="text-[10px] text-amber-500">{prices.data.price_tables.aviso}</p>}
+                    <p className={`text-[10px] ${muted}`}>Catálogo: {prices.data.name}{prices.data.brand_name ? ` · ${prices.data.brand_name}` : ''}</p>
+                  </>
+                )}
+              </div>
+            )}
             {mode === 'contagem' && tally[current.id] && (
               <p className="mt-2 text-xs text-amber-500">Contado nesta sessão: {fmtQty(tally[current.id].counted)} (no sistema: {fmtQty(current.quantity)})</p>
             )}
@@ -354,7 +402,8 @@ export default function StockScannerView() {
   );
 }
 
-function UnknownCodePanel({ code, api, isDark, onDone, onCancel }) {
+// quiet (modo Consulta): o aviso não puxa o foco nem trava a leitura; bipar outro código substitui o aviso.
+function UnknownCodePanel({ code, api, isDark, onDone, onCancel, quiet = false }) {
   const [search, setSearch] = useState('');
   const [results, setResults] = useState([]);
   const [creating, setCreating] = useState(false);
@@ -389,7 +438,7 @@ function UnknownCodePanel({ code, api, isDark, onDone, onCancel }) {
       <p className="text-xs font-semibold flex items-center gap-1.5"><Link2 className="w-3.5 h-3.5 text-amber-500" /> Código novo: <span className="font-mono">{code}</span></p>
       {!creating ? (
         <>
-          <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar produto do estoque para ligar este código (nome ou SKU)" className={`w-full ${field}`} />
+          <input autoFocus={!quiet} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar produto do estoque para ligar este código (nome ou SKU)" className={`w-full ${field}`} />
           {results.length > 0 && (
             <ul className={`rounded-lg border divide-y text-xs ${isDark ? 'border-slate-800 divide-slate-800' : 'border-slate-200 divide-slate-100'}`}>
               {results.map((it) => (
