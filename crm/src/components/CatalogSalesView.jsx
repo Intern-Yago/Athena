@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Package, ShoppingBag, Search, ChevronLeft, ChevronRight, Ticket, Boxes, ScanBarcode } from 'lucide-react';
+import { Package, ShoppingBag, ChevronLeft, ChevronRight, Ticket, Boxes, ScanBarcode } from 'lucide-react';
 import StockListView from './stock/StockListView';
+import CatalogCardsView from './catalog/CatalogCardsView';
 import StockScannerView from './stock/StockScannerView';
 import VouchersPanel, { useCanCreateVouchers } from './vouchers/VouchersPanel';
 import { useAuth } from '../context/AuthContext';
@@ -19,20 +20,16 @@ export default function CatalogSalesView() {
   const isStockTab = tab === 'stock' || tab === 'scan';
   const [generateRequest, setGenerateRequest] = useState(false);
   const canCreateVouchers = useCanCreateVouchers();
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (tab === 'vouchers' || tab === 'stock' || tab === 'scan') return undefined;
+    if (tab !== 'orders') return undefined;
     const timer = setTimeout(() => {
       setLoading(true);
-      const url =
-        tab === 'products'
-          ? `${API_BASE_URL}/crm/catalog/products?search=${encodeURIComponent(search)}&page=${page}&limit=30`
-          : `${API_BASE_URL}/crm/orders?page=${page}&limit=30`;
+      const url = `${API_BASE_URL}/crm/orders?page=${page}&limit=30`;
       fetch(url, { headers: getAuthHeaders() })
         .then((r) => r.json())
         .then((j) => {
@@ -45,7 +42,7 @@ export default function CatalogSalesView() {
         .finally(() => setLoading(false));
     }, 200);
     return () => clearTimeout(timer);
-  }, [tab, search, page, API_BASE_URL, getAuthHeaders]);
+  }, [tab, page, API_BASE_URL, getAuthHeaders]);
 
   const totalPages = Math.max(1, Math.ceil(total / 30));
   const surface = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
@@ -63,7 +60,9 @@ export default function CatalogSalesView() {
             <p className={`text-xs mt-0.5 ${muted}`}>
               {isStockTab
                 ? 'Estoque próprio do CRM: bipe para dar entrada, saída ou contar. As vendas dão baixa sozinhas.'
-                : 'Consulta rápida paginada do catálogo oficial e histórico consolidado de pedidos.'}
+                : tab === 'products'
+                  ? 'Catálogo oficial com os valores de cada tabela (EAATA, Mahovi...), código de barras e etiqueta de preço.'
+                  : 'Histórico consolidado de pedidos.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -131,50 +130,10 @@ export default function CatalogSalesView() {
         {tab === 'stock' && <StockListView />}
         {tab === 'scan' && <StockScannerView />}
 
-        {tab !== 'vouchers' && !isStockTab && (<>
-        {tab === 'products' && (
-          <div className="relative max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Buscar por nome, SKU ou marca (ex.: Sigma, EAATA)..."
-              className={`w-full pl-9 pr-3 py-2 rounded-xl text-xs border outline-none ${isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-white border-slate-300'}`}
-            />
-          </div>
-        )}
+        {tab === 'products' && <CatalogCardsView />}
 
+        {tab === 'orders' && (<>
         <div className={`rounded-xl border overflow-x-auto ${surface}`}>
-          {tab === 'products' ? (
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className={`border-b ${isDark ? 'bg-slate-950 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
-                <tr>
-                  <th className="p-3 font-semibold">SKU</th>
-                  <th className="p-3 font-semibold">Produto</th>
-                  <th className="p-3 font-semibold">Marca</th>
-                  <th className="p-3 font-semibold text-right">Estoque</th>
-                  <th className="p-3 font-semibold text-right">Preço</th>
-                </tr>
-              </thead>
-              <tbody className={`divide-y ${isDark ? 'divide-slate-800/60' : 'divide-slate-200'}`}>
-                {loading ? (
-                  <tr><td colSpan={5} className="p-8 text-center text-slate-400">Carregando...</td></tr>
-                ) : rows.length === 0 ? (
-                  <tr><td colSpan={5} className="p-8 text-center text-slate-400">Nenhum produto encontrado.</td></tr>
-                ) : rows.map((p) => (
-                  <tr key={p.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}>
-                    <td className="p-3 font-mono text-[11px] text-slate-400">{p.sku || '—'}</td>
-                    <td className="p-3 font-medium max-w-md truncate">{p.name}</td>
-                    <td className="p-3 text-slate-400">{p.brand_name || '—'}</td>
-                    <td className="p-3 text-right tabular-nums">{p.estoque_quantidade ?? '—'}</td>
-                    <td className="p-3 text-right font-semibold tabular-nums text-emerald-400">
-                      {Number(p.price) > 0 ? BRL(p.price) : 'Sob consulta'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
             <table className="w-full text-left text-xs border-collapse">
               <thead className={`border-b ${isDark ? 'bg-slate-950 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
                 <tr>
@@ -199,7 +158,6 @@ export default function CatalogSalesView() {
                 ))}
               </tbody>
             </table>
-          )}
         </div>
 
         <div className="flex items-center justify-between text-xs text-slate-400">

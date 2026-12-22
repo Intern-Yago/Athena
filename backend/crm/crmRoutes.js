@@ -5,7 +5,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const db = require('../services/db');
 const crmService = require('./crmService');
-const { priceTablesFor } = require('./catalogPriceTables');
+const { loadPriceTables } = require('./catalogPriceTables');
 const { lookupCustomerByDoc } = require('./customerLookupService');
 const { requireCrmAuth, requireSubscriptionRole, requirePermission, getSubscriptionPermissions, CONFIGURABLE_PERMISSION_KEYS, rateLimitLookup } = require('./crmAuthMiddleware');
 const { isCrmDbAvailable, crmPool, recordAuditLog } = require('./db');
@@ -1888,6 +1888,7 @@ router.get('/catalog/products', async (req, res) => {
       }
     }
 
+    const { priceTablesFor } = await loadPriceTables(db);
     const data = rowsRes.rows.map(({ variants, ...p }) => {
       const st = stockByProduct.get(p.id);
       const barcodes = [...new Set([p.ean, ...(st?.barcodes || [])].map((c) => String(c || '').trim()).filter(Boolean))];
