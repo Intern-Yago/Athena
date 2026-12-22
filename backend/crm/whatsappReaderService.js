@@ -462,8 +462,48 @@ async function getMessagesForPhone(rawPhone, { days = 60, limit = 250 } = {}) {
   }));
 }
 
+/**
+ * Conversas guardadas (uma linha por chat), mais recentes primeiro. Busca por telefone ou nome do contato.
+ */
+async function listConversations({ search = '', days = 30, limit = 50 } = {}) {
+  if (!crmPool) return [];
+  await ensureSchema();
+  const safeDays = Math.min(Math.max(Number(days) || 30, 1), RETENTION_DAYS);
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+  const term = String(search || '').trim().slice(0, 80);
+  const params = [String(safeDays), safeLimit];
+  let filter = '';
+  if (term) {
+    const key = phoneKey(term);
+    params.push(`%${term.replace(/[%_\\]/g, '\\$&')}%`);
+    filter = `AND (push_name ILIKE $3 OR phone ILIKE $3${key ? ` OR phone_key = $${params.push(key)}` : ''})`;
+  }
+  const { rows } = await crmPool.query(
+    `SELECT chat_jid, MAX(phone) AS phone,
+            (ARRAY_AGG(push_name ORDER BY ts DESC) FILTER (WHERE push_name IS NOT NULL))[1] AS contact_name,
+            COUNT(*)::int AS messages,
+            COUNT(*) FILTER (WHERE NOT from_me)::int AS incoming,
+            MAX(ts) AS last_at,
+            (ARRAY_AGG(body ORDER BY ts DESC))[1] AS last_text,
+            (ARRAY_AGG(from_me ORDER BY ts DESC))[1] AS last_from_me
+     FROM crm_wa_messages
+     WHERE ts >= NOW() - ($1 || ' days')::interval ${filter}
+     GROUP BY chat_jid
+     ORDER BY last_at DESC
+     LIMIT $2`, params);
+  return rows.map((r) => ({
+    phone: r.phone,
+    contact_name: r.contact_name || null,
+    messages: r.messages,
+    incoming: r.incoming,
+    last_at: r.last_at,
+    last_from_me: r.last_from_me,
+    last_text: String(r.last_text || '').slice(0, 200),
+  }));
+}
+
 module.exports = {
-  start, disconnect, getStatus, autoStart, getMessagesForPhone,
+  start, disconnect, getStatus, autoStart, getMessagesForPhone, listConversations,
   // para testes
   _internal: { phoneKey, phoneFromKey, extractContent, extractOrigin, toRow, storeMessages, ensureSchema },
 };

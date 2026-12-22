@@ -2203,6 +2203,29 @@ router.post('/whatsapp-reader/connect', async (req, res) => {
     res.json({ success: true, data: await whatsappReader.getStatus() });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
+// Leitura das conversas guardadas pelo leitor (só admin; cada leitura fica no log de auditoria)
+const waReadActor = (req) => ({ id: req.crmUser?.id, name: req.crmUser?.name, email: req.crmUser?.email, role: req.crmUser?.role });
+router.get('/whatsapp-reader/conversations', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin lê as conversas do WhatsApp.' });
+  try {
+    const { search, days, limit } = req.query;
+    const data = await whatsappReader.listConversations({ search, days, limit });
+    recordAuditLog({ actor: waReadActor(req), action: 'whatsapp_reader_list', targetName: String(search || '').slice(0, 80) || 'todas', details: { count: data.length } });
+    res.json({ success: true, data });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+router.get('/whatsapp-reader/messages', async (req, res) => {
+  if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin lê as conversas do WhatsApp.' });
+  const phone = String(req.query.phone || '').replace(/\D/g, '');
+  if (phone.length < 8) return res.status(400).json({ success: false, error: 'Informe o telefone (com DDD).' });
+  try {
+    const days = Math.min(Math.max(Number(req.query.days) || 60, 1), 365);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 250, 1), 1000);
+    const data = await whatsappReader.getMessagesForPhone(phone, { days, limit });
+    recordAuditLog({ actor: waReadActor(req), action: 'whatsapp_reader_read', targetName: phone, details: { count: data.length, days } });
+    res.json({ success: true, data });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
 router.post('/whatsapp-reader/disconnect', async (req, res) => {
   if (!isAdminOnly(req)) return res.status(403).json({ success: false, error: 'Só o admin desconecta o WhatsApp.' });
   try {
