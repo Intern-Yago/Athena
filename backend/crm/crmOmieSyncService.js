@@ -20,6 +20,31 @@ async function callOmie(endpoint, call, param) {
   return res.json();
 }
 
+// Telefone principal do cadastro do Omie no formato do CRM "(61) 999999999"; null se incompleto.
+function omiePhone(cli) {
+  const ddd = String(cli?.telefone1_ddd || '').replace(/\D/g, '');
+  const num = String(cli?.telefone1_numero || '').replace(/\D/g, '');
+  return (ddd + num).length >= 10 ? `(${ddd}) ${num}` : null;
+}
+
+// Cliente que já existe no CRM: completa só o que está vazio (telefone e vínculo com o Omie).
+// Nunca sobrescreve um telefone já cadastrado.
+async function fillEmptyCustomerContact(customerId, cli, omieClientId) {
+  const phone = omiePhone(cli);
+  const omieId = omieClientId ? Number(omieClientId) : null;
+  await crmPool.query(
+    `UPDATE crm_customers
+        SET phone = CASE WHEN $2::text IS NOT NULL AND LENGTH(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g')) < 10
+                         THEN $2::text ELSE phone END,
+            omie_client_id = COALESCE(omie_client_id, $3::bigint),
+            updated_at = NOW()
+      WHERE id = $1
+        AND (($2::text IS NOT NULL AND LENGTH(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g')) < 10)
+             OR (omie_client_id IS NULL AND $3::bigint IS NOT NULL))`,
+    [customerId, phone, omieId]
+  );
+}
+
 function parseBrDate(dStr) {
   if (!dStr) return new Date().toISOString().slice(0, 10);
   const parts = String(dStr).split('/');
@@ -120,8 +145,17 @@ async function findImportedTwin(customerId, orderDate, amount, numero) {
 async function resolveOmieCustomer(omieClientId, omie, cache) {
   if (!omieClientId) return null;
   if (cache.has(omieClientId)) return cache.get(omieClientId);
-  const byOmie = await crmPool.query('SELECT id FROM crm_customers WHERE omie_client_id = $1 LIMIT 1', [omieClientId]);
-  if (byOmie.rows[0]) { cache.set(omieClientId, byOmie.rows[0].id); return byOmie.rows[0].id; }
+  const byOmie = await crmPool.query('SELECT id, phone FROM crm_customers WHERE omie_client_id = $1 LIMIT 1', [omieClientId]);
+  if (byOmie.rows[0]) {
+    const found = byOmie.rows[0];
+    // Já vinculado: só consulta o Omie se faltar telefone no CRM (evita uma chamada por pedido).
+    if (String(found.phone || '').replace(/\D/g, '').length < 10) {
+      const cliTel = await omie('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: omieClientId });
+      if (cliTel) await fillEmptyCustomerContact(found.id, cliTel, omieClientId);
+    }
+    cache.set(omieClientId, found.id);
+    return found.id;
+  }
 
   const cli = await omie('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: omieClientId });
   const cleanDoc = String(cli?.cnpj_cpf || '').replace(/\D/g, '');
@@ -134,7 +168,7 @@ async function resolveOmieCustomer(omieClientId, omie, cache) {
     customerId = cRes.rows[0]?.id || null;
   }
   if (customerId) {
-    await crmPool.query('UPDATE crm_customers SET omie_client_id = COALESCE(omie_client_id, $2) WHERE id = $1', [customerId, omieClientId]);
+    await fillEmptyCustomerContact(customerId, cli, omieClientId);
   } else {
     // Cliente novo (inclusive sem CPF/CNPJ no Omie: o pedido não é descartado; o cadastro fica para revisão)
     customerId = `cust_omie_${crypto.randomBytes(5).toString('hex')}`;
@@ -477,6 +511,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
       );
       if (cRes.rows[0]) {
         customerId = cRes.rows[0].id;
+        await fillEmptyCustomerContact(customerId, cli, omieClientId);
       } else {
         customerId = `cust_omie_${crypto.randomBytes(5).toString('hex')}`;
         const isCnpj = cleanDoc.length > 11;
