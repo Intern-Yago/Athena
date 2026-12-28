@@ -74,6 +74,7 @@ for (const [nome, omie, cod, ean, fixo, fonte] of ITENS) {
   cards.push(`<div class="card"><div class="topo-card"><div class="nome">${nome}</div><div class="codtop">${omie}</div></div><div class="linha"><div class="bar">${ean ? eanSvg(ean) : '<div class="semean">sem código de barras</div>'}</div>
   <div class="preco"><span class="rs">R$</span><span class="int">${i}</span><span class="cent">,${c}</span><div class="avista">à vista</div></div></div></div>`);
 }
+const fontes = [...new Set(ITENS.map((x) => (x[4] != null ? x[5] : 'Sigma DF 09_11')))].join('; ');
 const pages = []; for (let i = 0; i < cards.length; i += 18) pages.push(cards.slice(i, i + 18));
 const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas de preço - teste</title><style>
 @page{size:A4;margin:0} *{box-sizing:border-box} body{margin:0;font-family:Helvetica,Arial,sans-serif}
@@ -88,7 +89,7 @@ const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas 
 .semean{font-size:7pt;color:#666;width:40mm}
 .preco{text-align:right;line-height:1} .rs{font-weight:bold;font-size:11pt;margin-right:1mm} .int{font-weight:bold;font-size:34pt;letter-spacing:-1px}
 .cent{font-weight:bold;font-size:16pt;vertical-align:top} .avista{font-size:9pt;font-weight:bold;margin-top:1mm}
-</style></head><body>${pages.map((p, n) => `<div class="page"><div class="topo">${temFixo ? 'Preços pelas tabelas oficiais (Sigma DF 09_11; Delta PMA; Lapek pelo Omie).' : 'Preços pela tabela Sigma DF 09_11: (lista + IPI + ICMS-ST) × 1,10 × 1,40.'} Imprimir em A4, "Tamanho real" (100%).${pages.length > 1 ? ` Página ${n + 1}/${pages.length}.` : ''}</div><div class="grid">${p.join('')}</div></div>`).join('')}</body></html>`;
+</style></head><body>${pages.map((p, n) => `<div class="page"><div class="topo">${temFixo ? `Fontes dos preços: ${fontes}.` : 'Preços pela tabela Sigma DF 09_11: (lista + IPI + ICMS-ST) × 1,10 × 1,40.'} Imprimir em A4, "Tamanho real" (100%).${pages.length > 1 ? ` Página ${n + 1}/${pages.length}.` : ''}</div><div class="grid">${p.join('')}</div></div>`).join('')}</body></html>`;
 
 (async () => {
   const out = process.argv[2] || path.join(__dirname, '..', 'data', 'etiquetas.pdf');
