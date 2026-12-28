@@ -13,8 +13,36 @@ const BASE_URL = 'https://www.athenaconsultoria.com.br';
 const DEFAULT_BRAND = 'Athena Soluções Automotivas';
 const WHATSAPP_PHONE = '5561983485671';
 
-const { PutObjectCommand } = require('@aws-sdk/client-s3');
+const crypto = require('crypto');
+const { PutObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
 const { r2Client, R2_BUCKET_NAME, isR2Configured } = require('../r2Service');
+
+// MD5 do que já está no R2, por chave. Enviar o feed (~3 MB) toda hora, mesmo sem mudança,
+// gastou ~3,7 GB/mês da franquia de banda do Render (dez/2026): só envia quando o conteúdo muda.
+const r2Md5ByKey = new Map();
+
+async function putToR2IfChanged(key, body, contentType) {
+  const md5 = crypto.createHash('md5').update(body).digest('hex');
+  if (!r2Md5ByKey.has(key)) {
+    // primeira vez desde que o servidor subiu: o ETag de um PUT simples no R2 é o MD5 do conteúdo
+    try {
+      const head = await r2Client.send(new HeadObjectCommand({ Bucket: R2_BUCKET_NAME, Key: key }));
+      r2Md5ByKey.set(key, String(head.ETag || '').replace(/"/g, ''));
+    } catch {
+      r2Md5ByKey.set(key, null);
+    }
+  }
+  if (r2Md5ByKey.get(key) === md5) return false;
+  await r2Client.send(new PutObjectCommand({
+    Bucket: R2_BUCKET_NAME,
+    Key: key,
+    Body: body,
+    ContentType: contentType,
+    CacheControl: 'public, max-age=300'
+  }));
+  r2Md5ByKey.set(key, md5);
+  return true;
+}
 
 let lastR2SyncTime = 0;
 
@@ -96,23 +124,12 @@ async function generateAndSyncCatalogToR2(force = false) {
     xml += `  </channel>\n`;
     xml += `</rss>`;
 
-    await r2Client.send(new PutObjectCommand({
-      Bucket: R2_BUCKET_NAME,
-      Key: 'facebook-catalog.xml',
-      Body: xml,
-      ContentType: 'application/xml; charset=utf-8',
-      CacheControl: 'public, max-age=300'
-    }));
+    const sentXml = await putToR2IfChanged('facebook-catalog.xml', xml, 'application/xml; charset=utf-8');
+    const sentCsv = await putToR2IfChanged('facebook-catalog.csv', csv, 'text/csv; charset=utf-8');
 
-    await r2Client.send(new PutObjectCommand({
-      Bucket: R2_BUCKET_NAME,
-      Key: 'facebook-catalog.csv',
-      Body: csv,
-      ContentType: 'text/csv; charset=utf-8',
-      CacheControl: 'public, max-age=300'
-    }));
-
-    console.log(`[R2 Catalog Sync] Sincronização automática para R2 realizada com sucesso! (${products.length} produtos)`);
+    if (sentXml || sentCsv) {
+      console.log(`[R2 Catalog Sync] Catálogo enviado ao R2 (${products.length} produtos)`);
+    }
   } catch (err) {
     console.error('[R2 Catalog Sync Error]:', err.message);
   }
@@ -125,25 +142,9 @@ async function backgroundSyncToR2(xmlContent, csvContent) {
   lastR2SyncTime = now;
 
   try {
-    if (xmlContent) {
-      await r2Client.send(new PutObjectCommand({
-        Bucket: R2_BUCKET_NAME,
-        Key: 'facebook-catalog.xml',
-        Body: xmlContent,
-        ContentType: 'application/xml; charset=utf-8',
-        CacheControl: 'public, max-age=300'
-      }));
-    }
-    if (csvContent) {
-      await r2Client.send(new PutObjectCommand({
-        Bucket: R2_BUCKET_NAME,
-        Key: 'facebook-catalog.csv',
-        Body: csvContent,
-        ContentType: 'text/csv; charset=utf-8',
-        CacheControl: 'public, max-age=300'
-      }));
-    }
-    console.log('[Feed Service] Sincronização automática em background com Cloudflare R2 concluída com sucesso!');
+    const sentXml = xmlContent ? await putToR2IfChanged('facebook-catalog.xml', xmlContent, 'application/xml; charset=utf-8') : false;
+    const sentCsv = csvContent ? await putToR2IfChanged('facebook-catalog.csv', csvContent, 'text/csv; charset=utf-8') : false;
+    if (sentXml || sentCsv) console.log('[Feed Service] Catálogo enviado ao R2 em background');
   } catch (err) {
     console.warn('[Feed Service] Aviso na sincronização secundária do R2:', err.message);
   }

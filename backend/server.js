@@ -9,6 +9,7 @@ require('dotenv').config();
 // Em teste, nunca conecta no banco de produção (ver utils/testRunGuard.js)
 require('./utils/testRunGuard').stripRemoteDatabaseUrlsInTests();
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
 const { Pool } = require('pg');
 const cloudinary = require('cloudinary').v2;
@@ -444,6 +445,16 @@ app.disable('x-powered-by');
 // Enable trust proxy for Render / Cloudflare / Heroku load balancers
 // Ignora saltos internos e proxies privados (loopback, linklocal, uniquelocal / 10.x / 172.16-31.x / 192.168.x)
 app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+
+// Compacta as respostas (gzip/brotli): a lista de produtos tem ~5,8 MB em JSON e cai para ~1 MB.
+// A banda de saída do Render tem franquia de 5 GB/mês (estourou em dez/2026). Streams (SSE) ficam de fora.
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => {
+    if (String(res.getHeader('Content-Type') || '').includes('text/event-stream')) return false;
+    return compression.filter(req, res);
+  },
+}));
 
 // -------------------------------------------------------------
 // OWASP SECURITY HARDENING & RATE LIMITING MIDDLEWARES
