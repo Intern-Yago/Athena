@@ -134,7 +134,8 @@ function registerTools(server, ctx) {
       busca: z.string().max(120).optional().describe('Nome, documento, telefone ou cidade'),
       classe_abc: z.enum(['A', 'B', 'C']).optional().describe('Filtra pela curva ABC'),
       inatividade: z.string().max(40).optional().describe('Filtro de inatividade usado no CRM (ex.: "ativo", "em_risco", "inativo")'),
-      ordenar_por: z.string().max(40).optional().describe('Campo de ordenação aceito pelo CRM (ex.: "name", "last_purchase")'),
+      ordenar_por: z.enum(['name_asc', 'name_desc', 'date_desc', 'date_asc', 'value_desc', 'value_asc', 'last_purchase']).optional()
+        .describe('value_desc = quem mais comprou (valor total, desde sempre); last_purchase = compra mais recente; name_asc = nome; date_desc = cadastro mais novo'),
       pagina: z.number().int().min(1).max(10000).optional().default(1),
       limite: z.number().int().min(1).max(100).optional().default(25),
     },
@@ -145,6 +146,24 @@ function registerTools(server, ctx) {
     });
     const { success, ...rest } = res;
     return asText(rest);
+  }));
+
+  server.registerTool('crm_ranking_clientes', {
+    title: 'Ranking de clientes por valor comprado',
+    description: 'Mostra os clientes que mais compraram em valor (R$), somando os pedidos válidos do CRM (Omie, site e manuais), líquidos de devolução. Aceita período (ex.: só este ano) e fornecedor (Athena, EAATA ou MAHOVI). Traz posição, valor total, nº de pedidos, ticket médio, participação no total e datas da primeira e última compra. Use para "quem mais comprou", "maiores clientes", "top 10 do ano".',
+    inputSchema: {
+      de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Data inicial AAAA-MM-DD (sem = desde o primeiro pedido)'),
+      ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Data final AAAA-MM-DD (sem = até hoje)'),
+      fornecedor: z.string().max(100).optional().describe('Fornecedor do pedido: "Athena" (venda direta/distribuição, inclui Sigma e demais marcas), "EAATA" ou "MAHOVI" (representação)'),
+      ordem: z.enum(['maior', 'menor']).optional().default('maior').describe('maior = quem mais comprou primeiro'),
+      limite: z.number().int().min(1).max(200).optional().default(10),
+    },
+    annotations: READ_ONLY,
+  }, run(async ({ de, ate, fornecedor, ordem, limite }) => {
+    const res = await callApi('GET', '/api/crm/customers/ranking', {
+      query: { from: de, to: ate, supplier: fornecedor, order: ordem === 'menor' ? 'asc' : 'desc', limit: limite },
+    });
+    return asText(res.data);
   }));
 
   server.registerTool('crm_ver_cliente', {
@@ -336,7 +355,7 @@ function registerTools(server, ctx) {
       'Acesso completo à API do CRM (/api/crm/...), com o cargo e as permissões de quem conectou, para o que as outras ferramentas não cobrem.',
       'Prefira as ferramentas específicas quando existirem. Antes de qualquer DELETE ou ação em massa, confirme com a pessoa.',
       'Rotas principais: funnels, stages, leads (/:id, /:id/transfer, /:id/transitions), customers (/:id, /:id/timeline, /:id/talks, /:id/issues, /:id/relationship, /:id/cross-sell, /:id/preferences, /:id/branches),',
-      'tasks (/summary, /team-overview, /:id/history, generate-regua, generate-reconecta), appointments, orders (/:id/items, sync-omie, manual), equipments, workshops, team, agents, agent-runs,',
+      'customers/ranking (from, to, supplier, limit), tasks (/summary, /team-overview, /:id/history, generate-regua, generate-reconecta), appointments, orders (/:id/items, sync-omie, manual), equipments, workshops, team, agents, agent-runs,',
       'dashboard/overview, dashboard/commercial, analytics/product-demand, analytics/top-searches, audit-logs, scripts, handoffs, sector-tickets, vouchers, cross-sell, customer-merge,',
       'notifications, settings, stock (estoque próprio), subscriptions, whatsapp-reader (status, conversations, messages), v2 (CRM 2.0, quando ligado).',
     ].join(' '),

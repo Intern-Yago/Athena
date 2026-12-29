@@ -1544,7 +1544,12 @@ async function listCustomers({
     } else if (sortBy === 'date_asc') {
       orderClause = 'ORDER BY created_at ASC';
     } else if (sortBy === 'date_desc') {
-      orderClause = 'ORDER BY created_at DESC';
+      orderClause = 'ORDER BY created_at DESC';    } else if (sortBy === 'value_desc') {
+      orderClause = 'ORDER BY rfv_v_total DESC NULLS LAST, updated_at DESC';
+    } else if (sortBy === 'value_asc') {
+      orderClause = 'ORDER BY rfv_v_total ASC NULLS LAST, updated_at DESC';
+    } else if (sortBy === 'last_purchase') {
+      orderClause = 'ORDER BY rfv_r_days ASC NULLS LAST, updated_at DESC';
     }
 
     params.push(l, offset);

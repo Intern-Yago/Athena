@@ -270,7 +270,76 @@ function startDailyIntelligenceScheduler() {
   if (dailyIntelTimer.unref) dailyIntelTimer.unref();
 }
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Ranking de clientes pelo valor comprado (pedidos válidos, líquido de devolução),
+ * no mesmo critério da curva ABC, mas com período opcional.
+ */
+async function getCustomerRanking({ from = null, to = null, limit = 20, order = 'desc', supplier = null } = {}) {
+  await initCrmSchema();
+  const de = from && DATE_RE.test(String(from)) ? String(from) : null;
+  const ate = to && DATE_RE.test(String(to)) ? String(to) : null;
+  const l = Math.min(500, Math.max(1, parseInt(limit, 10) || 20));
+  const dir = String(order).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  const fornecedor = supplier ? String(supplier).trim() : null;
+
+  const params = [de, ate, fornecedor || null];
+  const filtro = `o.status = 'valido'
+        AND ($1::date IS NULL OR o.order_date >= $1::date)
+        AND ($2::date IS NULL OR o.order_date <= $2::date)
+        AND ($3::text IS NULL OR o.supplier ILIKE '%' || $3::text || '%')`;
+
+  const [rowsRes, totRes] = await Promise.all([
+    crmPool.query(`
+      SELECT c.id AS customer_id,
+             COALESCE(NULLIF(c.fantasy_name, ''), c.name) AS nome,
+             c.name AS razao_social,
+             c.city AS cidade, c.state AS uf, c.abc_class AS classe_abc,
+             COUNT(*)::int AS pedidos,
+             SUM(GREATEST(0, o.net_amount - COALESCE(o.return_amount, 0)))::numeric(14,2) AS valor_total,
+             MIN(o.order_date) AS primeira_compra,
+             MAX(o.order_date) AS ultima_compra
+        FROM crm_orders o
+        JOIN crm_customers c ON c.id = o.customer_id
+       WHERE ${filtro}
+       GROUP BY c.id
+      HAVING SUM(GREATEST(0, o.net_amount - COALESCE(o.return_amount, 0))) > 0
+       ORDER BY valor_total ${dir}, ultima_compra DESC
+       LIMIT ${l}
+    `, params),
+    crmPool.query(`
+      SELECT COUNT(DISTINCT o.customer_id)::int AS clientes,
+             COUNT(*)::int AS pedidos,
+             COALESCE(SUM(GREATEST(0, o.net_amount - COALESCE(o.return_amount, 0))), 0)::numeric(14,2) AS valor_total
+        FROM crm_orders o
+       WHERE ${filtro}
+    `, params),
+  ]);
+
+  const total = Number(totRes.rows[0].valor_total) || 0;
+  const ranking = rowsRes.rows.map((r, i) => {
+    const valor = Number(r.valor_total);
+    return {
+      posicao: i + 1,
+      ...r,
+      valor_total: valor,
+      ticket_medio: Number((valor / r.pedidos).toFixed(2)),
+      participacao_pct: total > 0 ? Number(((valor / total) * 100).toFixed(1)) : 0,
+    };
+  });
+
+  return {
+    periodo: { de, ate },
+    fornecedor: fornecedor || null,
+    criterio: 'Soma dos pedidos válidos do CRM (Omie, site e manuais), valor líquido menos devoluções.',
+    totais: { clientes: totRes.rows[0].clientes, pedidos: totRes.rows[0].pedidos, valor_total: total },
+    ranking,
+  };
+}
+
 module.exports = {
+  getCustomerRanking,
   scoreRecency,
   scoreFrequency,
   scoreValueByAbc,
