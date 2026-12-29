@@ -15,7 +15,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 1,
-    body: 'Olá {{nome}}, tudo bem? Aqui é a Nathália do Pós-Venda da Athena Soluções Automotivas! Estou passando para agradecer pela sua compra e apresentar nosso canal administrativo e pós-vendas ({{telefone_posvenda}}). Para novos orçamentos, conte com {{nome_comercial}} neste comercial. Sempre que precisar, conte com nossa equipe!',
+    body: 'Olá {{nome}}, tudo bem? Aqui é {{atendente}}, da Athena Soluções Automotivas! Estou passando para agradecer pela sua compra e apresentar nosso canal administrativo e pós-vendas ({{telefone_posvenda}}). Para novos orçamentos, conte com {{nome_comercial}} neste comercial. Sempre que precisar, conte com nossa equipe!',
   },
   {
     code: 'regua_3d',
@@ -24,7 +24,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 3,
-    body: 'Olá, {{nome}}! Tudo bem? Aqui é a Nathalia, da Athena Soluções. Estou passando para confirmar se recebeu seu {{produto}} e se está tudo certinho com a entrega. Precisando de alguma coisa, estou à disposição!',
+    body: 'Olá, {{nome}}! Tudo bem? Aqui é {{atendente}}, da Athena Soluções. Estou passando para confirmar se recebeu seu {{produto}} e se está tudo certinho com a entrega. Precisando de alguma coisa, estou à disposição!',
   },
   {
     code: 'regua_instalacao',
@@ -87,7 +87,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 60,
-    body: 'Oi {{nome}}, tudo certo por aí? Aqui é a Nathália da Athena. Passando para saber como estão os equipamentos e se precisa repor algum insumo, químico ou acessório para manter a oficina rodando 100%.',
+    body: 'Oi {{nome}}, tudo certo por aí? Aqui é {{atendente}}, da Athena. Passando para saber como estão os equipamentos e se precisa repor algum insumo, químico ou acessório para manter a oficina rodando 100%.',
   },
   {
     code: 'regua_90d',
@@ -105,7 +105,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 120,
-    body: 'Olá, {{nome}}! Tudo bem? Faz um tempinho que não conversamos! Aqui é a Nathalia, da Athena Soluções. Tem algum produto, ferramenta ou equipamento que esteja procurando atualmente para a oficina?',
+    body: 'Olá, {{nome}}! Tudo bem? Faz um tempinho que não conversamos! Aqui é {{atendente}}, da Athena Soluções. Tem algum produto, ferramenta ou equipamento que esteja procurando atualmente para a oficina?',
   },
   {
     code: 'regua_180d',
@@ -134,7 +134,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 30,
-    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Gostaria de saber como está sendo sua experiência com os equipamentos adquiridos conosco. Está tudo funcionando conforme esperado? Meu contato direto de pós-vendas é {{telefone_posvenda}}. Conte com a gente!',
+    body: 'Olá, {{nome}}! Aqui é {{atendente}}, da Athena Soluções. Gostaria de saber como está sendo sua experiência com os equipamentos adquiridos conosco. Está tudo funcionando conforme esperado? Meu contato direto de pós-vendas é {{telefone_posvenda}}. Conte com a gente!',
   },
   {
     code: 'reconecta_b',
@@ -143,7 +143,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 60,
-    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Os equipamentos estão atendendo bem às suas necessidades? Existe alguma ferramenta que esteja fazendo falta no dia a dia? Meu contato de pós-vendas é {{telefone_posvenda}}.',
+    body: 'Olá, {{nome}}! Aqui é {{atendente}}, da Athena Soluções. Os equipamentos estão atendendo bem às suas necessidades? Existe alguma ferramenta que esteja fazendo falta no dia a dia? Meu contato de pós-vendas é {{telefone_posvenda}}.',
   },
   {
     code: 'reconecta_c',
@@ -152,7 +152,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 120,
-    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Existe algum equipamento que planeja comprar nos próximos meses? Estamos mapeando necessidades para buscar oportunidades. Meu contato é {{telefone_posvenda}}.',
+    body: 'Olá, {{nome}}! Aqui é {{atendente}}, da Athena Soluções. Existe algum equipamento que planeja comprar nos próximos meses? Estamos mapeando necessidades para buscar oportunidades. Meu contato é {{telefone_posvenda}}.',
   },
   {
     code: 'reconecta_d',
@@ -161,7 +161,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 240,
-    body: 'Olá, {{nome}}! Faz um tempinho que não conversamos. Aqui é a Nathalia, da Athena Soluções. Como estão as coisas por aí? Tem algum equipamento ou ferramenta de que esteja precisando atualmente? Meu contato direto é {{telefone_posvenda}}.',
+    body: 'Olá, {{nome}}! Faz um tempinho que não conversamos. Aqui é {{atendente}}, da Athena Soluções. Como estão as coisas por aí? Tem algum equipamento ou ferramenta de que esteja precisando atualmente? Meu contato direto é {{telefone_posvenda}}.',
   },
   {
     code: 'reconecta_e',
@@ -179,7 +179,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 90,
-    body: 'Olá, {{nome}}! Aqui é a Nathalia, da Athena Soluções. Hoje contamos também com distribuição própria de ferramentas e equipamentos automotivos em Brasília. Como está sua experiência com os equipamentos adquiridos conosco? Existe alguma ferramenta de que esteja precisando? Meu contato direto é {{telefone_posvenda}}.',
+    body: 'Olá, {{nome}}! Aqui é {{atendente}}, da Athena Soluções. Hoje contamos também com distribuição própria de ferramentas e equipamentos automotivos em Brasília. Como está sua experiência com os equipamentos adquiridos conosco? Existe alguma ferramenta de que esteja precisando? Meu contato direto é {{telefone_posvenda}}.',
   },
   {
     code: 'reconecta_p0',
@@ -188,7 +188,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 90,
-    body: 'Olá {{nome}}, tudo bem? Aqui é a Nathália da Athena. Notei que faz {{dias_sem_compra}} dias desde o seu último pedido conosco e, como você é um dos nossos clientes prioritários (Curva {{curva}}), queria saber como estão as coisas na oficina e em que podemos ajudar hoje!',
+    body: 'Olá {{nome}}, tudo bem? Aqui é {{atendente}}, da Athena. Notei que faz {{dias_sem_compra}} dias desde o seu último pedido conosco e, como você é um dos nossos clientes prioritários (Curva {{curva}}), queria saber como estão as coisas na oficina e em que podemos ajudar hoje!',
   },
   {
     code: 'reconecta_p1',
@@ -197,7 +197,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 60,
-    body: 'Oi {{nome}}, tudo bem? Aqui é a Nathália da Athena! Passando para dar um oi, saber se os equipamentos estão 100% e ver se você está precisando de alguma cotação de ferramentas, químicos ou equipamentos para este mês.',
+    body: 'Oi {{nome}}, tudo bem? Aqui é {{atendente}}, da Athena! Passando para dar um oi, saber se os equipamentos estão 100% e ver se você está precisando de alguma cotação de ferramentas, químicos ou equipamentos para este mês.',
   },
   {
     code: 'reconecta_p2',
@@ -206,7 +206,7 @@ const DEFAULT_TEMPLATES = [
     channel: 'whatsapp',
     default_owner: 'nathalia',
     trigger_days: 90,
-    body: 'Olá {{nome}}, tudo certo? Aqui é a Nathália da Athena Soluções Automotivas. Faz um tempinho que não nos falamos ({{dias_sem_compra}} dias) e queria compartilhar nossas condições atualizadas para oficinas parceiras. Posso te enviar?',
+    body: 'Olá {{nome}}, tudo certo? Aqui é {{atendente}}, da Athena Soluções Automotivas. Faz um tempinho que não nos falamos ({{dias_sem_compra}} dias) e queria compartilhar nossas condições atualizadas para oficinas parceiras. Posso te enviar?',
   },
   {
     code: 'reconecta_sem_resposta',
@@ -440,6 +440,13 @@ async function seedDefaultTemplates() {
   if (!crmPool) return { seeded: 0 };
   await crmPool.query(`DELETE FROM crm_message_templates WHERE code IN ('avaliacao_google', 'avaliacao_google_dist', 'avaliacao_google_assistencia', 'avaliacao_google_lembrete')`).catch(() => {});
   await crmPool.query(`UPDATE crm_message_templates SET is_active = false, updated_at = NOW() WHERE code IN ('regua_7d', 'reconecta_p1', 'reconecta_p2', 'reconecta_resgate_diretoria') AND is_active IS TRUE`).catch(() => {});
+  // Nome da Nathalia fixo nos modelos salvos → {{atendente}} (pedido do Yago, 29/12/2026: a mensagem da Lidiane saía como Nathalia)
+  await crmPool.query(
+    `UPDATE crm_message_templates
+        SET body = regexp_replace(regexp_replace(body, 'Aqui é a Nath[aá]lia( do Pós-Venda)?', 'Aqui é {{atendente}}', 'gi'), '\\{\\{atendente\\}\\} da ', '{{atendente}}, da ', 'g'),
+            updated_at = NOW()
+      WHERE body ~* 'Aqui é a Nath[aá]lia'`
+  ).catch(() => {});
   let seeded = 0;
   for (const t of DEFAULT_TEMPLATES) {
     const id = `tpl_${t.code}`;
@@ -497,9 +504,43 @@ async function updateTemplateVersion(id, { title, body } = {}, actor = {}) {
   return res.rows[0];
 }
 
+// Nome do produto para mensagem ao cliente: sem o código do Omie no fim e sem CAIXA ALTA.
+// "JOGO DE FERRAMENTAS CR-V MASTER 178 PECAS - 0699940001" → "Jogo de ferramentas CR-V master 178 pecas"
+function friendlyProductName(name) {
+  let n = String(name || '').trim()
+    .replace(/\s+[-–]\s+[A-Z0-9][A-Z0-9.-]{3,}$/i, (m) => (/\d/.test(m) ? '' : m))
+    .replace(/\s{2,}/g, ' ').trim();
+  if (n && !/[a-zà-ÿ]/.test(n)) {
+    n = n.split(' ').map((w) => (/\d|-/.test(w) || (w.length <= 3 && /^[A-Z]+$/.test(w) && !/^(DE|DA|DO|E|EM|COM|PARA|SEM)$/.test(w)) ? w : w.toLowerCase())).join(' ');
+    n = n.charAt(0).toUpperCase() + n.slice(1);
+  }
+  return n;
+}
+
+// {{produto}} da mensagem: o item de maior valor da compra + "e mais N itens"
+function productPhrase(items) {
+  const list = Array.isArray(items) ? items.filter((i) => i && i.name) : [];
+  if (list.length === 0) return '';
+  const main = friendlyProductName(list[0].name);
+  const rest = list.length - 1;
+  return rest > 0 ? `${main} (e mais ${rest} ${rest === 1 ? 'item' : 'itens'})` : main;
+}
+
+// Primeiro nome de quem está logado, para assinar a mensagem: "Nathália (Pós-Venda)" → "Nathália"
+function senderFirstName(name) {
+  const first = String(name || '').replace(/\(.*?\)/g, ' ').trim().split(/[\s@]+/)[0] || '';
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
+}
+
+// Modelos antigos tinham o nome da Nathalia fixo: vira {{atendente}} (quem está logado), inclusive os já salvos
+const LEGACY_SENDER_RE = /Aqui é a Nath[aá]lia( do Pós-Venda)?/gi;
+
 function renderTemplateBody(body, customer = {}) {
   const firstName = String(customer.name || customer.fantasy_name || 'parceiro').trim().split(/\s+/)[0];
-  let out = String(body || '')
+  let out = String(body || '').replace(LEGACY_SENDER_RE, 'Aqui é {{atendente}}').replace(/\{\{atendente\}\} da /gi, '{{atendente}}, da ');
+  const sender = senderFirstName(customer.atendente);
+  if (sender) out = out.replace(/\{\{atendente\}\}/gi, sender);
+  out = out
     .replace(/\{\{nome\}\}/gi, firstName)
     .replace(/\{\{dias_sem_compra\}\}/gi, customer.rfv_r_days != null ? String(customer.rfv_r_days) : 'alguns')
     .replace(/\{\{curva\}\}/gi, customer.abc_class || 'A');
@@ -1315,7 +1356,7 @@ async function createTask({
 const TODAY_BR_SQL = "(NOW() AT TIME ZONE 'America/Sao_Paulo')::date";
 
 async function listTasks({ status = 'fila_ativa', priority = 'all', category = 'all', assignedTo = '', includeOpenAssistencia = false, limit = 100,
-  due = 'all', search = '', campaign = 'all' } = {}) {
+  due = 'all', search = '', campaign = 'all', viewerName = '' } = {}) {
   if (!crmPool) return [];
   const params = [];
   let where = 'WHERE 1=1';
@@ -1376,20 +1417,26 @@ async function listTasks({ status = 'fila_ativa', priority = 'all', category = '
             tpl.code AS template_code, tpl.title AS template_title, tpl.body AS template_body, tpl.version AS current_template_version,
             o.needs_installation AS order_needs_installation, o.installation_status AS order_installation_status,
             o.delivery_date AS order_delivery_date, o.installation_date AS order_installation_date,
-            COALESCE(
-              (SELECT STRING_AGG(oi.product_name, ', ') FROM crm_order_items oi WHERE oi.order_id = t.order_id),
-              (SELECT STRING_AGG(oi2.product_name, ', ')
-               FROM crm_order_items oi2
-               WHERE oi2.order_id = (
-                 SELECT o2.id FROM crm_orders o2
-                 WHERE o2.customer_id = t.customer_id AND o2.status IN ('valido', 'confirmado', 'devolvido_parcial')
-                 ORDER BY o2.order_date DESC LIMIT 1
-               ))
-            ) AS order_product_summary
+            po.order_id AS products_order_id, po.from_task_order AS products_from_task_order,
+            po.external_id AS products_order_ref, po.order_date AS products_order_date, po.origin AS products_order_origin,
+            (SELECT json_agg(json_build_object('name', oi.product_name, 'sku', oi.sku, 'quantity', oi.quantity, 'total', oi.total_price)
+                             ORDER BY oi.total_price DESC NULLS LAST)
+               FROM crm_order_items oi WHERE oi.order_id = po.order_id) AS order_items,
+            (SELECT STRING_AGG(oi.product_name, ', ' ORDER BY oi.total_price DESC NULLS LAST)
+               FROM crm_order_items oi WHERE oi.order_id = po.order_id) AS order_product_summary
      FROM crm_tasks t
      LEFT JOIN crm_customers c ON c.id = t.customer_id
      LEFT JOIN crm_message_templates tpl ON tpl.id = t.template_id
      LEFT JOIN crm_orders o ON o.id = t.order_id
+     -- Produtos: os da compra ligada à tarefa; sem compra ligada, os da última compra válida do cliente
+     LEFT JOIN LATERAL (
+       SELECT x.id AS order_id, x.external_id, x.order_date, x.origin, COALESCE(x.id = t.order_id, false) AS from_task_order
+         FROM crm_orders x
+        WHERE x.id = COALESCE(t.order_id, (
+                SELECT o2.id FROM crm_orders o2
+                 WHERE o2.customer_id = t.customer_id AND o2.status IN ('valido', 'confirmado', 'devolvido_parcial')
+                 ORDER BY o2.order_date DESC, o2.created_at DESC LIMIT 1))
+     ) po ON TRUE
      ${where}
      ORDER BY
        CASE WHEN t.status IN ('concluida', 'cancelada') THEN 2 WHEN t.status = 'aguardando_resposta' THEN 1 ELSE 0 END ASC,
@@ -1411,7 +1458,8 @@ async function listTasks({ status = 'fila_ativa', priority = 'all', category = '
           name: r.customer_name,
           rfv_r_days: r.rfv_r_days,
           abc_class: r.abc_class,
-          product: r.order_product_summary || '',
+          product: productPhrase(r.order_items),
+          atendente: viewerName || r.assigned_name || r.assigned_to || '',
         })
       : null,
   }));
@@ -2121,10 +2169,66 @@ async function updateOrderLifecycle(orderId, { delivery_date, installation_date,
   return order;
 }
 
+// Motivos rápidos do reagendamento (a pessoa escolhe um e explica no texto)
+const RESCHEDULE_REASONS = {
+  nao_atendeu: 'Cliente não atendeu',
+  ausente_visita: 'Cliente não estava no local da visita',
+  pediu_retorno: 'Cliente pediu para retornar depois',
+  sem_resposta: 'Sem resposta no WhatsApp',
+  aguardando_cliente: 'Aguardando informação do cliente',
+  imprevisto_equipe: 'Imprevisto da equipe',
+  outro: 'Outro motivo',
+};
+
+const brDay = (ymd) => String(ymd || '').slice(0, 10).split('-').reverse().join('/');
+
+/**
+ * Reagendar tarefa (manual, nunca automático): nova data escolhida pela pessoa (a tela sugere +3, +5, +7, +10 dias)
+ * e motivo obrigatório (o tipo basta; texto opcional, exceto em "Outro"). Cada reagendamento fica no histórico da tarefa: "Reagendada por X de A para B. Motivo: …".
+ */
+async function rescheduleTask(id, { due_date, reason_type = '', reason = '' } = {}, actorName = 'Equipe CRM') {
+  if (!crmPool) throw new Error('Banco CRM indisponível');
+  // O tipo do motivo já justifica; o texto é complemento opcional, obrigatório só em "Outro motivo"
+  const text = String(reason || '').trim();
+  const type = RESCHEDULE_REASONS[reason_type] ? reason_type : null;
+  if (!type) throw new Error('Escolha o motivo do reagendamento.');
+  if (type === 'outro' && text.length < 3) throw new Error('Em "Outro motivo", escreva qual foi o motivo.');
+  const ymd = String(due_date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || Number.isNaN(new Date(`${ymd}T12:00:00Z`).getTime())) throw new Error('Escolha a nova data.');
+  const today = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // Brasília
+  if (ymd < today) throw new Error('A nova data não pode ser no passado.');
+  const max = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+  if (ymd > max) throw new Error('Reagendamento de no máximo 180 dias. Para mais tempo, conclua a tarefa e agende o próximo contato.');
+
+  const cur = await crmPool.query('SELECT id, customer_id, order_id, due_date, status, channel FROM crm_tasks WHERE id = $1', [id]);
+  const task = cur.rows[0];
+  if (!task) throw new Error('Tarefa não encontrada');
+  if (['concluida', 'cancelada'].includes(task.status)) throw new Error('Tarefa já encerrada: não dá para reagendar.');
+
+  const label = RESCHEDULE_REASONS[type];
+  const fullReason = (type === 'outro' ? text : text ? `${label}: ${text}` : label).slice(0, 1000);
+  const fromYmd = task.due_date instanceof Date ? task.due_date.toISOString().slice(0, 10) : String(task.due_date || '').slice(0, 10);
+  const res = await crmPool.query(
+    `UPDATE crm_tasks
+        SET due_date = $2, status = 'reagendada', reschedule_count = COALESCE(reschedule_count, 0) + 1,
+            last_reschedule_reason = $3, last_rescheduled_at = NOW(), last_rescheduled_by = $4, updated_at = NOW()
+      WHERE id = $1
+      RETURNING *`,
+    [id, ymd, fullReason, actorName]
+  );
+  await crmPool.query(
+    `INSERT INTO crm_interactions (id, customer_id, task_id, order_id, author_name, channel, summary, occurred_at)
+     VALUES ($1,$2,$3,$4,$5,'reagendamento',$6,NOW())`,
+    [`int_rsc_${crypto.randomBytes(5).toString('hex')}`, task.customer_id, id, task.order_id || null, actorName,
+      `Reagendada por ${actorName} de ${brDay(fromYmd)} para ${brDay(ymd)}. Motivo: ${fullReason}`]
+  );
+  return res.rows[0];
+}
+
 async function getTaskHistory(taskId) {
   if (!crmPool || !taskId) return [];
   const res = await crmPool.query(
-    `SELECT id, author_name, channel, summary, occurred_at AS created_at
+    `SELECT id, author_name, channel, summary, customer_reply, occurred_at AS created_at
      FROM crm_interactions
      WHERE task_id = $1
      ORDER BY occurred_at DESC
@@ -2488,93 +2592,50 @@ async function getOrFetchOrderItemsFromOmie(orderId) {
     return { items: existing.rows, source: 'db' };
   }
 
-  const ordRes = await crmPool.query(
-    `SELECT o.*, c.cnpj, c.cpf, c.name AS customer_name
-     FROM crm_orders o
-     JOIN crm_customers c ON c.id = o.customer_id
-     WHERE o.id = $1`,
-    [orderId]
-  );
-  const ord = ordRes.rows[0];
-  if (!ord) return { items: [], source: 'not_found' };
-
-  const cleanDoc = String(ord.cnpj || ord.cpf || '').replace(/\D/g, '');
-  if (!cleanDoc) return { items: [], source: 'no_doc' };
-
-  // 1. Localiza cliente no Omie pelo CPF/CNPJ
-  const cliData = await callOmieApi('geral/clientes/', 'ListarClientes', {
-    pagina: 1,
-    registros_por_pagina: 5,
-    clientesFiltro: { cnpj_cpf: cleanDoc },
-  });
-  const omieClient = cliData?.clientes_cadastro?.[0];
-  if (!omieClient?.codigo_cliente_omie) {
-    return { items: [], source: 'omie_client_not_found' };
-  }
-
-  // 2. Busca pedidos do cliente no Omie
-  const pedData = await callOmieApi('produtos/pedido/', 'ListarPedidos', {
-    pagina: 1,
-    registros_por_pagina: 50,
-    filtrar_por_cliente: omieClient.codigo_cliente_omie,
-  });
-  const pedidos = pedData?.pedido_venda_produto || [];
-  if (pedidos.length === 0) {
-    return { items: [], source: 'omie_no_orders' };
-  }
-
-  const targetVal = Number(ord.net_amount || 0);
-  const targetDateMs = new Date(ord.order_date).getTime();
-
-  // Encontra o pedido mais compatível (mesmo valor aproximado ou mesma data)
-  let best = null;
-  let bestScore = -1;
-  for (const p of pedidos) {
-    const pVal = Number(p.total_pedido?.valor_total_pedido || 0);
-    const dStr = p.cabecalho?.data_previsao || p.infoCadastro?.dInc || '';
-    const [dd, mm, yyyy] = dStr.split('/');
-    const pDateMs = yyyy ? new Date(`${yyyy}-${mm}-${dd}`).getTime() : 0;
-    const valDiff = Math.abs(pVal - targetVal);
-    const dayDiff = pDateMs ? Math.abs(pDateMs - targetDateMs) / 86400000 : 999;
-
-    let score = 0;
-    if (valDiff <= 1) score += 100;
-    else if (valDiff <= 25) score += 60;
-    if (dayDiff <= 3) score += 50;
-    else if (dayDiff <= 15) score += 20;
-
-    if (score > bestScore) {
-      bestScore = score;
-      best = p;
+  // 0. Caminho direto: o número do pedido do Omie já está na compra (planilha ou sincronização)
+  try {
+    const sync = require('./crmOmieSyncService');
+    const r = await sync.backfillOrderItemsFromOmie({ orderId, limit: 1 });
+    if (r?.filled) {
+      const again = await crmPool.query(
+        `SELECT id, product_name, sku, quantity, unit_price, total_price FROM crm_order_items WHERE order_id = $1 ORDER BY created_at ASC`,
+        [orderId]
+      );
+      if (again.rows.length > 0) return { items: again.rows, source: 'omie_synced' };
     }
-  }
+  } catch (_) { /* Omie fora do ar: a tela oferece o vínculo manual */ }
 
-  if (!best || bestScore < 50 || !Array.isArray(best.det) || best.det.length === 0) {
-    return { items: [], source: 'omie_no_match' };
-  }
+  // Sem o número do pedido do Omie (ou cliente que não confere): NÃO procura pedido parecido por valor ou data
+  // (regra do Yago, 29/12/2026). A tela pede o número do pedido para vincular à mão.
+  return { items: [], source: 'omie_no_match' };
+}
 
-  const savedItems = [];
-  for (const d of best.det) {
-    const prod = d.produto || {};
-    const itemId = `oi_${crypto.randomBytes(6).toString('hex')}`;
-    const productName = prod.descricao || 'Produto Omie';
-    const sku = prod.codigo || null;
-    const qty = Number(prod.quantidade || 1);
-    const unitPrice = Number(prod.valor_unitario || 0);
-    const totalPrice = Number(prod.valor_total || qty * unitPrice);
-    await crmPool.query(
-      `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [itemId, orderId, productName, sku, qty, unitPrice, totalPrice]
-    ).catch(() => {});
-    savedItems.push({ id: itemId, product_name: productName, sku, quantity: qty, unit_price: unitPrice, total_price: totalPrice });
-  }
+// Produto informado à mão numa compra (representação EAATA/Mahovi não passa pelo Omie)
+async function addManualOrderItem(orderId, { product_name, sku = null, quantity = 1, total_price = 0 } = {}) {
+  const name = String(product_name || '').trim().slice(0, 255);
+  if (!crmPool || !orderId) throw new Error('Compra não informada.');
+  if (!name) throw new Error('Informe o nome do produto.');
+  const ord = await crmPool.query('SELECT id FROM crm_orders WHERE id = $1', [orderId]);
+  if (!ord.rows[0]) throw new Error('Compra não encontrada.');
+  const qty = Math.max(0.01, Number(quantity) || 1);
+  const total = Math.max(0, Number(String(total_price).replace(',', '.')) || 0);
+  const id = `oi_${crypto.randomBytes(6).toString('hex')}`;
+  await crmPool.query(
+    `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [id, orderId, name, String(sku || '').trim() || null, qty, Number((total / qty).toFixed(2)), total]
+  );
+  const items = await crmPool.query(
+    'SELECT id, product_name, sku, quantity, unit_price, total_price FROM crm_order_items WHERE order_id = $1 ORDER BY created_at ASC', [orderId]);
+  return { items: items.rows };
+}
 
-  return {
-    items: savedItems,
-    source: 'omie_synced',
-    omieOrderNumber: best.cabecalho?.numero_pedido || null,
-  };
+async function removeOrderItem(orderId, itemId) {
+  if (!crmPool) throw new Error('Banco indisponível.');
+  await crmPool.query('DELETE FROM crm_order_items WHERE id = $1 AND order_id = $2', [itemId, orderId]);
+  const items = await crmPool.query(
+    'SELECT id, product_name, sku, quantity, unit_price, total_price FROM crm_order_items WHERE order_id = $1 ORDER BY created_at ASC', [orderId]);
+  return { items: items.rows };
 }
 
 async function linkOrderToOmieByNumber(orderId, omieRef) {
@@ -2597,7 +2658,7 @@ async function linkOrderToOmieByNumber(orderId, omieRef) {
   for (const d of p.det) {
     const prod = d.produto || {};
     const itemId = `oi_${crypto.randomBytes(6).toString('hex')}`;
-    const productName = prod.descricao || 'Produto Omie';
+    const productName = require('./crmOmieSyncService').cleanOmieProductName(prod.descricao).slice(0, 255);
     const sku = prod.codigo || null;
     const qty = Number(prod.quantidade || 1);
     const unitPrice = Number(prod.valor_unitario || 0);
@@ -2618,6 +2679,7 @@ module.exports = {
   REGUA_MILESTONES,
   findMissingTemplateVars,
   renderTemplateBody,
+  senderFirstName,
   getTaskOperationalGuidance,
   resolveCommercialOwner,
   syncOpportunityFromLead,
@@ -2646,9 +2708,15 @@ module.exports = {
   getDashboardOverview,
   updateTask,
   getTaskHistory,
+  rescheduleTask,
+  RESCHEDULE_REASONS,
   autoCompleteTasksFromOutgoingMessages,
   getOrFetchOrderItemsFromOmie,
   linkOrderToOmieByNumber,
+  addManualOrderItem,
+  removeOrderItem,
+  friendlyProductName,
+  productPhrase,
   createHandoffOpportunity,
   ensurePlanoDiretorFunnels,
   listOpportunities,

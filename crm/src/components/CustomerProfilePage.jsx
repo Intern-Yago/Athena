@@ -3,6 +3,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { crmApiFetch } from '../utils/api';
 import CustomerTimeline from './CustomerTimeline';
+import PurchasedItems from './PurchasedItems';
 import CustomerInactivityModal from './CustomerInactivityModal';
 import CustomerRelationshipTab from './CustomerRelationshipTab';
 import VouchersPanel from './vouchers/VouchersPanel';
@@ -1273,6 +1274,7 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                             <th className="p-3">Modalidade</th>
                             <th className="p-3">Fornecedor</th>
                             <th className="p-3">Nº Pedido</th>
+                            <th className="p-3">Produtos</th>
                             <th className="p-3">Valor Líquido</th>
                             <th className="p-3">Status</th>
                           </tr>
@@ -1284,6 +1286,14 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                               <td className="p-3 capitalize font-bold">{o.origin}</td>
                               <td className="p-3">{o.supplier}</td>
                               <td className="p-3 font-mono">{o.external_id || '-'}</td>
+                              <td className="p-3 min-w-[240px]">
+                                <PurchasedItems
+                                  items={o.items}
+                                  isDark={isDark}
+                                  showValues={false}
+                                  emptyText={o.origin === 'representacao' ? 'Não informado (representação)' : 'Ainda não puxado do Omie'}
+                                />
+                              </td>
                               <td className="p-3 font-black text-emerald-400">
                                 R$ {Number(o.net_amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                               </td>
@@ -1296,7 +1306,7 @@ export default function CustomerProfilePage({ customer, onBack, onCustomerUpdate
                           ))}
                           {(ordersSummary?.orders || []).length === 0 && (
                             <tr>
-                              <td colSpan={6} className="p-8 text-center text-slate-400">
+                              <td colSpan={7} className="p-8 text-center text-slate-400">
                                 Nenhum pedido registrado para este cliente ainda.
                               </td>
                             </tr>

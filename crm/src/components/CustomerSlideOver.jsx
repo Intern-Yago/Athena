@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, MessageSquare, ExternalLink, ShoppingBag, MapPin, Phone, Building2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { purchasedSummary } from './PurchasedItems';
 
 const BRL = (v) =>
   Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -310,6 +311,11 @@ export default function CustomerSlideOver({ customer, onClose, onOpenFullProfile
                         <div className="min-w-0">
                           <p className="font-bold truncate">{o.supplier || o.origin}</p>
                           <p className="text-[10px] text-slate-400">{String(o.order_date || '').slice(0, 10)}</p>
+                          {purchasedSummary(o.items) && (
+                            <p className="text-[10px] text-amber-500 font-semibold truncate" title={(o.items || []).map((i) => i.product_name).join(', ')}>
+                              {purchasedSummary(o.items, 3)}
+                            </p>
+                          )}
                         </div>
                         <span className="font-black tabular-nums text-emerald-400 shrink-0">{BRL(o.net_amount)}</span>
                       </div>

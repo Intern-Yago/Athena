@@ -750,6 +750,11 @@ async function initCrmSchema() {
       ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS sector_ticket_id VARCHAR(64);
       ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS template_version INTEGER;
       ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS sent_at TIMESTAMP WITH TIME ZONE;
+      -- Reagendamento manual com motivo (pedido do Yago, 29/12/2026); o histórico completo fica em crm_interactions
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS reschedule_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS last_reschedule_reason TEXT;
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS last_rescheduled_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS last_rescheduled_by VARCHAR(120);
 
       CREATE TABLE IF NOT EXISTS crm_sector_tickets (
         id VARCHAR(64) PRIMARY KEY,

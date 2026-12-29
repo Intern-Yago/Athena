@@ -6,6 +6,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import CrossSellHint from './CrossSellHint';
+import PurchasedItems, { purchasedSummary } from './PurchasedItems';
 import CrmSettingsPanel from './CrmSettingsPanel';
 
 const BRL = (v) =>
@@ -112,6 +113,11 @@ export default function TasksCenterView() {
   const resultSelectId = useId();
   const resultNotesId = useId();
   const [completingTask, setCompletingTask] = useState(null);
+  const rescheduleDialogRef = useRef(null);
+  const rescheduleTitleId = useId();
+  const [reschedulingTask, setReschedulingTask] = useState(null);
+  const [rescheduleForm, setRescheduleForm] = useState({ due_date: '', reason_type: 'nao_atendeu', reason: '' });
+  const [savingReschedule, setSavingReschedule] = useState(false);
   const [completeResultType, setCompleteResultType] = useState('respondeu');
   const [completeNotes, setCompleteNotes] = useState('');
   const [completeNextAction, setCompleteNextAction] = useState('');
@@ -125,6 +131,31 @@ export default function TasksCenterView() {
   const editScriptTitleId = useId();
   const [editingScript, setEditingScript] = useState(null);
   const [savingScript, setSavingScript] = useState(false);
+
+  const [manualItem, setManualItem] = useState({ product_name: '', quantity: '1', total_price: '' });
+  const [savingManualItem, setSavingManualItem] = useState(false);
+
+  // Produtos de uma compra mudaram (Omie ou à mão): atualiza a fila e o detalhe sem recarregar tudo
+  const applyItemsToOrder = (orderId, items) => {
+    const list = Array.isArray(items) ? items : [];
+    const asTaskItems = list.map((i) => ({ name: i.product_name, sku: i.sku, quantity: i.quantity, total: i.total_price }));
+    setTasks((prev) => prev.map((t) => (t.products_order_id === orderId
+      ? { ...t, order_items: asTaskItems.length ? asTaskItems : null, order_product_summary: asTaskItems.map((i) => i.name).join(', ') }
+      : t)));
+    setCustomerOrders((prev) => (prev?.orders
+      ? { ...prev, orders: prev.orders.map((o) => (o.id === orderId ? { ...o, items: list } : o)) }
+      : prev));
+  };
+
+  // Assinatura das mensagens: primeiro nome de quem está logado (antes saía "Nathalia" para todo mundo)
+  const myFirstName = (() => {
+    const first = String(user?.name || user?.email || '').replace(/\(.*?\)/g, ' ').trim().split(/[\s@]+/)[0] || '';
+    return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
+  })();
+  const signScript = (body) => String(body || '')
+    .replace(/Aqui é a Nath[aá]lia( do Pós-Venda)?/gi, 'Aqui é {{atendente}}')
+    .replace(/\{\{atendente\}\} da /gi, '{{atendente}}, da ')
+    .replace(/\{\{atendente\}\}/gi, myFirstName || '{{atendente}}');
 
   const showBanner = (msg, type = 'success') => {
     setBanner({ msg, type });
@@ -211,6 +242,8 @@ export default function TasksCenterView() {
     setEditableScript(selectedTask.rendered_script || selectedTask.next_action || '');
     setCustomerOrders(null);
     setTaskHistory([]);
+    // Tarefa que voltou depois de reagendada: histórico já aberto, com o motivo
+    setHistoryAccordionOpen(Number(selectedTask.reschedule_count || 0) > 0);
     setOpenIssues([]);
     if (selectedTask.customer_id) {
       fetch(`${API_BASE_URL}/crm/customers/${encodeURIComponent(selectedTask.customer_id)}/orders`, {
@@ -388,22 +421,47 @@ export default function TasksCenterView() {
     }
   };
 
-  const handlePostponeTask = async (task, days = 3) => {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    const due_date = d.toISOString().slice(0, 10);
+  // Reagendar (manual): data sugerida +3/+5/+7/+10 dias ou escolhida, motivo obrigatório; fica no histórico
+  const RESCHEDULE_OPTIONS = [
+    ['nao_atendeu', 'Cliente não atendeu'],
+    ['ausente_visita', 'Cliente não estava no local da visita'],
+    ['pediu_retorno', 'Cliente pediu para retornar depois'],
+    ['sem_resposta', 'Sem resposta no WhatsApp'],
+    ['aguardando_cliente', 'Aguardando informação do cliente'],
+    ['imprevisto_equipe', 'Imprevisto da equipe'],
+    ['outro', 'Outro motivo'],
+  ];
+  const todayBr = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+  const plusDays = (n) => new Date(Date.now() - 3 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+  const openReschedule = (task) => {
+    setReschedulingTask(task);
+    setRescheduleForm({ due_date: plusDays(3), reason_type: task?.task_category === 'visita' || /visita/i.test(task?.title || '') ? 'ausente_visita' : 'nao_atendeu', reason: '' });
+    if (rescheduleDialogRef.current && !rescheduleDialogRef.current.open) rescheduleDialogRef.current.showModal();
+  };
+  const closeReschedule = () => {
+    if (rescheduleDialogRef.current?.open) rescheduleDialogRef.current.close();
+    setReschedulingTask(null);
+  };
+  const handleConfirmReschedule = async (e) => {
+    e.preventDefault();
+    if (!reschedulingTask) return;
+    setSavingReschedule(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/crm/tasks/${task.id}`, {
-        method: 'PATCH',
+      const res = await fetch(`${API_BASE_URL}/crm/tasks/${encodeURIComponent(reschedulingTask.id)}/reschedule`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ due_date, outcome: `Adiada +${days} dias` }),
+        body: JSON.stringify(rescheduleForm),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
-      showBanner(`Tarefa adiada para ${due_date}.`);
+      showBanner(`Tarefa reagendada para ${rescheduleForm.due_date.split('-').reverse().join('/')}. O motivo ficou no histórico.`);
+      closeReschedule();
       await loadAll();
+      setHistoryRefreshTick((n) => n + 1);
     } catch (err) {
       showBanner(err.message, 'error');
+    } finally {
+      setSavingReschedule(false);
     }
   };
 
@@ -459,6 +517,7 @@ export default function TasksCenterView() {
             ? { ...prev, items: j.data.items || [], omieSyncSource: j.data.source, external_id: prev.external_id || j.data.omieOrderNumber }
             : prev
         );
+        if ((j.data.items || []).length > 0) applyItemsToOrder(order.id, j.data.items);
       }
     } catch (_) {
     } finally {
@@ -738,6 +797,11 @@ export default function TasksCenterView() {
                               Enviada · Aguardando
                             </span>
                           )}
+                          {Number(t.reschedule_count || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-500/15 text-orange-400" title={t.last_reschedule_reason || ''}>
+                              Reagendada {t.reschedule_count}×
+                            </span>
+                          )}
                         </div>
                         <span className={`text-[10px] font-bold tabular-nums ${muted}`}>
                           {String(t.due_date || '').slice(0, 10)}
@@ -745,6 +809,11 @@ export default function TasksCenterView() {
                       </div>
                       <p className="font-bold text-xs mt-1 truncate">{t.customer_name || t.title}</p>
                       <p className={`text-[11px] truncate ${muted}`}>{t.title}</p>
+                      {Array.isArray(t.order_items) && t.order_items.length > 0 && (
+                        <p className="text-[10px] text-amber-500 font-semibold mt-0.5 truncate" title={t.order_product_summary || ''}>
+                          {t.products_from_task_order ? 'Comprou: ' : 'Última compra: '}{purchasedSummary(t.order_items)}
+                        </p>
+                      )}
                       <p className="text-[10px] text-sky-400 font-semibold mt-0.5 truncate">
                         {t.assigned_to ? (
                           <>Resp.: {t.assigned_name || t.assigned_to}</>
@@ -783,11 +852,6 @@ export default function TasksCenterView() {
                               Mensagem enviada · Aguardando resposta
                             </span>
                           )}
-                          {selectedTask.order_product_summary && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-400 truncate max-w-[260px]">
-                              Item: {selectedTask.order_product_summary}
-                            </span>
-                          )}
                           <span className={`text-[11px] font-bold ${muted}`}>
                             {selectedTask.rfv_r_days != null ? `${selectedTask.rfv_r_days}d sem compra` : ''}
                           </span>
@@ -796,6 +860,48 @@ export default function TasksCenterView() {
                         <p className={`text-xs ${muted}`}>
                           {selectedTask.customer_phone || 'Sem telefone'} {selectedTask.customer_city ? `· ${selectedTask.customer_city}/${selectedTask.customer_state || ''}` : ''}
                         </p>
+                        {Number(selectedTask.reschedule_count || 0) > 0 && selectedTask.last_reschedule_reason && (
+                          <div className="mt-2 px-2.5 py-2 rounded-xl border text-[11px] leading-snug bg-orange-500/10 border-orange-500/25">
+                            <p className="font-black text-orange-400">
+                              Reagendada {selectedTask.reschedule_count}×
+                              {selectedTask.last_rescheduled_by ? ` · última por ${selectedTask.last_rescheduled_by}` : ''}
+                              {selectedTask.last_rescheduled_at ? ` em ${new Date(selectedTask.last_rescheduled_at).toLocaleDateString('pt-BR')}` : ''}
+                            </p>
+                            <p className={isDark ? 'text-slate-300' : 'text-slate-700'}>Motivo: {selectedTask.last_reschedule_reason}</p>
+                          </div>
+                        )}
+                        {selectedTask.products_order_id && (() => {
+                          const linkedOrder = (customerOrders?.orders || []).find((o) => o.id === selectedTask.products_order_id);
+                          const hasItems = Array.isArray(selectedTask.order_items) && selectedTask.order_items.length > 0;
+                          const ref = selectedTask.products_order_ref ? `Pedido ${selectedTask.products_order_ref}` : 'Compra';
+                          const when = selectedTask.products_order_date ? String(selectedTask.products_order_date).slice(0, 10).split('-').reverse().join('/') : '';
+                          return (
+                            <div className={`mt-2 p-2.5 rounded-xl border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-amber-50/40 border-amber-200/60'}`}>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <p className="text-[10px] font-black uppercase tracking-wider text-amber-500">
+                                  {selectedTask.products_from_task_order ? 'Produtos desta compra' : 'Última compra do cliente'}
+                                  <span className={`ml-1.5 normal-case tracking-normal font-semibold ${muted}`}>{ref}{when ? ` · ${when}` : ''}</span>
+                                </p>
+                                {linkedOrder && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openOrderModalWithOmieSync(linkedOrder)}
+                                    className="text-[10px] font-bold text-sky-400 hover:text-sky-300 cursor-pointer shrink-0"
+                                  >
+                                    {hasItems ? 'Ver compra' : 'Buscar no Omie'}
+                                  </button>
+                                )}
+                              </div>
+                              <PurchasedItems
+                                items={selectedTask.order_items}
+                                isDark={isDark}
+                                emptyText={selectedTask.products_order_origin === 'representacao'
+                                  ? 'Venda de representação: produtos não vêm do Omie. Abra a compra para informar.'
+                                  : 'Produtos ainda não carregados. Clique em "Buscar no Omie".'}
+                              />
+                            </div>
+                          );
+                        })()}
                         <div className="flex items-center gap-2 mt-2 flex-wrap">
                           <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${selectedTask.assigned_to ? 'bg-sky-500/15 text-sky-400' : 'bg-amber-500/20 text-amber-400'}`}>
                             Responsável: {selectedTask.assigned_name || selectedTask.assigned_to || 'Livre (Aguardando técnico)'}
@@ -1043,10 +1149,10 @@ export default function TasksCenterView() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handlePostponeTask(selectedTask, 3)}
-                            className={`px-3 py-2 rounded-xl text-xs font-bold border ${cardBg} hover:border-amber-500/40 cursor-pointer`}
+                            onClick={() => openReschedule(selectedTask)}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold border ${cardBg} hover:border-amber-500/40 flex items-center gap-1.5 cursor-pointer`}
                           >
-                            Adiar +3d
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" /> Reagendar
                           </button>
                           <button
                             type="button"
@@ -1100,8 +1206,16 @@ export default function TasksCenterView() {
                             </p>
                           ) : (
                             taskHistory.map((h) => (
-                              <div key={h.id} className={`px-3 py-2 rounded-xl border text-[11px] flex items-center justify-between gap-2 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                                <span>{h.summary}</span>
+                              <div key={h.id} className={`px-3 py-2 rounded-xl border text-[11px] flex items-start justify-between gap-2 ${
+                                h.channel === 'reagendamento'
+                                  ? 'bg-orange-500/10 border-orange-500/25'
+                                  : isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'
+                              }`}>
+                                <span className="min-w-0">
+                                  {h.channel === 'reagendamento' && <span className="font-black text-orange-400">Reagendamento · </span>}
+                                  {h.summary}
+                                  {h.author_name && h.channel !== 'reagendamento' && <span className="text-slate-500"> · {h.author_name}</span>}
+                                </span>
                                 <span className="text-[10px] text-slate-500 shrink-0 tabular-nums">
                                   {new Date(h.created_at).toLocaleString('pt-BR')}
                                 </span>
@@ -1135,8 +1249,13 @@ export default function TasksCenterView() {
                                 onClick={() => openOrderModalWithOmieSync(o)}
                                 className={`w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between text-xs transition hover:border-amber-500/40 cursor-pointer ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}
                               >
-                                <span>{o.supplier || o.origin} · {String(o.order_date || '').slice(0, 10)}</span>
-                                <span className="font-black tabular-nums text-emerald-400">{BRL(o.net_amount)}</span>
+                                <span className="min-w-0">
+                                  <span className="block">{o.supplier || o.origin} · {String(o.order_date || '').slice(0, 10)}</span>
+                                  {purchasedSummary(o.items) && (
+                                    <span className="block text-[10px] text-amber-500 font-semibold truncate">{purchasedSummary(o.items, 3)}</span>
+                                  )}
+                                </span>
+                                <span className="font-black tabular-nums text-emerald-400 shrink-0">{BRL(o.net_amount)}</span>
                               </button>
                             ))}
                           </div>
@@ -1428,7 +1547,7 @@ export default function TasksCenterView() {
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard?.writeText(s.body);
+                          navigator.clipboard?.writeText(signScript(s.body));
                           showBanner(`Roteiro "${s.title}" copiado!`);
                         }}
                         className="text-[11px] font-bold text-sky-400 hover:underline flex items-center gap-1 cursor-pointer"
@@ -1441,7 +1560,7 @@ export default function TasksCenterView() {
                     <BookOpen className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                     {s.title}
                   </h3>
-                  <p className={`text-xs leading-relaxed ${muted}`}>{s.body}</p>
+                  <p className={`text-xs leading-relaxed ${muted}`}>{signScript(s.body)}</p>
                 </div>
               ))}
           </div>
@@ -1699,11 +1818,43 @@ export default function TasksCenterView() {
                 <p className="text-xs text-amber-400 font-bold">Buscando detalhamento dos produtos direto no Omie...</p>
               ) : Array.isArray(selectedOrderModal.items) && selectedOrderModal.items.length > 0 ? (
                 selectedOrderModal.items.map((it, idx) => (
-                  <div key={idx} className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                    <span className="truncate font-semibold">{it.quantity || 1}x {it.product_name}</span>
-                    <span className="font-black tabular-nums text-emerald-400 shrink-0">{BRL(it.total_price || it.unit_price)}</span>
+                  <div key={it.id || idx} className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold" title={it.product_name}>{Number(it.quantity || 1).toLocaleString('pt-BR')}× {it.product_name}</span>
+                      {it.sku && <span className={`block text-[10px] font-mono ${muted}`}>{it.sku}</span>}
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="font-black tabular-nums text-emerald-400">{BRL(it.total_price || it.unit_price)}</span>
+                      {it.id && selectedOrderModal.origin === 'representacao' && (
+                        <button
+                          type="button"
+                          title="Remover produto"
+                          aria-label={`Remover ${it.product_name}`}
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`${API_BASE_URL}/crm/orders/${encodeURIComponent(selectedOrderModal.id)}/items/${encodeURIComponent(it.id)}`, {
+                                method: 'DELETE', headers: getAuthHeaders(),
+                              });
+                              const j = await res.json();
+                              if (!j.success) throw new Error(j.error || 'Não consegui remover');
+                              setSelectedOrderModal((prev) => (prev ? { ...prev, items: j.data.items } : prev));
+                              applyItemsToOrder(selectedOrderModal.id, j.data.items);
+                            } catch (err) {
+                              showBanner(err.message, 'error');
+                            }
+                          }}
+                          className="text-slate-400 hover:text-rose-400 cursor-pointer font-black"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
                   </div>
                 ))
+              ) : selectedOrderModal.origin === 'representacao' ? (
+                <p className={`text-xs ${muted}`}>
+                  Venda de representação ({selectedOrderModal.supplier || 'fábrica'}): os produtos não passam pelo Omie. Informe abaixo o que o cliente comprou.
+                </p>
               ) : (
                 <div className="space-y-2">
                   <p className={`text-xs ${muted}`}>
@@ -1730,6 +1881,7 @@ export default function TasksCenterView() {
                           const j = await res.json();
                           if (!j.success) throw new Error(j.error || 'Pedido não encontrado');
                           setSelectedOrderModal((prev) => prev ? { ...prev, items: j.data.items, external_id: j.data.omieOrderNumber } : prev);
+                          applyItemsToOrder(selectedOrderModal.id, j.data.items);
                           setOmieLinkInput('');
                           showBanner('Pedido vinculado ao Omie e produtos importados!');
                         } catch (err) {
@@ -1746,6 +1898,66 @@ export default function TasksCenterView() {
                 </div>
               )}
             </div>
+
+            {!loadingOrderItems && (selectedOrderModal.origin === 'representacao' || !(selectedOrderModal.items || []).length) && (
+              <form
+                className="space-y-1.5"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!manualItem.product_name.trim()) return;
+                  setSavingManualItem(true);
+                  try {
+                    const res = await fetch(`${API_BASE_URL}/crm/orders/${encodeURIComponent(selectedOrderModal.id)}/items`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                      body: JSON.stringify(manualItem),
+                    });
+                    const j = await res.json();
+                    if (!j.success) throw new Error(j.error || 'Não consegui salvar o produto');
+                    setSelectedOrderModal((prev) => (prev ? { ...prev, items: j.data.items } : prev));
+                    applyItemsToOrder(selectedOrderModal.id, j.data.items);
+                    setManualItem({ product_name: '', quantity: '1', total_price: '' });
+                  } catch (err) {
+                    showBanner(err.message, 'error');
+                  } finally {
+                    setSavingManualItem(false);
+                  }
+                }}
+              >
+                <p className="text-[10px] font-bold uppercase text-slate-400">Informar produto à mão</p>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={manualItem.product_name}
+                    onChange={(e) => setManualItem((m) => ({ ...m, product_name: e.target.value }))}
+                    placeholder="Produto (ex.: Scanner EAATA 90)"
+                    aria-label="Nome do produto"
+                    className={`flex-1 min-w-0 px-3 py-1.5 rounded-lg text-xs border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-300'}`}
+                  />
+                  <input
+                    value={manualItem.quantity}
+                    onChange={(e) => setManualItem((m) => ({ ...m, quantity: e.target.value }))}
+                    inputMode="decimal"
+                    aria-label="Quantidade"
+                    className={`w-12 px-2 py-1.5 rounded-lg text-xs border text-center ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-300'}`}
+                  />
+                  <input
+                    value={manualItem.total_price}
+                    onChange={(e) => setManualItem((m) => ({ ...m, total_price: e.target.value }))}
+                    inputMode="decimal"
+                    placeholder="Valor R$"
+                    aria-label="Valor total do item"
+                    className={`w-24 px-2 py-1.5 rounded-lg text-xs border ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-300'}`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingManualItem || !manualItem.product_name.trim()}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer disabled:opacity-50"
+                  >
+                    {savingManualItem ? 'Salvando...' : 'Adicionar'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             {selectedOrderModal.notes && (
               <p className={`text-[11px] pt-2 border-t border-slate-800 ${muted}`}>{selectedOrderModal.notes}</p>
@@ -1894,7 +2106,7 @@ export default function TasksCenterView() {
           </div>
           <div className="space-y-1">
             <label htmlFor="edit-script-body-input" className="text-xs font-bold block">
-              Mensagem (mantenha variáveis como {'{{nome}}'}, {'{{produto}}'}, {'{{telefone_posvenda}}'})
+              Mensagem (mantenha variáveis como {'{{nome}}'}, {'{{produto}}'}, {'{{telefone_posvenda}}'}; {'{{atendente}}'} vira o nome de quem está logado)
             </label>
             <textarea
               id="edit-script-body-input"
@@ -1925,6 +2137,101 @@ export default function TasksCenterView() {
               className="px-4 py-2 rounded-xl text-xs font-black bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer disabled:opacity-50"
             >
               {savingScript ? 'Salvando...' : 'Salvar Nova Versão'}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Native <dialog> Modal: Reagendar tarefa (data + motivo obrigatório, vai para o histórico) */}
+      <dialog
+        ref={rescheduleDialogRef}
+        aria-labelledby={rescheduleTitleId}
+        onClose={() => setReschedulingTask(null)}
+        className={`w-full max-w-md p-0 rounded-2xl border shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}
+      >
+        <form onSubmit={handleConfirmReschedule} className="p-5 space-y-4">
+          <div>
+            <h1 id={rescheduleTitleId} className="text-base font-black flex items-center gap-2">
+              <Clock className="w-5 h-5 text-amber-500" aria-hidden="true" />
+              Reagendar tarefa
+            </h1>
+            {reschedulingTask && (
+              <p className={`text-xs mt-1 ${muted}`}>
+                {reschedulingTask.customer_name || reschedulingTask.title} · hoje para {String(reschedulingTask.due_date || '').slice(0, 10).split('-').reverse().join('/')}
+                {Number(reschedulingTask.reschedule_count || 0) > 0 ? ` · já reagendada ${reschedulingTask.reschedule_count}×` : ''}
+              </p>
+            )}
+          </div>
+
+          <fieldset className="space-y-1.5">
+            <legend className="text-xs font-bold">Nova data *</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[3, 5, 7, 10].map((n) => {
+                const d = plusDays(n);
+                const active = rescheduleForm.due_date === d;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setRescheduleForm((f) => ({ ...f, due_date: d }))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${active ? 'bg-amber-500 text-slate-950 border-amber-500' : `${cardBg} hover:border-amber-500/40`}`}
+                  >
+                    +{n} dias <span className="font-normal opacity-80">({d.slice(5).split('-').reverse().join('/')})</span>
+                  </button>
+                );
+              })}
+            </div>
+            <label className="flex items-center gap-2 text-xs">
+              <span className={muted}>ou escolha:</span>
+              <input
+                type="date"
+                required
+                min={todayBr()}
+                value={rescheduleForm.due_date}
+                onChange={(e) => setRescheduleForm((f) => ({ ...f, due_date: e.target.value }))}
+                className={`px-2 py-1.5 rounded-lg text-xs border ${cardBg}`}
+              />
+            </label>
+          </fieldset>
+
+          <div className="space-y-1">
+            <label htmlFor={`${rescheduleTitleId}-type`} className="text-xs font-bold block">Motivo *</label>
+            <select
+              id={`${rescheduleTitleId}-type`}
+              value={rescheduleForm.reason_type}
+              onChange={(e) => setRescheduleForm((f) => ({ ...f, reason_type: e.target.value }))}
+              className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+            >
+              {RESCHEDULE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={`${rescheduleTitleId}-why`} className="text-xs font-bold block">
+              {rescheduleForm.reason_type === 'outro' ? 'Qual foi o motivo? *' : 'Observação (opcional)'}
+            </label>
+            <textarea
+              id={`${rescheduleTitleId}-why`}
+              rows={2}
+              required={rescheduleForm.reason_type === 'outro'}
+              value={rescheduleForm.reason}
+              onChange={(e) => setRescheduleForm((f) => ({ ...f, reason: e.target.value }))}
+              placeholder={rescheduleForm.reason_type === 'outro' ? 'Escreva o motivo' : 'Ex.: liguei às 10h e às 15h, caixa postal'}
+              className={`w-full px-3 py-2 rounded-xl text-xs border ${cardBg}`}
+            />
+            <p className={`text-[11px] ${muted}`}>O motivo fica salvo no histórico da tarefa e do cliente.</p>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={closeReschedule} className={`px-3 py-2 rounded-xl text-xs font-bold border ${cardBg} cursor-pointer`}>
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingReschedule || !rescheduleForm.due_date || (rescheduleForm.reason_type === 'outro' && rescheduleForm.reason.trim().length < 3)}
+              className="px-3.5 py-2 rounded-xl text-xs font-black bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer disabled:opacity-50"
+            >
+              {savingReschedule ? 'Salvando...' : 'Reagendar'}
             </button>
           </div>
         </form>

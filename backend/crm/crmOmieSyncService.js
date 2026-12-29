@@ -121,7 +121,43 @@ let omieSchemaReady = false;
 async function ensureOmieSyncSchema() {
   if (omieSchemaReady) return;
   await crmPool.query('ALTER TABLE crm_customers ADD COLUMN IF NOT EXISTS omie_client_id BIGINT');
+  // Busca dos itens no Omie para compras sem produto (planilha): quando e com que resultado foi tentada
+  await crmPool.query('ALTER TABLE crm_orders ADD COLUMN IF NOT EXISTS items_lookup_at TIMESTAMP WITH TIME ZONE');
+  await crmPool.query('ALTER TABLE crm_orders ADD COLUMN IF NOT EXISTS items_lookup_status VARCHAR(40)');
+  await crmPool.query('CREATE INDEX IF NOT EXISTS idx_crm_order_items_order ON crm_order_items(order_id)');
   omieSchemaReady = true;
+}
+
+// O Omie devolve alguns caracteres quebrados ("1 Tonelada ¿¿¿ SGT Tools", "RED eamp; SHINE"): limpa antes de gravar
+function cleanOmieProductName(name) {
+  return String(name || '')
+    .replace(/([A-Za-zÀ-ÿ])\u00bf+/g, '$1…') // letra acentuada perdida no meio da palavra ("EM A¿¿¿" era "EM AÇO")
+    .replace(/\s*\u00bf+\s*/g, ' – ')       // travessão perdido entre palavras
+    .replace(/e?&?amp;/g, '&').replace(/e?&?quot;/g, '"').replace(/e?&?#39;/g, "'")
+    .replace(/ – (?=- )/g, ' ').replace(/\s*–\s*$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim() || 'Produto Omie';
+}
+
+// Grava os itens (det) de um pedido do Omie numa compra do CRM. Só grava se a compra ainda não tem itens.
+async function insertOmieItems(orderId, det) {
+  if (!orderId || !Array.isArray(det) || det.length === 0) return 0;
+  const has = await crmPool.query('SELECT 1 FROM crm_order_items WHERE order_id = $1 LIMIT 1', [orderId]);
+  if (has.rows[0]) return 0;
+  let n = 0;
+  for (const d of det) {
+    const prod = d.produto || {};
+    const qty = Number(prod.quantidade || 1);
+    const unit = Number(prod.valor_unitario || 0);
+    await crmPool.query(
+      `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [`oi_${crypto.randomBytes(6).toString('hex')}`, orderId, cleanOmieProductName(prod.descricao).slice(0, 255),
+        prod.codigo || null, qty, unit, Number(prod.valor_total || qty * unit)]
+    );
+    n++;
+  }
+  return n;
 }
 
 const isYes = (v) => String(v || '').toUpperCase() === 'S';
@@ -195,6 +231,84 @@ async function resolveOmieCustomer(omieClientId, omie, cache) {
   return customerId;
 }
 
+// Itens já gravados com os caracteres quebrados do Omie: corrige uma vez por processo
+let storedNamesCleaned = false;
+async function cleanStoredItemNames() {
+  if (storedNamesCleaned) return 0;
+  storedNamesCleaned = true;
+  const { rows } = await crmPool.query(
+    `SELECT id, product_name FROM crm_order_items WHERE product_name ~ '\u00bf|amp;|quot;|#39;' LIMIT 2000`);
+  let n = 0;
+  for (const r of rows) {
+    const clean = cleanOmieProductName(r.product_name).slice(0, 255);
+    if (clean !== r.product_name) {
+      await crmPool.query('UPDATE crm_order_items SET product_name = $2 WHERE id = $1', [r.id, clean]);
+      n++;
+    }
+  }
+  return n;
+}
+
+// Compras sem produto (importadas da planilha de pós-venda): a coluna "pedido" da planilha é o número do
+// pedido no Omie. Busca o pedido e grava os itens SÓ se o cliente conferir (código do cliente no Omie ou CPF/CNPJ).
+// NUNCA casar pelo valor (regra do Yago, 29/12/2026).
+// Representação (EAATA/Mahovi) não passa pelo Omie: fica para cadastro manual na tela da compra.
+// Status em crm_orders.items_lookup_status: ok | omie_sync | nao_encontrado (tenta de novo em 7 dias) |
+// nao_confere (cliente não bate ou sem CPF/CNPJ; não tenta mais; vincular à mão) | sem_itens | erro (tenta de novo em 1 dia).
+async function backfillOrderItemsFromOmie({ limit = 40, omie = callOmieStrict, orderId = null } = {}) {
+  if (!crmPool) return { checked: 0, filled: 0 };
+  if (!process.env.OMIE_APP_KEY || !process.env.OMIE_APP_SECRET) return { checked: 0, filled: 0, reason: 'omie_env_missing' };
+  await ensureOmieSyncSchema();
+  const { rows } = await crmPool.query(
+    `SELECT o.id, o.external_id, o.net_amount, o.customer_id, c.omie_client_id, c.cnpj, c.cpf
+       FROM crm_orders o JOIN crm_customers c ON c.id = o.customer_id
+      WHERE o.origin = 'distribuicao'
+        AND o.external_id ~ '^(omie#)?[0-9]+$'
+        AND NOT EXISTS (SELECT 1 FROM crm_order_items i WHERE i.order_id = o.id)
+        AND ($2::text IS NOT NULL AND o.id = $2::text OR $2::text IS NULL AND (
+              o.items_lookup_at IS NULL
+              OR (o.items_lookup_status = 'erro' AND o.items_lookup_at < NOW() - INTERVAL '1 day')
+              OR (o.items_lookup_status = 'nao_encontrado' AND o.items_lookup_at < NOW() - INTERVAL '7 days')))
+      ORDER BY o.order_date DESC
+      LIMIT $1`, [Math.min(200, Math.max(1, Number(limit) || 40)), orderId]);
+
+  const stats = { checked: 0, filled: 0, items: 0, notFound: 0, mismatch: 0, errors: 0, renamed: await cleanStoredItemNames() };
+  const mark = (id, status) => crmPool.query(
+    'UPDATE crm_orders SET items_lookup_at = NOW(), items_lookup_status = $2 WHERE id = $1', [id, status]);
+  for (const o of rows) {
+    stats.checked++;
+    const numero = String(o.external_id).replace(/^omie#/, '');
+    try {
+      const data = await omie('produtos/pedido/', 'ConsultarPedido', { numero_pedido: numero });
+      const p = data?.pedido_venda_produto && !Array.isArray(data.pedido_venda_produto) ? data.pedido_venda_produto : null;
+      if (!p?.cabecalho) { stats.notFound++; await mark(o.id, 'nao_encontrado'); continue; }
+      if (!Array.isArray(p.det) || p.det.length === 0) { await mark(o.id, 'sem_itens'); continue; }
+
+      // Confere o cliente, nunca o valor (regra do Yago, 29/12/2026): código do cliente no Omie ou CPF/CNPJ
+      let sameClient = Boolean(o.omie_client_id) && String(o.omie_client_id) === String(p.cabecalho.codigo_cliente);
+      if (!sameClient && p.cabecalho.codigo_cliente) {
+        const docCrm = String(o.cnpj || o.cpf || '').replace(/\D/g, '');
+        if (docCrm.length >= 11) {
+          const cli = await omie('geral/clientes/', 'ConsultarCliente', { codigo_cliente_omie: p.cabecalho.codigo_cliente });
+          sameClient = String(cli?.cnpj_cpf || '').replace(/\D/g, '') === docCrm;
+        }
+      }
+      if (!sameClient) { stats.mismatch++; await mark(o.id, 'nao_confere'); continue; }
+
+      const n = await insertOmieItems(o.id, p.det);
+      stats.items += n;
+      if (n) stats.filled++;
+      await mark(o.id, 'ok');
+    } catch (e) {
+      stats.errors++;
+      await mark(o.id, 'erro').catch(() => {});
+      if (/consumo|bloquead/i.test(e.message)) break; // limite do Omie: o resto fica para a próxima rodada
+    }
+  }
+  if (stats.filled > 0) avisarCrm2('itens de compras antigas (Omie)');
+  return stats;
+}
+
 // Sincronização incremental com ponto de controle: pedidos faturados desde a última sincronização boa
 // (menos 90 dias: o filtro do Omie usa a data de inclusão, e o faturamento pode vir semanas depois), todas as páginas, cancelamentos e devoluções refletidos.
 // Primeira execução (sem ponto de controle): desde 01/01/2026, para o CRM ter o histórico completo do Omie.
@@ -212,7 +326,7 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
     ? new Date(sinceDate)
     : state.checkpoint ? new Date(new Date(state.checkpoint).getTime() - 90 * 86400000) : new Date('2026-01-01T00:00:00Z');
 
-  let imported = 0, skipped = 0, errors = 0, cancelled = 0, twins = 0, pages = 0;
+  let imported = 0, skipped = 0, errors = 0, cancelled = 0, twins = 0, pages = 0, itemsFilled = 0;
   const errorSamples = [];
   const clientCache = new Map();
 
@@ -241,6 +355,7 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
 
         const exists = await crmPool.query('SELECT id, status FROM crm_orders WHERE dedup_key = $1', [dedupKey]);
         if (exists.rows[0]) {
+          await insertOmieItems(exists.rows[0].id, p.det).then((n) => { if (n) itemsFilled++; });
           const next = cancelledNow ? 'cancelado' : returnedNow ? 'devolvido' : null;
           if (next && exists.rows[0].status !== next) {
             await crmPool.query(`UPDATE crm_orders SET status = $2, updated_at = NOW(), notes = COALESCE(notes,'') || $3 WHERE id = $1`,
@@ -258,7 +373,20 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
         const netAmount = Number(p.total_pedido?.valor_total_pedido || 0);
         const discount = Number(p.total_pedido?.valor_descontos || 0);
 
-        if (await findImportedTwin(customerId, orderDate, netAmount, numero)) { twins++; continue; }
+        const twinId = await findImportedTwin(customerId, orderDate, netAmount, numero);
+        if (twinId) {
+          // Compra que veio da planilha (sem produtos): recebe os itens deste pedido do Omie SÓ se o número
+          // do pedido for o mesmo. Gêmea achada por valor e data não recebe produto (nunca casar pelo valor).
+          const tw = await crmPool.query('SELECT external_id FROM crm_orders WHERE id = $1', [twinId]);
+          const sameNumber = String(tw.rows[0]?.external_id || '').replace(/^omie#/, '') === numero;
+          const n = sameNumber ? await insertOmieItems(twinId, p.det) : 0;
+          if (n) {
+            itemsFilled++;
+            await crmPool.query(
+              `UPDATE crm_orders SET items_lookup_at = NOW(), items_lookup_status = 'omie_sync', updated_at = NOW() WHERE id = $1`, [twinId]);
+          }
+          twins++; continue;
+        }
 
         const orderId = `ord_omie_${crypto.randomBytes(6).toString('hex')}`;
         const ins = await crmPool.query(
@@ -271,15 +399,7 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
         );
         if (ins.rowCount === 0) { skipped++; continue; }
 
-        for (const d of (p.det || [])) {
-          const prod = d.produto || {};
-          await crmPool.query(
-            `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-            [`oi_${crypto.randomBytes(6).toString('hex')}`, orderId, prod.descricao || 'Produto Omie', prod.codigo || null,
-              Number(prod.quantidade || 1), Number(prod.valor_unitario || 0), Number(prod.valor_total || 0)]
-          ).catch(() => {});
-        }
+        await insertOmieItems(orderId, p.det).catch(() => {});
         imported++;
       } catch (e) {
         errors++;
@@ -290,6 +410,9 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
     if (pedidos.length === 0 || (totalPages && page >= totalPages) || (!totalPages && pedidos.length < 50)) break;
   }
 
+  // Compras antigas sem produto (vindas da planilha): busca os itens no Omie aos poucos, a cada rodada
+  const backfill = await backfillOrderItemsFromOmie({ limit: 40, omie }).catch((e) => ({ error: e.message }));
+
   if (imported > 0 || cancelled > 0) {
     await crmIntelligenceService.recalculateAllCustomerMetrics().catch(() => {});
     if (!crm2Ativo()) await crmOperationsService.generateReguaTasks().catch(() => {});
@@ -297,7 +420,7 @@ async function runIncrementalOmieOrders({ sinceDate = null, maxPages = 60, omie 
     baixarEstoque('omie incremental');
   }
 
-  const result = { imported, skipped, errors, cancelled, alreadyFromSpreadsheet: twins, pages, from: from.toISOString().slice(0, 10) };
+  const result = { imported, skipped, errors, cancelled, alreadyFromSpreadsheet: twins, itemsFilled, itemsBackfill: backfill, pages, from: from.toISOString().slice(0, 10) };
   // Só avança o ponto de controle quando nenhum pedido falhou: o que falhou é tentado de novo na próxima rodada
   await writeSyncState({
     last_run_at: startedAt.toISOString(),
@@ -567,25 +690,7 @@ async function handleOmieSaleWebhook(body = {}, { omieCaller = callOmie } = {}) 
   );
 
   const persistedOrderId = upsertRes.rows[0]?.id || orderId;
-  const existingItems = await crmPool.query('SELECT COUNT(*)::int AS cnt FROM crm_order_items WHERE order_id = $1', [persistedOrderId]);
-  if (Number(existingItems.rows[0]?.cnt || 0) === 0) {
-    for (const d of (p.det || [])) {
-      const prod = d.produto || {};
-      await crmPool.query(
-        `INSERT INTO crm_order_items (id, order_id, product_name, sku, quantity, unit_price, total_price)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [
-          `oi_${crypto.randomBytes(6).toString('hex')}`,
-          persistedOrderId,
-          prod.descricao || 'Produto Omie',
-          prod.codigo || null,
-          Number(prod.quantidade || 1),
-          Number(prod.valor_unitario || 0),
-          Number(prod.valor_total || 0),
-        ]
-      ).catch(() => {});
-    }
-  }
+  await insertOmieItems(persistedOrderId, p.det).catch(() => {});
 
   recordAuditLog({
     actor: { name: 'Omie Webhook' },
@@ -671,6 +776,8 @@ async function syncIncrementalOmieOrders(opts = {}) {
 const getOmieSyncHealth = () => ({ ...omieSyncHealth });
 
 module.exports = {
+  backfillOrderItemsFromOmie,
+  cleanOmieProductName,
   getOmieSyncHealth,
   readSyncState,
   runIncrementalOmieOrders,

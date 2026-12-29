@@ -503,8 +503,23 @@ async function listLeads({ funnelId, stageId, search = '', ra = '' } = {}) {
                 OR (l.customer_id IS NOT NULL AND t.customer_id = l.customer_id))
          ORDER BY t.due_date ASC
          LIMIT 1
-      ) AS next_task
-      FROM crm_leads l WHERE 1=1`;
+      ) AS next_task,
+      -- Produtos comprados: os da compra ligada ao card (pós-venda, venda fechada); sem ela, os da última compra do cliente
+      po.from_card_order AS purchased_from_card_order, po.order_date AS purchased_order_date, po.external_id AS purchased_order_ref,
+      (SELECT json_agg(json_build_object('name', oi.product_name, 'sku', oi.sku, 'quantity', oi.quantity)
+                       ORDER BY oi.total_price DESC NULLS LAST)
+         FROM crm_order_items oi WHERE oi.order_id = po.order_id) AS purchased_items
+      FROM crm_leads l
+      LEFT JOIN LATERAL (
+        SELECT x.id AS order_id, x.order_date, x.external_id, COALESCE(x.id = l.source_order_id, false) AS from_card_order
+          FROM crm_orders x
+         WHERE x.id = COALESCE(l.source_order_id, (
+                 SELECT o2.id FROM crm_orders o2
+                  WHERE l.customer_id IS NOT NULL AND o2.customer_id = l.customer_id
+                    AND o2.status IN ('valido', 'confirmado', 'devolvido_parcial')
+                  ORDER BY o2.order_date DESC, o2.created_at DESC LIMIT 1))
+      ) po ON TRUE
+      WHERE 1=1`;
     const params = [];
 
     if (funnelId) {
