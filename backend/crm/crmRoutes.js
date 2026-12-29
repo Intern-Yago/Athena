@@ -1198,6 +1198,17 @@ router.get('/customers', async (req, res) => {
   }
 });
 
+// Ranking de clientes por valor comprado (período opcional). Precisa vir antes de /customers/:id.
+router.get('/customers/ranking', async (req, res) => {
+  try {
+    const { from, to, limit, order, supplier } = req.query;
+    const data = await crmIntelligenceService.getCustomerRanking({ from, to, limit, order, supplier });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/customers/:id/orders', async (req, res) => {
   try {
     const summary = await crmIntelligenceService.getCustomerOrdersSummary(req.params.id);
