@@ -1633,7 +1633,7 @@ router.get('/tasks', async (req, res) => {
     const { status, priority, category, limit, due, search, campaign } = req.query;
     const assignedTo = isAdmin ? (req.query.assignedTo || '') : (req.crmUser?.email || '');
     const includeOpenAssistencia = !isAdmin && role === 'tecnico';
-    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, includeOpenAssistencia, limit, due, search, campaign });
+    const data = await crmOperationsService.listTasks({ status, priority, category, assignedTo, includeOpenAssistencia, limit, due, search, campaign, viewerName: req.crmUser?.name || '' });
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2063,6 +2063,19 @@ router.post('/orders/manual', async (req, res) => {
   }
 });
 
+// Busca no Omie os produtos das compras que estão sem itens (as da planilha de pós-venda). Roda sozinho a cada
+// sincronização (40 por vez); este atalho deixa o gestor puxar um lote maior na hora.
+router.post('/orders/backfill-items', async (req, res) => {
+  try {
+    const role = String(req.crmUser?.role || '').toLowerCase();
+    if (role !== 'admin' && role !== 'gestor') return res.status(403).json({ success: false, error: 'Apenas gestores podem rodar a busca em lote.' });
+    const data = await crmOmieSyncService.backfillOrderItemsFromOmie({ limit: Number(req.body?.limit) || 100 });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.post('/orders/:id/link-omie', async (req, res) => {
   try {
     const data = await crmOperationsService.linkOrderToOmieByNumber(req.params.id, req.body?.omieRef);
@@ -2101,12 +2114,42 @@ router.post('/issues/:id/resolve', async (req, res) => {
   }
 });
 
+router.post('/orders/:id/items', async (req, res) => {
+  try {
+    const data = await crmOperationsService.addManualOrderItem(req.params.id, req.body || {});
+    recordAuditLog({ actor: { name: req.crmUser?.name || req.crmUser?.email || 'Equipe CRM' }, action: 'order_item_added',
+      targetId: req.params.id, targetName: String(req.body?.product_name || '').slice(0, 120) });
+    res.status(201).json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/orders/:id/items/:itemId', async (req, res) => {
+  try {
+    const data = await crmOperationsService.removeOrderItem(req.params.id, req.params.itemId);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/orders/:id/items', async (req, res) => {
   try {
     const data = await crmOperationsService.getOrFetchOrderItemsFromOmie(req.params.id);
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/tasks/:id/reschedule', async (req, res) => {
+  try {
+    const actor = req.crmUser?.name || req.crmUser?.email || 'Equipe CRM';
+    const data = await crmOperationsService.rescheduleTask(req.params.id, req.body || {}, actor);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 

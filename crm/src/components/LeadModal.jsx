@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { purchasedSummary } from './PurchasedItems';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import DesiredProductsInput from './DesiredProductsInput';
@@ -1002,10 +1003,17 @@ export default function LeadModal({
                         const linked = String(form.source_order_id || '') === String(o.id);
                         const valid = ['valido', 'confirmado'].includes(o.status);
                         return (
-                          <li key={o.id} className={`flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-lg ${linked ? 'bg-amber-500/15 ring-1 ring-amber-500/40' : ''}`}>
-                            <span className="font-mono">{o.order_date ? String(o.order_date).slice(0, 10).split('-').reverse().join('/') : '—'}</span>
-                            <span className="truncate flex-1">{o.supplier || 'Athena'}{o.external_id ? ` · nº ${String(o.external_id).replace(/^omie#/, '')}` : ''}{valid ? '' : ` · ${o.status}`}</span>
-                            <span className="font-mono font-bold">{Number(o.net_amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                          <li key={o.id} className={`text-[11px] px-2 py-1 rounded-lg ${linked ? 'bg-amber-500/15 ring-1 ring-amber-500/40' : ''}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono">{o.order_date ? String(o.order_date).slice(0, 10).split('-').reverse().join('/') : '—'}</span>
+                              <span className="truncate flex-1">{o.supplier || 'Athena'}{o.external_id ? ` · nº ${String(o.external_id).replace(/^omie#/, '')}` : ''}{valid ? '' : ` · ${o.status}`}</span>
+                              <span className="font-mono font-bold">{Number(o.net_amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                            </div>
+                            {purchasedSummary(o.items) && (
+                              <p className="text-[10px] text-amber-500 font-semibold truncate" title={(o.items || []).map((i) => i.product_name).join(', ')}>
+                                {purchasedSummary(o.items, 3)}
+                              </p>
+                            )}
                           </li>
                         );
                       })}

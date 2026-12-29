@@ -3,6 +3,7 @@ import { useTheme } from '../context/ThemeContext';
 import { crmApiFetch } from '../utils/api';
 import { fetchOfflineWorkshops, getOfflineWorkshopStats, saveOfflineWorkshopStatus, cancelAppointmentsForLead } from '../utils/workshopsFallback';
 import ScheduleVisitModal from './ScheduleVisitModal';
+import { purchasedSummary } from './PurchasedItems';
 import { 
   Plus, 
   Search, 
@@ -138,6 +139,27 @@ export function KanbanLeadCard({
           </span>
         )}
       </div>
+
+      {/* Produtos: os da compra ligada ao card; sem ela, a última compra do cliente; sem compra, o produto de interesse */}
+      {(() => {
+        const bought = purchasedSummary(lead.purchased_items);
+        if (bought) {
+          return (
+            <p className="text-[11px] leading-snug text-amber-500 font-semibold line-clamp-2" title={(lead.purchased_items || []).map((i) => `${Number(i.quantity || 1)}× ${i.name}`).join('\n')}>
+              <Package className="w-3 h-3 inline -mt-0.5 mr-1" />
+              {lead.purchased_from_card_order ? 'Comprou: ' : 'Última compra: '}{bought}
+            </p>
+          );
+        }
+        if (lead.desired_product) {
+          return (
+            <p className="text-[11px] leading-snug text-slate-400 line-clamp-2" title={lead.desired_product}>
+              <Package className="w-3 h-3 inline -mt-0.5 mr-1" />Interesse: {lead.desired_product}
+            </p>
+          );
+        }
+        return null;
+      })()}
 
       {/* Responsável e próxima tarefa (Plano Diretor 08: responsável, próxima tarefa e situação no Kanban) */}
       {(lead.next_task || lead.assigned_to) && (() => {

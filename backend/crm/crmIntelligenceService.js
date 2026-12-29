@@ -210,7 +210,12 @@ async function getCustomerOrdersSummary(customerId) {
       [customerId]
     ),
     crmPool.query(
-      `SELECT * FROM crm_orders WHERE customer_id = $1 ORDER BY order_date DESC, created_at DESC`,
+      `SELECT o.*,
+              COALESCE((SELECT json_agg(json_build_object('id', i.id, 'product_name', i.product_name, 'sku', i.sku,
+                                         'quantity', i.quantity, 'unit_price', i.unit_price, 'total_price', i.total_price)
+                                        ORDER BY i.total_price DESC NULLS LAST)
+                          FROM crm_order_items i WHERE i.order_id = o.id), '[]'::json) AS items
+         FROM crm_orders o WHERE o.customer_id = $1 ORDER BY o.order_date DESC, o.created_at DESC`,
       [customerId]
     ),
   ]);
